@@ -2,9 +2,11 @@
 
 # Contrats eBook Cadeau : mode d'emploi
 
-Modèles rédigés le 27 décembre 2026, à partir de l'[étude de droit français](../01-etude-droit-francais.md). Ils servent
-à préparer une relecture par un avocat et une première discussion avec un partenaire. **Rien ne doit être signé avant** :
-l'immatriculation de l'exploitant, la relecture d'un avocat, et la fin des développements listés plus bas.
+Modèles rédigés le 27 décembre 2026, à partir de l'[étude de droit français](../01-etude-droit-francais.md), et mis en
+accord le même jour avec la version 0.4 du logiciel. Ils servent à préparer une relecture par un avocat et une première
+discussion avec un partenaire. **Rien ne doit être signé avant** : l'immatriculation de l'exploitant, la relecture d'un
+avocat, l'installation et le réglage du service, et les développements encore ouverts plus bas. Pour savoir quoi lire en
+premier : [guide de lecture](../README.md).
 
 ## Le principe
 
@@ -41,7 +43,8 @@ Ce sont des **estimations**, jamais mesurées avec un vrai partenaire.
 | | Vérifier ses contrats de distribution | 1 à 3 heures, plus l'attente des réponses |
 | | Adapter les textes 06 | 1 à 2 heures, plus la relecture de son conseil |
 | | Raccorder son magasin | **Plusieurs jours** pour une petite boutique, **plusieurs semaines** pour une grande enseigne (sécurité, achats, recette), à chiffrer par lui : c'est l'effort principal |
-| | Au quotidien | Déclarer la vente comme les autres, conserver les codes en sûreté, répondre à ses clients ; **et remettre le livre jusqu'à cinq ans après la dernière vente**, même contrat terminé |
+| | En mode fichier | Régler la durée de ses liens et le nombre de fois que chacun sert ; poser le marquage voulu par l'éditeur |
+| | Au quotidien | Déclarer la vente comme les autres, envoyer l'ISBN, conserver les codes en sûreté, répondre à ses clients, enregistrer les retraits de couverture ; **et remettre le livre jusqu'à cinq ans après la dernière vente**, même contrat terminé |
 | **Auteur ou éditeur sur l'étagère** | Lire 07, vérifier ses droits, déposer un livre | 30 à 45 minutes ; plus s'il installe l'étagère lui-même |
 
 ## Dans quel ordre
@@ -62,10 +65,12 @@ Celui qui n'a pas de magasin et veut offrir ses livres : 07.
 
 | Règle | Valeur |
 |---|---|
-| Téléchargements par cadeau, mode fichier | 1 à 10 accès ; 5 par défaut ; chacun dure 15 minutes au plus et peut servir plusieurs fois pendant ce temps |
-| Blocage ordinaire ou urgent d'un titre | Enregistré au plus tard le jour ouvré suivant ; immédiat ensuite |
-| Retrait d'une couverture | Deux jours ouvrés, nouvelles cartes seulement |
-| Prénoms et message | 12 mois après la première réclamation ; 24 mois après la création si jamais réclamé ; tout de suite à l'annulation |
+| Présentations du code, mode fichier | 1 à 10 par code ; 5 par défaut. Chacune ouvre 15 minutes, pendant lesquelles au plus deux liens sont obtenus du revendeur, qui décide combien de fois chacun sert. Aucune garantie d'un seul appareil |
+| Réémissions d'un code | Cinq au plus par cadeau ; l'ancien code et les accès ouverts s'éteignent |
+| Blocage ordinaire ou urgent d'un titre, par ISBN ou préfixe | Enregistré au plus tard le jour ouvré suivant ; immédiat ensuite. Sans effet sur un cadeau sans ISBN |
+| Retrait d'une couverture | Deux jours ouvrés, par le revendeur, nouvelles cartes seulement |
+| Prénoms et message | 12 mois après la première réclamation ; 24 mois après la création si jamais réclamé ; tout de suite à l'annulation ou sur demande. Report possible de sept jours après un saut d'horloge ou un arrêt de plus de deux jours |
+| Référence de commande | 730 jours après que le cadeau n'est plus utilisable (réglable ; question ouverte n° 11) |
 | Violation de données | 48 heures au plus tard vers le revendeur |
 | Changement de sous-traitant | 30 jours |
 | Sauvegardes | 30 jours |
@@ -74,34 +79,48 @@ Celui qui n'a pas de magasin et veut offrir ses livres : 07.
 | Arrêt du service | Douze mois |
 | Service des cadeaux vendus (revendeurs) | Au moins cinq ans après la création ; retrait ordinaire : jusqu'à cinq ans après l'achat. **Étagère : pas d'engagement au-delà des douze mois d'arrêt** |
 
-## Engagements qui dépendent d'un développement non terminé
+## Engagements qui dépendent du logiciel
 
-Écrits comme des engagements parce que la règle est décidée. **À vérifier un par un, sur la version installée, avant de
-signer.** Un point non livré doit être retiré du contrat ou rester fermé dans la fiche.
+Relu dans le code le 27 décembre 2026 (version 0.4). **À vérifier de nouveau, un par un, sur la version installée, avant de
+signer.** « Fait » veut dire : le logiciel sait le faire ; aucun service n'est installé et rien n'a été essayé avec un vrai
+partenaire.
 
-| # | Engagement | Documents |
-|---|---|---|
-| 1 | Mode compte par défaut ; mode fichier refusé tant qu'il n'est pas activé pour ce partenaire | 01, 03 |
-| 2 | Envoi par courriel vers une liseuse fermé par défaut, ouvert par partenaire | 01, 03, 04, 07 |
-| 3 | Téléchargements de 1 à 10, 5 par défaut | 01, 03, 07 |
-| 4 | Réémission qui éteint l'ancien code **et** tous les accès ouverts | 03, 05 |
-| 5 | Blocage par ISBN et par préfixe, ordinaire et urgent | 01, 03 |
-| 6 | Suspension **réversible** d'un cadeau, et arrêt des seuls nouveaux cadeaux d'un partenaire | 03 (art. 8 et 16) |
-| 7 | État exportable : commande, ISBN, date, statut, prix public ; extrait par éditeur | 03 (art. 11) |
-| 8 | Effacement à 24 mois si jamais réclamé, et purge à heure fixe | 04, 06 |
-| 9 | Effacement du fichier de la carte à l'échéance ou après impression | 04 |
-| 10 | Notice du bénéficiaire sur la page du cadeau et ligne sur la carte | 04 |
-| 11 | Signature des commandes avec la clé propre au revendeur | 03, 05 |
-| 12 | Remplacement de la clé des codes sans invalider les cartes ; HTTPS exigé | 05 |
-| 13 | Export complet des cadeaux et redirection des codes vers celui qui reprend (revendeur, ou étagère du déposant) | 03 (art. 18), 07 (art. 10) |
-| 14 | Message sur la page du cadeau quand un revendeur ne peut plus remettre le livre | 03 (art. 19) |
-| 15 | Retour à une carte en texte quand une couverture est retirée | 02, 03 |
-| 16 | Journal des actions (création, annulation, réémission, blocage) | 05 |
-| 17 | Étagère exploitée pour un seul déposant : signalements traités hors du compte du déposant ; suspension **réversible** d'un livre ; retrait de la date de naissance et du téléphone | 07 |
-| 18 | Crédit de couverture choisi par l'éditeur, transmis et imprimé | 02 (art. 4), 03 (art. 5) |
-| 19 | Effacement des prénoms et du message sur opposition, sans annuler le cadeau | 04 |
-| 20 | Effacement de la référence de commande cinq ans après une annulation ou une expiration | 04 |
-| 21 | Formulaire de signalement et exposé des motifs pour le service central | 03 (art. 8) |
+**À configurer** : le logiciel le permet, encore faut-il le régler ou l'essayer.
+**À développer** : manque aujourd'hui ; l'engagement reste fermé, ou se tient à la main comme écrit dans le document.
+**À retirer** : ne pas l'écrire, ni le dire.
+
+| # | Engagement | État | Documents |
+|---|---|---|---|
+| 1 | Mode compte par défaut ; mode fichier fermé, ouvert revendeur par revendeur | **Fait** ; à configurer (redémarrage) | 01, 03 |
+| 2 | Envoi par courriel vers une liseuse, fermé par défaut, ouvert revendeur par revendeur | **Fait** ; à configurer | 01, 03, 04, 07 |
+| 3 | De 1 à 10 présentations du code, 5 par défaut ; au plus deux liens par présentation | **Fait** ; à configurer | 01, 03, 07, 08 |
+| 4 | Réémission, cinq au plus, qui éteint l'ancien code et les accès ouverts | **Fait** | 03, 05 |
+| 5 | Blocage par ISBN et par préfixe, ordinaire et urgent | **Fait**, par le revendeur ou l'exploitant. Urgent demandé par l'exploitant : un lien déjà obtenu peut encore servir | 01, 03, 08 |
+| 6 | Suspension réversible d'un cadeau ; arrêt des seuls nouveaux cadeaux d'un revendeur | **Fait**, la première par le revendeur seulement | 03 (art. 8 et 16) |
+| 7 | État exportable des cadeaux | **Fait** | 03 (art. 11) |
+| 8 | Effacement des prénoms à 12 et 24 mois, à l'annulation, et sur demande sans annuler | **Fait** | 04, 06 |
+| 9 | Effacement de la carte envoyée pour l'impression, et de la couverture | **Fait** | 04 |
+| 10 | Effacement de la référence de commande | **Fait**, à 730 jours ; durée à décider et à configurer | 04 |
+| 11 | Clé de signature propre au revendeur ; HTTPS exigé ; remplacement des clés sans invalider les cartes | **Fait** ; clé propre à configurer pour chacun | 03, 05 |
+| 12 | Crédit et retrait d'une couverture | **Fait**, par le revendeur seulement. **À développer** : refuser aussi la vignette des liseuses sans base de droits déclarée | 02, 03 (art. 5) |
+| 13 | Message et contact client quand un revendeur ne remet plus | **Fait** ; contact à configurer | 03 (art. 19) |
+| 14 | Codes renvoyés vers le revendeur ou un repreneur | **Fait** côté service ; page de reprise à construire et à essayer par celui qui reprend | 03 (art. 18 et 19) |
+| 15 | Date limite facultative du code, imprimée sur la carte | **Fait** ; choix du propriétaire (question 2) | 03, 06 |
+| 16 | Journal des opérations, chaîné | **Fait** ; copie à part à configurer. Ne pas le dire infalsifiable | 03 (art. 12), 05 |
+| 17 | Formulaire de signalement du service central | **Fait** ; réponse et motifs écrits à la main, sans outil | 03 (art. 8) |
+| 18 | Étagère pour un seul déposant, signalements traités hors de son compte | **À configurer** (mode sur invitation, une adresse) | 07 |
+| 19 | Étagère : codes non gardés, cartes suspendues puis annulées, contestation par lien signé, examen des ISBN non confirmés, marquage facultatif, ni téléphone ni date de naissance | **Fait** | 07 |
+| 20 | Page « Vos données » du bénéficiaire | Existe, en version courte et non relue. **À développer** : texte complet de l'annexe 04, mention sur la carte | 04 |
+| 21 | Mention « Usage unique » imprimée sur la carte, inexacte en mode fichier | **À développer** (corriger) avant d'ouvrir ce mode | 03, 06 |
+| 22 | Effacement du reste de la fiche d'un cadeau et du journal des opérations | **À développer** ; durée à décider (question 12) | 04 |
+| 23 | Suspendre un seul cadeau ou retirer une couverture à la main de l'exploitant | **À développer**, ou laisser au revendeur (question 13) | 02, 03 |
+| 24 | Extrait de l'état pour un éditeur, ses seuls titres, sans référence de commande | **À développer** ; à la main en attendant | 03 (art. 11) |
+| 25 | Interrupteur du mode « fichier de licence » | **À développer** ; exclu par écrit en attendant | 03 (fiche) |
+| 26 | Étagère : export, reprise des cartes par une autre étagère, effacement d'un prénom sans annuler, fermeture d'un compte inactif dont les cadeaux sont épuisés, second facteur | **À développer** ; dit dans le document | 07 (art. 8 à 10) |
+| 27 | « Un seul exemplaire », « un seul appareil » | **À retirer** : invérifiable | tous |
+| 28 | « Fichiers marqués par nous », « même licence pour le même cadeau » | **À retirer** : devoirs du revendeur | 01, 03 |
+| 29 | « État certifié », « ventes certifiées » | **À retirer** : le service ne voit ni paiement ni déclaration | 03, 08 |
+| 30 | Blocage d'un cadeau sans ISBN ; effet immédiat d'un changement de fiche | **À retirer** : le premier est impossible, le second demande un redémarrage | 01, 03 |
 
 **Hors logiciel, mais préalables aussi** : immatriculation, assurances, hébergeur et autres prestataires sous contrat,
 chiffrement des disques, sauvegarde et essai de restauration, surveillance, nom de domaine payé d'avance, dépôt chez un tiers,
@@ -113,8 +132,9 @@ six mois, mesure de la disponibilité, remplaçant pour les absences (retraits a
 **À décider par le propriétaire** (réponse conseillée entre parenthèses) :
 
 1. Créer une société avant de signer, plutôt que signer en nom propre ? (Oui.)
-2. Donner au code une fin de service écrite, cinq ans après l'achat, puis effacer la référence de commande ? Aujourd'hui le
-   code est sans date limite : conservation sans terme, et remboursement promis sans terme dans le texte 06. (Oui.)
+2. Donner au code une fin de service écrite, cinq ans après l'achat, puis effacer la référence de commande ? Le logiciel le
+   permet désormais, mais ne l'impose pas : sans date limite, conservation sans terme, et remboursement promis sans terme
+   dans le texte 06. (Oui.)
 3. Fixer en euros le plafond et la limite des réclamations de tiers, sous le montant réellement assuré, au lieu d'un
    plancher égal à tous les cadeaux non remis ? Les plafonds de tous les contrats s'additionnent. (Oui.)
 4. Plafonner aussi, entre les parties, le recours pour les données personnelles, par une limite distincte ? Il est
@@ -125,9 +145,17 @@ six mois, mesure de la disponibilité, remplaçant pour les absences (retraits a
 7. Réserver la situation B de l'étagère aux déposants professionnels ? (Oui.)
 8. Un revendeur doit-il pouvoir contester un retrait urgent demandé par un éditeur avant de rembourser ? (Oui, le cadeau
    restant bloqué pendant l'échange.)
-9. Limiter dans le logiciel le nombre de renvois pendant les 15 minutes d'un accès, pour qu'un accès soit à peu près un
-   téléchargement ? (Oui ; c'est la crainte la plus fondée d'un éditeur.)
+9. Imposer au revendeur, dans la fiche, une durée et un nombre maximal de téléchargements par lien ? Le logiciel limite
+   maintenant à deux liens par présentation, mais seul le revendeur décide combien de fois chacun sert. (Oui ; c'est la
+   crainte la plus fondée d'un éditeur.)
 10. Confirmer que l'engagement de cinq ans ne vaut pas pour l'étagère (document 07, article 10) ? (Oui.)
+11. Garder la référence de commande deux ans (réglage par défaut) ou cinq ans après la fin du cadeau ? En mode compte, deux
+    ans la font disparaître avant la fin de l'engagement de cinq ans. (À trancher avec l'avocat.)
+12. Quelle durée pour le reste de la fiche et pour le journal des opérations, que le logiciel n'efface jamais ? (Une durée
+    écrite, puis un effacement ou un archivage.)
+13. L'exploitant doit-il pouvoir suspendre lui-même un cadeau et retirer une couverture ? (Oui, avec trace au journal ;
+    sinon, garder les articles 5 et 8 tels quels.)
+14. Refuser les cadeaux de livres sans ISBN pour les revendeurs du commerce ? La lettre 01 les exclut déjà. (Oui.)
 
 **À soumettre à un avocat**, en plus de la partie F de l'étude : le règlement (UE) 2023/2854 sur les données
 (préavis de deux mois au plus, sortie, s'il s'applique à ce service) ; le prix minimal imposé pour la carte imprimée
@@ -138,6 +166,6 @@ du bénéficiaire ; le sort de l'éditeur lorsque l'acheteur est remboursé apr�
 
 ## Règle de sincérité
 
-Ne jamais écrire « conforme », « audité », « assuré », « validé par un avocat » ou « vos contrats le permettent déjà
-» tant que ce n'est pas vrai et prouvé. Les notes de rédaction, en fin de document, disent ce qui est vérifié
+Ne jamais écrire « conforme », « audité », « assuré », « sauvegardé », « hébergé en … », « validé par un avocat », « vos
+contrats le permettent déjà » ou « un seul téléchargement » tant que ce n'est pas vrai et prouvé. Les notes de rédaction, en fin de document, disent ce qui est vérifié
 **[S]**, tiré d'une source secondaire **[E]** ou de mémoire **[M]** ; elles se retirent avant l'envoi.

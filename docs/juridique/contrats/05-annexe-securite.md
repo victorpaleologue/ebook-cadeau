@@ -2,33 +2,36 @@
 
 # Annexe « Sécurité »
 
-État au **27 décembre 2026**. Le service **n'est pas en production** : la première colonne décrit ce que
-fait le logiciel, pas une exploitation réelle. Une nouvelle version, datée, est remise avant l'ouverture
-puis à chaque changement important.
+État au **27 décembre 2026**, version 0.4 du service. Le service **n'est pas en production et n'est installé nulle
+part** : la première colonne décrit ce que fait le logiciel, pas une exploitation réelle. Une nouvelle version, datée,
+est remise avant l'ouverture puis à chaque changement important.
 
 **« Avant l'ouverture »** : condition de l'article 1 du [contrat](03-contrat-partenaire-revendeur.md) ; aucun
 Cadeau réel tant que ce n'est pas fait et montré au Revendeur.
 
 | Sujet | Présent dans le logiciel | Prévu | Absent aujourd'hui |
 |---|---|---|---|
-| **Fichiers des livres** | Aucun stockage ni dépôt de livre dans le service central ; l'appareil est renvoyé vers un lien du Revendeur, sur ses seuls serveurs déclarés | Mode courriel désactivable par Revendeur et fermé par défaut (avant l'ouverture) | Contrôle de ce que devient un fichier après téléchargement : personne ne peut l'offrir sans DRM |
+| **Fichiers des livres** | Aucun stockage ni dépôt de livre dans le service central ; l'appareil est renvoyé vers un lien du Revendeur, sur ses seuls serveurs déclarés. Mode fichier et envoi par courriel fermés par défaut, ouverts Revendeur par Revendeur ; le courriel passe par la mémoire, jamais par le disque | — | Contrôle de ce que devient un fichier après téléchargement : personne ne peut l'offrir sans DRM. Pas d'interrupteur pour le mode « fichier de licence », que le contrat exclut |
 | **Protection des livres** | Aucune fonction de retrait de DRM ou de marquage | — | Le service central ne pose ni ne vérifie de marquage : c'est le rôle du Revendeur |
 | **Codes** | 12 lettres dont 11 tirées au hasard (47,5 bits) ; empreinte à clé dans la base ; essais limités par réseau et au total | Alerte en cas d'essais massifs | Lien entre la Carte et une personne : le Code est au porteur |
-| **Recalcul des Codes** | Le service peut recalculer le Code d'un Cadeau avec sa clé secrète, pour imprimer la Carte. Base **et** clé réunies donneraient donc les Codes valables | Clé conservée à part de la base et des sauvegardes ; rotation de la clé sans invalider les Cartes (avant l'ouverture) | — |
-| **Téléchargements** | Plafond unique par Cadeau ; accès de 15 minutes, réutilisable pendant ce temps ; le Revendeur peut refuser chaque demande | Plafond de 1 à 10 fixé par le Revendeur (5 par défaut) ; réémission qui ferme aussi les accès ouverts (avant l'ouverture) | — |
-| **Échanges avec le Revendeur** | Demandes signées et datées (cinq minutes), à usage unique pour celles qui modifient quelque chose, avec un secret partagé | Clé de signature propre à chaque Revendeur ; HTTPS exigé partout, sauf essai local (avant l'ouverture) | — |
-| **Chiffrement en transit** | Délégué à un serveur placé devant l'application | Configuration HTTPS documentée et essayée (avant l'ouverture) | Pas encore de déploiement |
-| **Chiffrement au repos** | — | Disque et sauvegardes chiffrés, clés gardées ailleurs (avant l'ouverture) | Le logiciel ne chiffre pas lui-même sa base |
-| **Données personnelles** | Ni compte, ni cookie, ni traceur pour le Bénéficiaire ; prénoms et message effacés 12 mois après la première réclamation et à l'annulation ; adresse de liseuse non conservée ; codes retirés des journaux de l'application | Effacement à 24 mois si jamais réclamé ; purge à heure fixe ; effacement du fichier de la Carte ; effacement sur opposition sans annuler ; notice du Bénéficiaire (avant l'ouverture) | — |
-| **Cloisonnement** | Un Revendeur n'accède qu'à ses propres Cadeaux ; c'est testé | Export et blocage par titre avec le même cloisonnement | Base séparée par Revendeur : la base est commune |
-| **Accès administrateur** | Aucune interface d'administration sur le service central | Accès par clé, second facteur, liste nominative, deux personnes (avant l'ouverture) | — |
-| **Traçabilité** | Dates, statut et nombre de téléchargements par Cadeau | Journal des actions (création, réémission, annulation, blocage), copié à part | Journal infalsifiable à ce jour |
-| **Sauvegarde et reprise** | Base écrite de façon à résister à l'arrêt du programme | Sauvegarde chiffrée au moins quotidienne, trente jours, essai de restauration consigné (avant l'ouverture), puis chaque trimestre | Aucune sauvegarde ni reprise éprouvée à ce jour |
-| **Surveillance** | Adresse de contrôle de fonctionnement | Alertes sur l'arrêt, le disque, les erreurs et les certificats (avant l'ouverture) | Aucune surveillance ; pas d'astreinte la nuit ni le week-end |
-| **Développement** | Logiciel public ; langage protégeant la mémoire ; environ 1 930 tests automatisés à la dernière publication ; vérification des licences et des failles connues des dépendances | Mise à jour des dépendances et contrôle quotidien actif (avant l'ouverture) ; versions signées | Relecture par une équipe distincte |
-| **Audit** | Revues internes automatisées | Correction de leurs constats ; test d'intrusion par un tiers [date À COMPLÉTER] | **Aucun audit par un tiers. Aucune certification.** |
+| **Recalcul des Codes** | Le service peut recalculer le Code d'un Cadeau avec sa clé secrète, pour imprimer la Carte ou le redonner au Revendeur. Base **et** clé réunies donneraient donc les Codes valables. La clé peut être remplacée sans invalider les Cartes : l'ancienne reste acceptée | Clé conservée à part de la base et des sauvegardes, copie hors ligne (avant l'ouverture) | — |
+| **Téléchargements** | De 1 à 10 présentations par Code, 5 par défaut ; chacune ouvre 15 minutes, pendant lesquelles **au plus deux liens** sont obtenus du Revendeur, qui peut refuser. Réémission limitée à cinq, qui éteint l'ancien Code et les accès ouverts | — | **Aucune garantie qu'un seul appareil se serve de ces liens**, ni du nombre de fois que chacun sert : c'est le Revendeur qui le décide. Aucun contrôle d'identité ni de pays |
+| **Échanges avec le Revendeur** | Demandes signées, datées et à usage unique ; une clé par usage. Clé de signature propre au Revendeur en option (Ed25519) : le secret partagé ne suffit alors plus pour commander en son nom. Secrets remplacés sans interruption. HTTPS exigé, secrets faibles ou publiés refusés, adresses privées refusées | Clé propre au Revendeur recommandée à tous | Dans l'autre sens (service vers Revendeur), toujours un secret partagé. Un changement de clé demande un redémarrage. Protocole non relu par un spécialiste extérieur |
+| **Chiffrement en transit** | Délégué à un serveur placé devant l'application, qui ne parle que HTTP | Configuration HTTPS documentée et essayée (avant l'ouverture) | Pas de déploiement, ni de configuration prête |
+| **Chiffrement au repos** | Fichiers lisibles par le seul compte du service | Disque et sauvegardes chiffrés, clés gardées ailleurs (avant l'ouverture) | Le logiciel ne chiffre pas lui-même sa base |
+| **Données personnelles** | Ni compte, ni cookie, ni traceur pour le Bénéficiaire. Prénoms et message effacés 12 mois après la première réclamation, 24 mois après la création sinon, aussitôt à l'annulation ou sur demande. Tâche chaque minute, avec un report de sept jours après un saut d'horloge ou un arrêt de plus de deux jours. Adresses de liseuse et postales non enregistrées ; Codes retirés des journaux de l'application | Notice complète du Bénéficiaire et mention sur la Carte (avant l'ouverture) | Terme pour le reste de la fiche et pour le journal des opérations |
+| **Arrêt d'un titre** | Blocage par ISBN ou préfixe, par le Revendeur ou par l'Exploitant, ordinaire ou urgent ; suspension réversible d'un Cadeau par le Revendeur ; retrait d'une couverture par le Revendeur | Procédure de retrait et contrôle du demandeur (avant l'ouverture) | **Un Cadeau sans ISBN échappe au blocage.** L'Exploitant n'a pas de commande pour un seul Cadeau ni pour une couverture ; son blocage urgent ne ferme pas un lien déjà obtenu |
+| **Cloisonnement** | Un Revendeur n'accède qu'à ses propres Cadeaux, états et blocages ; c'est testé | — | Base séparée par Revendeur : la base est commune |
+| **Accès administrateur** | Aucune interface d'administration sur le service central : fichiers de réglage et commandes sur le serveur | Accès par clé, second facteur, liste nominative, deux personnes (avant l'ouverture) | — |
+| **Traçabilité** | Journal des créations, présentations, réémissions, suspensions, annulations, blocages du Revendeur, exports et signalements, chaque ligne liée à la précédente ; le Revendeur reçoit la dernière empreinte avec chaque état. Il ne contient ni nom, ni Code, ni adresse | Copie du journal à part, au fil de l'eau (avant l'ouverture) | Horodatage par un tiers : qui tient le serveur peut réécrire ce que personne n'a comparé. Les blocages posés par l'Exploitant n'y figurent pas |
+| **Sauvegarde et reprise** | Écritures résistant à une coupure ; une base ancienne remise en place rejoue le journal, pour qu'un Code annulé ne revive pas ; refus de démarrer sur des données manquantes, abîmées ou trop vieilles | Sauvegarde chiffrée au moins quotidienne, trente jours, essai de restauration consigné (avant l'ouverture), puis chaque trimestre | **Aucune sauvegarde ni reprise éprouvée à ce jour** : le logiciel n'en fait pas |
+| **Reprise par le Revendeur** | État exportable, Codes redonnés un par un, redirection des Cartes vers une page du Revendeur ou d'un repreneur ; message et contact client si le Revendeur ne remet plus | Essai complet avec un Revendeur (avant l'ouverture) | Rien de cela ne fonctionne si l'adresse imprimée est perdue : voir l'article 18 du contrat |
+| **Surveillance** | Adresse de contrôle de fonctionnement ; alertes écrites dans le journal technique | Alertes sur l'arrêt, le disque, les erreurs et les certificats (avant l'ouverture) | Aucune surveillance ; pas d'astreinte la nuit ni le week-end |
+| **Développement** | Logiciel public ; langage protégeant la mémoire ; 2 062 tests automatisés réussis selon l'état du projet du 27 décembre 2026 ; vérification des licences et des failles connues des dépendances | Mise à jour des dépendances et contrôle quotidien actif (avant l'ouverture) ; versions signées | Relecture par une équipe distincte |
+| **Audit** | Revues internes, en partie automatisées, par ceux qui font le logiciel | Test d'intrusion par un tiers [date À COMPLÉTER] | **Aucun audit par un tiers. Aucune certification.** |
 | **Hébergement** | — | Union européenne, hébergeur [À COMPLÉTER] (avant l'ouverture) | Aucun hébergeur choisi |
-| **Incidents** | — | Procédure écrite, alerte du Revendeur sous 48 heures en cas de violation de données, canal de signalement de failles (avant l'ouverture) | Procédure écrite à ce jour |
+| **Capacité** | Limites par Revendeur et par jour | Essai de charge (avant l'ouverture) | Prévu pour des milliers de Cadeaux, non des millions ; un seul serveur, sans secours automatique |
+| **Incidents** | Formulaire public de signalement de contenus | Procédure écrite, alerte du Revendeur sous 48 heures en cas de violation de données, canal de signalement de failles (avant l'ouverture) | Procédure écrite à ce jour |
 | **Accessibilité des pages** | Fonctionnent sans JavaScript ; code à saisir en alternative au QR code | Audit d'accessibilité [date À COMPLÉTER] | Aucun audit ; aucune conformité annoncée |
 
 ## Engagements qui accompagnent ce tableau
@@ -38,18 +41,22 @@ Cadeau réel tant que ce n'est pas fait et montré au Revendeur.
    qu'il connaît et n'a pas corrigés, avec leur date de correction.
 3. Il corrige un défaut grave dès qu'il le peut et au plus tard sous [proposition : sept jours], ou suspend
    la fonction concernée.
-4. Le Revendeur protège ses clés, son serveur de fichiers et les Codes qu'il conserve ; il n'enregistre pas
-   l'adresse de provenance (« Referer ») sur ce serveur, car certaines liseuses y inscrivent le Code.
+4. Le Revendeur protège ses clés, son serveur de fichiers et les Codes qu'il conserve ; il donne des liens courts,
+   impossibles à deviner, et décide combien de fois chacun sert ; il n'enregistre pas l'adresse de provenance
+   (« Referer ») sur ce serveur, car certaines liseuses y inscrivent le Code.
 
 ---
 
 ## Notes de rédaction
 
-- Ce tableau vient de la lecture de la documentation du projet (`docs/OVERVIEW.md`, `docs/api.md`,
-  `docs/STATUS.md`) et de l'étude juridique, non d'un contrôle sur une installation en service. Les tests
-  n'ont pas été relancés pour l'écrire.
+- Ce tableau vient de la lecture du code (`crates/ebc-server`, `crates/ebc-partner`) et de sa documentation
+  (`crates/ebc-server/README.md`, `docs/api.md`, `docs/STATUS.md`), non d'un contrôle sur une installation en service.
+  Les tests n'ont pas été relancés pour l'écrire.
+- **Essais de codes.** Les limites ralentissent un attaquant, elles ne le bloquent pas absolument ; le README du
+  composant chiffre ce qui reste possible à qui disposerait de très nombreux réseaux. Le dire à qui le demande.
 - Sécurité du traitement : RGPD, art. 32, relu sur cnil.fr le 27 décembre 2026.
 - Phrases à ne pas employer : « conforme », « certifié », « audité », « hébergé en France », « chiffré »,
-  « nous ne gardons qu'une empreinte du code » (sans la ligne sur le recalcul).
+  « sauvegardé », « journal infalsifiable », « un seul téléchargement », « nous ne gardons qu'une empreinte du code »
+  (sans la ligne sur le recalcul).
 - L'étagère est un autre service, avec d'autres données ; elle n'est pas décrite ici. Voir le
   [document 07](07-conditions-etagere.md).

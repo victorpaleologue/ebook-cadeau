@@ -30,12 +30,14 @@ Les passages entre [crochets] sont à remplir ou à choisir. Vous restez respons
 > - **Appareils** : [liste]. [Ne se lit pas sur : …]
 > - **Mode compte** : la personne devra ouvrir un compte gratuit chez nous, ou utiliser le sien, et accepter
 >   nos conditions.
-> - **Mode fichier** : elle n'a pas besoin de compte. Le livre peut être téléchargé [5] fois avec le code.
+> - **Mode fichier** : elle n'a pas besoin de compte. Le code peut être utilisé [5] fois ; chaque fois, il ouvre
+>   un accès de 15 minutes au téléchargement.
 > - **La carte est au porteur** : celui qui la tient peut obtenir le livre. En cas de perte, contactez-nous avec
 >   votre numéro de commande ; si le livre n'a pas été demandé par un autre, nous émettons un nouveau code
 >   et l'ancien cesse de fonctionner.
-> - **Validité** : le code n'a pas de date limite. Nous garantissons la remise du livre pendant au moins cinq ans
->   après l'achat. [À n'annoncer que si votre contrat avec l'éditeur vous le permet.]
+> - **Validité** : [le code n'a pas de date limite / le code est valable jusqu'au … , date imprimée sur la carte].
+>   Nous garantissons la remise du livre pendant au moins cinq ans après l'achat. [À n'annoncer que si votre contrat
+>   avec l'éditeur vous le permet, et si la date limite n'est pas plus proche.]
 > - **Pays** : livre vendu pour une utilisation dans [pays].
 > - **[Si le fichier est marqué]** Le fichier contient [un identifiant du cadeau / votre numéro de commande],
 >   sans que cela vous rende responsable de l'usage qu'en fait la personne à qui vous l'offrez.
@@ -80,8 +82,9 @@ défaut. » Sans aucun texte personnel, ne pas employer cette phrase.
 > ce code ; c'est elle, et non vous, qui reçoit le droit d'utiliser le livre, selon [nos conditions
 > d'utilisation]. Il s'agit d'une vente neuve, et non de la transmission d'un exemplaire que vous possédez déjà.
 >
-> Le code est au porteur. Il ne peut être ni revendu ni échangé contre de l'argent. Il n'a pas de date limite ;
-> nous garantissons la remise du livre pendant au moins cinq ans après l'achat. Si nous ne pouvons plus
+> Le code est au porteur. Il ne peut être ni revendu ni échangé contre de l'argent. [Il n'a pas de date limite. / Il
+> est valable jusqu'à la date imprimée sur la carte.] Nous garantissons la remise du livre pendant au moins cinq ans
+> après l'achat. Si nous ne pouvons plus
 > remettre un livre qui n'a pas été demandé (par exemple parce que l'éditeur l'a retiré pour un motif urgent),
 > nous vous remboursons.
 >
@@ -96,7 +99,8 @@ défaut. » Sans aucun texte personnel, ne pas employer cette phrase.
 > Si vous offrez un livre, nous transmettons à notre prestataire eBook Cadeau [exploitant — À COMPLÉTER] le
 > titre, la référence de commande et, si vous les saisissez, les prénoms et votre message, afin de créer la carte
 > et de remettre le livre. Les prénoms et le message sont effacés 12 mois après la première demande du livre,
-> 24 mois après l'achat si le livre n'est jamais demandé, et tout de suite en cas d'annulation. Votre
+> 24 mois après l'achat si le livre n'est jamais demandé, et tout de suite en cas d'annulation ou si l'un de vous nous
+> le demande ; un incident technique peut retarder de sept jours un effacement à date fixe. Votre
 > correspondant est informé sur la page du cadeau. [Si la carte est postée : son nom et son adresse sont transmis
 > à notre imprimeur, [nom].]
 
@@ -116,16 +120,21 @@ l'éditeur ou au distributeur à la date d'achat, code utilisé ou non.
 
 | Le client dit | Vérifier | Faire |
 |---|---|---|
-| « J'ai perdu la carte » | Commande ; le livre a-t-il été demandé ? | Non : réémettre, envoyer la nouvelle carte. Oui : demander au Bénéficiaire ; réémettre en cas d'erreur ou de fraude vraisemblable |
+| « J'ai perdu la carte » | Commande ; le livre a-t-il été demandé ? | Non : réémettre, envoyer la nouvelle carte. Oui : demander au Bénéficiaire ; réémettre en cas d'erreur ou de fraude vraisemblable. Cinq réémissions au plus par cadeau |
 | « Le code est refusé » | Faute de frappe (il n'y a que des consonnes) ; code annulé ou remplacé | Redonner le code conservé, ou le nouveau |
-| « Déjà téléchargé » alors que non | Nombre et date des téléchargements | Réémettre et rappeler que la carte est au porteur. Impossible si la limite est atteinte ou si le livre est déjà sur un compte : décider d'une remise directe |
-| « La limite est atteinte » (mode fichier) | Usage normal ou carte diffusée ? | Usage normal : remettre le livre directement |
+| « Déjà utilisé » alors que non | Nombre et date des utilisations du code | Réémettre et rappeler que la carte est au porteur. Impossible si le livre est déjà sur un compte : décider d'une remise directe |
+| « La limite est atteinte » (mode fichier) | Usage normal ou carte diffusée ? | Usage normal : réémettre, ou remettre le livre directement |
+| « La carte dit "usage unique" » (mode fichier) | — | Le code peut servir [5] fois ; la mention doit être corrigée dans le logiciel |
 | « Je n'ai pas de liseuse compatible » | Format, appareil | Aider ; sinon, geste commercial |
 | « Je veux être remboursé » | Case cochée **et** confirmation envoyée ? Livre demandé ? | Appliquer le droit ou le geste commercial ; **toujours annuler le Cadeau** en cas de remboursement |
 | « Je voulais un autre titre » | Livre demandé ? | Non : annuler, rembourser, refaire. Il n'y a pas d'échange automatique |
 | « Le site du cadeau ne répond pas » | État du service eBook Cadeau | **Remettre le livre vous-même** grâce au code conservé, et le noter pour éviter un doublon |
-| « D'où tenez-vous mon prénom ? » (Bénéficiaire) | — | De la personne qui offre ; lien vers la notice ; effacer s'il s'y oppose |
+| « Le livre ne peut pas être remis pour le moment » | Cadeau suspendu, titre bloqué, ou votre propre serveur en panne | Suspension : expliquer, puis rétablir ou rembourser. Panne : aucune utilisation n'a été décomptée, réessayer |
+| « D'où tenez-vous mon prénom ? » (Bénéficiaire) | — | De la personne qui offre ; lien vers la notice ; s'il s'y oppose, effacer les prénoms et le message : le cadeau reste valable |
+| « Mon prénom est mal écrit » | — | Il ne se corrige pas : effacer, ou annuler et refaire le cadeau |
 | « Ce livre est retiré de la vente » | Retrait ordinaire ou urgent | Ordinaire : le cadeau payé reste remis. Urgent : rembourser l'Acheteur |
+
+Votre contact client figure sur la page des cadeaux qui ne peuvent pas être remis : c'est vous que l'on appellera.
 
 **Trois règles.** Garder les codes en lieu sûr et ne jamais les demander sur un réseau social. Ne jamais dire à
 l'Acheteur qui a téléchargé le livre ni quand, au-delà de « le livre a été demandé ». Ne jamais présenter le
@@ -144,7 +153,12 @@ cadeau comme un prêt, un partage ou une revente.
   sans la case, et pour vos autres ventes.
 - **Objet personnalisé** : C. conso., art. L221-28, 3° **[M]**. **Option payante non précochée** : directive
   2011/83/UE, art. 22 **[S]**.
-- **Validité** : une expiration courte d'un droit payé risque d'être jugée abusive (C. conso., art. L212-1 **[M]**).
+- **Validité** : une expiration courte d'un droit payé risque d'être jugée abusive (C. conso., art. L212-1 **[M]**). Le
+  logiciel accepte une date limite, facultative ; le choix d'en mettre une est à prendre avec l'exploitant et l'avocat.
+- **« Usage unique »** : ces mots sont aujourd'hui imprimés sur la carte dans tous les modes. Ils sont inexacts en mode
+  fichier et contrediraient ce que vous annoncez avant l'achat ; ne pas ouvrir ce mode avant la correction.
+- **Marquage** : le service ne marque rien. S'il est promis à l'éditeur, c'est vous qui le posez ; le numéro du cadeau
+  et celui de la présentation, reçus avec chaque demande, évitent d'y écrire un nom.
 - **Taux de TVA** : CGI, art. 278-0 bis **[M]** ; qualification du code (bon à usage unique) et bénéficiaire à
   l'étranger à faire confirmer par votre expert-comptable.
 - **Prix** : loi n° 2011-590, art. 3 **[E]** et 4 **[M]**.

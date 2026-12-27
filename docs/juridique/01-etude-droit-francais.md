@@ -3,6 +3,10 @@
 > **Document de travail pour préparer la consultation d'un avocat ; ne constitue pas un conseil juridique.**
 > Rédigé le 27 décembre 2026. Aucun avocat n'a relu ce texte. Les contrats réels des éditeurs,
 > des distributeurs numériques et des revendeurs ne sont pas publics et n'ont pas été lus.
+>
+> **Mise à jour du même jour** : les constats sur le code (marque **[CODE]**, tableau B, parties D et E) ont été refaits
+> sur la version 0.4 du service (`docs/api.md`), après le remaniement du cœur et de l'étagère. L'analyse juridique n'a pas
+> changé. Les renvois `fichier:ligne` valent pour cette date et se décalent à chaque modification.
 
 ## 0. Méthode, sources et limites
 
@@ -57,13 +61,14 @@ non tranchée. Faible = question ouverte, à soumettre à un avocat.
    et que la carte imprimée n'est pas offerte gratuitement par le revendeur (risque de « vente à
    prime »). Le PDF à imprimer chez soi, gratuit, est à risque faible.
 5. **Données personnelles** : en mode revendeur, le cœur est sous-traitant du revendeur (contrat de
-   l'article 28 du RGPD à signer) et responsable de ses propres journaux de sécurité. Trois manques
-   dans le code : pas de notice d'information du bénéficiaire sur la page du cadeau (article 14),
-   pas de durée maximale pour un cadeau jamais réclamé, pas de procédure écrite de violation de données.
+   l'article 28 du RGPD à signer) et responsable de ses propres journaux de sécurité. Le code efface
+   désormais les prénoms et le message, cadeau réclamé ou non, et affiche une page « Vos données ». Restent
+   trois manques : cette page est incomplète et la carte ne la mentionne pas (article 14) ; une partie de la
+   fiche du cadeau et le journal des opérations ne sont jamais effacés ; aucune procédure écrite de violation.
 6. **Étagère** : c'est un hébergeur au sens du DSA, très probablement pas une « plateforme en ligne ».
    Le décret n° 2021-1362 **n'oblige pas à collecter** l'identité : il oblige à **conserver** ce que
-   l'on collecte. La date et le lieu de naissance, demandés (facultativement) par le code, ne sont
-   donc pas exigés et sont plutôt excessifs. Détail champ par champ au § 7.5.
+   l'on collecte. Le code ne demande plus ni téléphone, ni date et lieu de naissance. Détail champ par
+   champ au § 7.5.
 7. **Consommation** : le revendeur doit recueillir, auprès de l'acheteur, l'accord exprès et la
    renonciation au droit de rétractation avant de délivrer le code ; à défaut l'acheteur peut se
    rétracter pendant quatorze jours même après que le bénéficiaire a téléchargé le livre.
@@ -135,7 +140,7 @@ un constat.
 |---|---|---|---|
 | Définition du « client » ou de l'« utilisateur final » | Si le contrat exige que le payeur soit l'utilisateur, le cadeau en sort | Probablement conforme : une vente, un compte, une protection attachée au compte | Même question |
 | Mode de protection imposé (DRM, tatouage, données inscrites) | Le tatouage doit souvent identifier « l'acheteur » **[M]** | Inchangé | Le tatouage porte la référence de commande, pas l'identité du lecteur : à faire accepter |
-| Nombre de téléchargements et d'appareils | Limites contractuelles fréquentes **[M]** | Celles du compte | Le cœur autorise par défaut **10 sessions** de téléchargement par cadeau, sans expiration **[CODE]** (`docs/api.md` § 2) ; le revendeur peut refuser chaque demande de lien (§ 4.5 de l'API) |
+| Nombre de téléchargements et d'appareils | Limites contractuelles fréquentes **[M]** | Celles du compte | Le code peut être présenté **5 fois** par défaut, de 1 à 10 au choix ; chaque présentation ouvre 15 minutes et au plus deux liens du revendeur **[CODE]** (`crates/ebc-server/src/config.rs:57`, `:568-571` ; `src/service.rs:1343-1351`). Le revendeur peut refuser chaque demande et décide combien de fois son lien sert ; le cœur ne peut pas garantir un seul appareil. Cinq réémissions possibles, qui remettent le compte à zéro |
 | Remise à une personne non identifiée | Certains contrats exigent un compte client | Sans objet | **Point sensible** : aucun compte, la carte fait foi |
 | Territoire | Droits acquis par territoire | Contrôle du compte par le revendeur | Aucun contrôle géographique au moment de la remise |
 | Opérations promotionnelles soumises à accord préalable | Une offre « cadeau » peut y être assimilée | À vérifier | À vérifier |
@@ -158,7 +163,7 @@ celle que la plupart des contrats décrivent. Certitude : moyenne dans le premie
 | Le contrat interdit ou encadre (accord préalable pour les opérations spéciales) | Accord exprès | Avenant ou lettre contresignée | Non |
 | Revendeur mandataire | Accord du mandant sur toute modalité non décrite au mandat (C. civ., art. 1989) | Écrit | Non |
 | Couverture imprimée sur la carte | Autorisation distincte de l'éditeur (§ 4) | Clause ou lettre ; peut être jointe à la précédente | Non |
-| Étagère : l'auteur ou l'éditeur dépose son propre fichier | Aucune d'un tiers, s'il détient bien les droits numériques | Déclaration de droits horodatée, déjà recueillie **[CODE]** (`crates/ebc-shelf/src/routes/books.rs:88`) | Sans objet |
+| Étagère : l'auteur ou l'éditeur dépose son propre fichier | Aucune d'un tiers, s'il détient bien les droits numériques | Déclaration de droits horodatée, déjà recueillie **[CODE]** (`crates/ebc-shelf/src/service/upload.rs:299-306`) | Sans objet |
 
 **Mesure attendue de chacun.**
 
@@ -169,8 +174,9 @@ celle que la plupart des contrats décrivent. Certitude : moyenne dans le premie
   liste d'exclusions.
 - **Éditeur** : rien pour le texte, sauf si son contrat de distribution réserve son accord.
 - **Cœur** : ne jamais affirmer que « les contrats le permettent » ; exiger la garantie du revendeur ;
-  offrir un moyen technique d'exclure un titre et d'annuler un cadeau (présent : `POST …/cancel`,
-  `docs/api.md` § 4.2 **[CODE]**).
+  offrir un moyen technique d'exclure un titre et d'annuler un cadeau (présents : blocage par ISBN ou
+  préfixe, `docs/api.md` § 4.9 ; annulation et suspension, § 4.2 **[CODE]**). Un cadeau créé sans ISBN
+  échappe au blocage.
 
 ---
 
@@ -223,7 +229,7 @@ pas pour autant l'auteur de l'acte. Certitude : élevée.
 
 Le cœur reçoit le code, demande au partenaire un lien de téléchargement de courte durée par une
 requête signée, puis redirige l'appareil vers ce lien, sans suivre lui-même de redirection ni
-relayer le fichier **[CODE]** (`crates/ebc-server/src/service.rs:716`, `:780` ; `docs/api.md` § 4.5).
+relayer le fichier **[CODE]** (`crates/ebc-server/src/service.rs:1234-1297`, `:1313-1366` ; `docs/api.md` § 4.5).
 
 - Le lien n'est pas un lien vers un contenu librement accessible : c'est un accès **restreint**,
   ouvert **par le partenaire lui-même** pour chaque réclamation. Il n'y a pas de contournement
@@ -238,18 +244,20 @@ relayer le fichier **[CODE]** (`crates/ebc-server/src/service.rs:716`, `:780` ; 
   (analyse, certitude faible : aucune décision ne porte sur un tel montage).
   **Parades réelles** : garantie contractuelle du partenaire ; agrément des partenaires un par un
   (aucune création de cadeau sans signature d'un partenaire enregistré **[CODE]**,
-  `crates/ebc-server/src/codes.rs:187-202`) ; annulation immédiate d'un code sur notification
-  (le code répond alors `410`) ; conservation des preuves.
+  `crates/ebc-server/src/routes/partner.rs:89-140`) ; suspension réversible ou annulation d'un code sur
+  notification ; conservation des preuves (journal chaîné, signature propre au partenaire en option).
 - **Injonction sans faute** (CPI, art. L336-2) : un ayant droit peut demander au juge d'ordonner au
   cœur de désactiver des codes, même si le cœur n'a rien à se reprocher. Le cœur doit donc pouvoir
-  exécuter vite ; il le peut **[CODE]**.
+  exécuter vite. Il le peut **par titre** (`EBC_BLOCKLIST`, relue chaque minute, `crates/ebc-server/src/state.rs:231-240`
+  **[CODE]**) ; **pour un cadeau précis ou sans ISBN, il doit passer par le partenaire**, faute de commande propre.
 
 ### 2.4 Application au cœur — l'envoi vers une liseuse par courriel
 
 **Point à ne pas passer sous silence.** Pour « Send to Kindle », le cœur télécharge lui-même le
 fichier depuis le lien du partenaire, le garde en mémoire (50 Mo au plus par défaut), le joint à un
-courriel et l'envoie ; rien n'est écrit sur disque **[CODE]** (`crates/ebc-server/src/service.rs:830-840`,
-`crates/ebc-server/src/routes/recipient.rs:533-535`, `docs/api.md` § 4.5).
+courriel et l'envoie ; rien n'est écrit sur disque **[CODE]** (`crates/ebc-server/src/service.rs:1371-1421`,
+`crates/ebc-server/src/routes/recipient.rs:601-717`, `docs/api.md` § 4.5). Ce mode est fermé par défaut et s'ouvre
+partenaire par partenaire (`crates/ebc-server/src/config.rs:56`, `src/routes/recipient.rs:226-231` **[CODE]**).
 
 - Le cœur accomplit alors une **reproduction provisoire** et une **transmission**. L'exception de
   reproduction provisoire (CPI, art. L122-5, 6° **[M]** ; directive 2001/29, art. 5 § 1) vise la copie
@@ -261,7 +269,7 @@ courriel et l'envoie ; rien n'est écrit sur disque **[CODE]** (`crates/ebc-serv
 - **Mesure attendue.** Le contrat cœur ↔ revendeur doit **autoriser expressément** le cœur à agir
   comme prestataire technique de remise pour ce mode, pour des fichiers sans DRM seulement, sans
   conversion ni modification, et le revendeur doit vérifier que sa propre licence admet un tel
-  prestataire. À défaut, le mode doit être désactivé pour ce revendeur. Le fichier passe aussi par le
+  prestataire. À défaut, le mode reste fermé pour ce revendeur. Le fichier passe aussi par le
   relais SMTP du cœur et par les serveurs du fabricant de la liseuse.
 - **Conséquence sur le discours** : « le cœur ne stocke jamais de livre » est exact ; « le cœur ne
   voit jamais le fichier » est **faux** dès que ce mode est actif (§ D).
@@ -269,7 +277,9 @@ courriel et l'envoie ; rien n'est écrit sur disque **[CODE]** (`crates/ebc-serv
 ### 2.5 Application au cœur — la couverture et la carte
 
 Le cœur **compose lui-même** la carte et y reproduit la couverture fournie par le partenaire
-**[CODE]** (`crates/ebc-server/src/routes/partner.rs:370-392`, `crates/ebc-server/src/card/composer.rs:84-90`).
+**[CODE]** (`crates/ebc-server/src/routes/partner.rs:403`, `crates/ebc-server/src/card/composer.rs:84-92`, `:145-154`).
+Il la montre aussi en vignette dans le catalogue servi à certaines liseuses, **sans vérifier la base de droits
+déclarée** (`crates/ebc-server/src/routes/files.rs:273-293` **[CODE]**).
 C'est un acte de reproduction accompli par le cœur, pour le compte du partenaire. Le cœur n'est pas
 ici un hébergeur passif : l'exonération de l'article 6 du DSA ne couvre pas ce qu'il fabrique
 lui-même (analyse, certitude moyenne à élevée ; même conclusion que `docs/research/07`). Voir § 4.
@@ -280,13 +290,16 @@ L'étagère stocke des fichiers à la demande des déposants : c'est un héberge
 communique pas elle-même au public si elle ne contribue pas, au-delà du stockage, à une mise à
 disposition illicite (*Cyando* **[S]**). Les éléments favorables constatés dans le code : aucun
 catalogue ni recherche ; déclaration de droits obligatoire ; refus des fichiers sous DRM ; liste de
-blocage par empreinte et par ISBN ; mécanisme de notification ; suspension des récidivistes ; texte
-des pages qui exclut le dépôt d'un livre acheté **[CODE]** (`crates/ebc-shelf/README.md`, tableau
-« Legal duties » ; `crates/ebc-shelf/src/routes/books.rs:88` ; `crates/ebc-shelf/src/routes/notices.rs:41`, `:165`).
+blocage par empreinte, ISBN et préfixe ; mécanisme de notification ; suspension des récidivistes ; texte
+des pages qui exclut le dépôt d'un livre acheté ; **examen par une personne, avant tout cadeau, des dépôts dont
+l'ISBN n'est pas confirmé, qui portent une trace connue de librairie ou qui sont hébergés par un autre compte**
+**[CODE]** (`crates/ebc-shelf/README.md`, « Uploads » et « Legal duties » ; `crates/ebc-shelf/src/service/upload.rs:149-184`,
+`:201` ; `crates/ebc-shelf/src/service/notices.rs:217`, `:350`).
 Élément défavorable : l'étagère connaît le titre et l'ISBN de chaque fichier ; pour un titre du
 commerce déposé par quelqu'un qui n'en est manifestement pas l'éditeur, l'ignorance sera difficile à
-plaider (analyse). Les deux contrôles prévus et **non réalisés** (détection d'un tatouage de
-revendeur ; rapprochement de l'ISBN et du déposant) comptent donc (README de l'étagère).
+plaider (analyse) ; l'examen rend même cette connaissance certaine. Il doit donc être fait sérieusement. Ses limites :
+aucun registre officiel des préfixes n'est consulté ; les traces de librairie sont un indice, non essayé sur de vrais
+fichiers et muet sur les PDF ; en mode `own`, le déposant s'examine lui-même.
 
 ### 2.7 Mesures attendues
 
@@ -294,8 +307,8 @@ revendeur ; rapprochement de l'ISBN et du déposant) comptent donc (README de l'
 |---|---|
 | Cœur | Garantie écrite de chaque partenaire ; agrément individuel ; annulation sur notification ; autorisation expresse pour l'envoi par courriel ; ne décrire nulle part le service comme un moyen de « transmettre », « prêter » ou « revendre » un livre acheté |
 | Revendeur | Rester dans sa licence ; vérifier que le recours à un prestataire technique de remise est permis |
-| Étagère | Voir § 7 ; réaliser les deux contrôles manquants avant toute ouverture en mode `multi` |
-| Éditeur | Aucune. Il dispose d'un formulaire de notification sur l'étagère et d'une adresse de contact sur le cœur |
+| Étagère | Voir § 7 ; vérifier qui dépose et rapprocher l'ISBN d'un registre de ses titulaires avant d'inviter des inconnus en mode `multi` |
+| Éditeur | Aucune. Il dispose d'un formulaire de notification sur l'étagère et sur le cœur |
 
 ---
 
@@ -394,7 +407,7 @@ la CJUE (C-366/24, 18 déc. 2025) puis le Conseil d'État (13 mai 2026) **[E, re
 **La carte typographique** (titre et auteur composés dans des polices libres, dos de 10 mm composé
 de même) est donc la solution qui **ne demande rien à personne**. C'est le comportement par défaut
 du logiciel : sans base de droits déclarée, la couverture n'est pas transmise au compositeur
-**[CODE]** (`crates/ebc-server/src/card/composer.rs:14`, `:84-90`). Sa limite : elle ne doit pas
+**[CODE]** (`crates/ebc-server/src/card/composer.rs:84-92`, `:145-151`). Sa limite : elle ne doit pas
 singer la maquette d'une collection.
 
 ### 4.3 Forme minimale de l'autorisation « couverture »
@@ -404,7 +417,8 @@ Une clause ou une lettre d'une page, de l'éditeur (ou du distributeur s'il en a
 crédit qu'il indique, sur une carte accompagnant la vente du livre numérique, imprimée par
 l'acheteur ou par un imprimeur ; (2) il déclare détenir ce droit pour les titres concernés ou
 fournit la liste des titres exclus ; (3) durée, territoire, retrait possible titre par titre.
-Le drapeau technique correspondant existe (`cover_rights`, `docs/api.md` § 4.2 **[CODE]**).
+Les moyens techniques correspondants existent : base de droits (`cover_rights`), crédit imprimé (`cover_credit`,
+200 caractères) et retrait par ISBN (`docs/api.md` § 4.2 et § 4.9 **[CODE]**), tous à la main du revendeur.
 
 ### 4.4 Mesures attendues
 
@@ -437,7 +451,7 @@ Le drapeau technique correspondant existe (`cover_rights`, `docs/api.md` § 4.2 
 |---|---|---|
 | Cœur | Ne pose, ne lit, ne retire aucune protection. En redirection, il ne voit pas le fichier. En envoi par courriel, il transmet le fichier à l'identique après contrôle de taille et d'empreinte | S'interdire par contrat toute conversion ou modification du fichier ; n'offrir l'envoi par courriel que pour des fichiers sans DRM |
 | Revendeur | Pose le DRM ou le tatouage, au moment de la réclamation (`docs/api.md` § 4.5, « Watermarks ») | Vérifier que la protection exigée par l'éditeur est bien appliquée à la copie remise au bénéficiaire |
-| Étagère | Refuse les fichiers sous DRM (Adobe, LCP, PDF chiffré) **[CODE]** (README, « Upload gate ») ; n'en ajoute pas ; sert le fichier à l'identique | Ne pas ajouter de tatouage sans en informer le déposant |
+| Étagère | Refuse les fichiers sous DRM (Adobe, LCP, PDF chiffré) **[CODE]** (README, « Uploads ») ; n'en ajoute pas ; sert le fichier à l'identique, sauf si le déposant demande, livre par livre, que chaque EPUB porte le numéro de son cadeau (`crates/ebc-shelf/src/service/links.rs:105-144`) | Ne pas présenter ce numéro comme une protection ; il désigne un cadeau, non une personne |
 | Éditeur | — | Aucune |
 
 ### 5.3 Données de l'acheteur dans le tatouage
@@ -451,8 +465,9 @@ Le drapeau technique correspondant existe (`cover_rights`, `docs/api.md` § 4.2 
 - **Mesures** : le revendeur informe l'acheteur, avant la commande, de ce qui sera inscrit dans le
   fichier ; il inscrit de préférence un **identifiant de cadeau** opaque plutôt que le nom de
   l'acheteur ; il ne présume pas que le détenteur de la copie est l'acheteur. Le cœur ne transmet au
-  revendeur que l'identifiant du cadeau, la référence de commande et l'heure — jamais l'identité du
-  bénéficiaire, qu'il ignore **[CODE]** (`docs/api.md` § 4.5).
+  revendeur que l'identifiant du cadeau, la référence de commande, le numéro de la présentation et l'heure —
+  jamais l'identité du bénéficiaire, qu'il ignore **[CODE]** (`docs/api.md` § 4.5). Il ne pose aucune marque et ne
+  vérifie pas que le revendeur en pose une.
 - Le tatouage n'empêche pas la copie ; il dissuade. Ne pas le présenter comme une protection
   équivalente à un DRM.
 
@@ -522,23 +537,33 @@ base (art. 28 § 6 et § 7 **[S]**).
   dispose déjà des informations ; information impossible ou efforts disproportionnés) **[S]** ne
   sont pas nécessaires ici : la **page du cadeau** est la première communication et peut porter
   l'information ; la carte peut porter une ligne et l'adresse de la notice.
-- **Constat** : la page du cadeau affiche une adresse de contact mais **aucune notice
-  d'information** **[CODE]** (`crates/ebc-server/src/pages.rs:97`, `:186-188` ;
-  `crates/ebc-server/src/text.rs:389-394`). **À faire.**
+- **Constat** : chaque page de cadeau renvoie vers une page « Vos données » qui nomme le revendeur comme
+  responsable, son contact, les finalités, les durées et les droits **[CODE]**
+  (`crates/ebc-server/src/pages.rs:467` ; `src/routes/legal.rs:44-89` ; `src/legal.rs:46-140`). **À compléter** : adresse
+  du responsable et délégué éventuel, référence de commande et sa durée, destinataires, prestataires. La carte
+  imprimée n'en porte pas la mention. Texte non relu par un avocat.
 - Base juridique (analyse) : exécution du contrat pour l'acheteur (art. 6 § 1, b) ; intérêt légitime
   de l'acheteur et du revendeur à remettre le cadeau, pour le bénéficiaire (art. 6 § 1, f). Aucun
   consentement n'est nécessaire, donc aucune case à cocher ; le droit d'opposition doit être ouvert.
 
 ### 6.4 Durées de conservation
 
+Chemins sans préfixe : relatifs à `crates/ebc-server/`.
+
 | Donnée | Durée dans le code | Appréciation |
 |---|---|---|
-| Prénoms et message d'un cadeau réclamé | Supprimés 12 mois après la première réclamation **[CODE]** (`crates/ebc-server/src/config.rs:299` ; `src/store.rs:369-376`) | Défendable ; à justifier dans le registre (réaffichage de la page lors d'un nouveau téléchargement). Une durée plus courte serait plus facile à défendre |
-| Cadeau annulé ou expiré | Données personnelles supprimées à l'annulation ; fiche anonymisée 30 jours après **[CODE]** (`src/config.rs:298` ; `src/store.rs:366-368`, `:377-390`) | Correct |
-| Cadeau **jamais réclamé**, sans date d'expiration (valeur par défaut) | **Aucune limite** : prénoms et message conservés indéfiniment **[CODE]** (`src/store.rs:364-380` : la purge ne joue qu'après réclamation, annulation ou expiration ; `docs/api.md` § 2 : expiration « default: never ») | **Non conforme au principe de limitation de la conservation** (art. 5 § 1, e) **[M]**). À corriger : supprimer prénoms et message après un délai, tout en laissant le code valable |
-| Adresses de courriel d'envoi vers une liseuse | Non conservées ; seules les dates d'envoi le sont **[CODE]** (`src/store.rs`, champ `sends`) | Correct |
-| Référence de compte communiquée par le revendeur | Conservée sous forme d'empreinte **[CODE]** (`src/store.rs`, `account_ref_hash`) | Correct |
-| Journaux techniques | Chemins expurgés des codes et jetons ; chaîne de requête non journalisée **[CODE]** (`src/routes/mod.rs:103-114`) | Fixer une durée : la CNIL recommande « une durée comprise entre six mois et un an » pour la journalisation, jusqu'à trois ans « dans les cas les plus courants » lorsqu'un contrôle interne le justifie **[S]** (cnil.fr, recommandation relative aux mesures de journalisation) |
+| Prénoms et message d'un cadeau réclamé | Supprimés 12 mois après la première réclamation **[CODE]** (`crates/ebc-server/src/config.rs:549` ; `src/store.rs:302-307`, `:677-682`) | Défendable ; à justifier dans le registre (réaffichage de la page lors d'un nouveau téléchargement). Une durée plus courte serait plus facile à défendre |
+| Cadeau **jamais réclamé** | Prénoms et message supprimés 24 mois après la création ; le code reste valable **[CODE]** (`src/config.rs:550` ; `src/store.rs:305`) | Corrigé. Durée à justifier dans le registre |
+| Cadeau annulé ou expiré | Prénoms et message supprimés aussitôt à l'annulation, 30 jours après l'expiration ; couverture effacée de même **[CODE]** (`src/service.rs:759-787` ; `src/store.rs:692-698`) | Correct |
+| Opposition ou demande d'effacement | Suppression immédiate sans annuler le cadeau **[CODE]** (`src/service.rs:822-845`) ; pas de correction d'un prénom | Correct pour l'effacement et l'opposition ; la rectification se fait en effaçant ou en recréant le cadeau |
+| Carte (PDF) envoyée pour l'impression | Supprimée quand l'imprimeur accepte, sinon à 30 jours **[CODE]** (`src/config.rs:551` ; `src/store.rs:670-676`) | Correct |
+| Référence de commande | Supprimée 730 jours après l'annulation, l'expiration, l'épuisement du code ou l'ajout à un compte **[CODE]** (`src/config.rs:552` ; `src/store.rs:290-297`, `:685-691`) ; sans terme tant que le code sert | Durée à choisir : deux ans est un réglage par défaut, plus court que l'engagement de cinq ans proposé au revendeur |
+| Reste de la fiche (numéro, ISBN, dates, statut, prix, empreintes) et journal des opérations | **Jamais effacés par le logiciel** **[CODE]** (`src/store.rs:656-703` ; `src/audit.rs:5-9`) | Données pseudonymes tant qu'un tiers peut les relier : **fixer un terme** (RGPD, art. 5 § 1, e) **[M]**) |
+| Effacements à date fixe après un saut d'horloge ou un arrêt de plus de deux jours | Reportés de sept jours ; les pages cessent d'afficher les prénoms à l'échéance **[CODE]** (`src/store.rs:446-451`, `:627-647` ; `src/service.rs:735-740`) | Précaution défendable, à écrire dans le registre et l'annexe |
+| Signalements reçus par le cœur | Effacés après 12 mois **[CODE]** (`src/store.rs:453`, `:663`) | À motiver ; l'étagère garde les siens cinq ans |
+| Adresses de courriel d'envoi vers une liseuse | Non conservées ; la date d'envoi reste un jour dans la fiche (`src/store.rs:669`), puis au journal **[CODE]** | Correct |
+| Référence de compte communiquée par le revendeur | Conservée sous forme d'empreinte à clé **[CODE]** (`src/routes/partner.rs:692-699`) | Correct ; sans terme, comme le reste de la fiche |
+| Journaux techniques | Chemins expurgés des codes et jetons ; chaîne de requête non journalisée ; pas d'adresse IP **[CODE]** (`src/routes/mod.rs:112-119`, `:126-145`) | Le serveur placé devant l'application tient les siens. Fixer une durée : la CNIL recommande « une durée comprise entre six mois et un an » pour la journalisation, jusqu'à trois ans « dans les cas les plus courants » lorsqu'un contrôle interne le justifie **[S]** (cnil.fr, recommandation relative aux mesures de journalisation) |
 | Étagère | Voir § 7.5 | — |
 
 ### 6.5 Ce que révèle le choix d'un livre
@@ -561,7 +586,7 @@ session et un cookie de langue, exemptés de consentement car strictement néces
 
 | Obligation | État | Reste à faire |
 |---|---|---|
-| Mesures techniques appropriées (art. 32 **[M]**) | Codes conservés sous forme d'empreinte HMAC **[CODE]** (`crates/ebc-server/src/codes.rs:67`) ; signatures à usage unique des partenaires (`src/codes.rs:150-202`) ; limitation de débit (`src/rate.rs`) ; journaux expurgés ; hôtes de redirection en liste fermée (`src/service.rs:339-348`) | Chiffrement du disque et des sauvegardes (hors code) ; gestion des secrets ; plan de continuité. **Précision honnête** : pour les cadeaux des partenaires, le cœur conserve un aléa (`code_nonce`) qui lui permet de **recalculer le code en clair** avec son secret (`src/store.rs:72-76`) : dire « seule une empreinte est conservée » sans cette précision serait inexact |
+| Mesures techniques appropriées (art. 32 **[M]**) | Codes conservés sous forme d'empreinte HMAC **[CODE]** (`crates/ebc-server/src/codes.rs:13`) ; demandes des partenaires signées et à usage unique, clé propre en option (`crates/ebc-partner/src/message.rs`, `crates/ebc-server/src/routes/partner.rs:89-140`) ; limitation de débit (`src/rate.rs`) ; journaux expurgés ; hôtes de redirection en liste fermée, HTTPS exigé (`src/config.rs:131-150`) ; journal des opérations chaîné (`src/audit.rs`) ; refus de démarrer sur des données abîmées ou anciennes (`src/state.rs:249-285`) | Chiffrement du disque et des sauvegardes (hors code) ; gestion des secrets ; plan de continuité ; examen par un tiers. **Précision honnête** : le cœur conserve un aléa (`code_nonce`) qui lui permet de **recalculer le code en clair** avec son secret (`src/store.rs:123-126`, `src/service.rs:748-753`) : dire « seule une empreinte est conservée » sans cette précision serait inexact |
 | Notification à la CNIL sous 72 heures « si possible », sauf absence de risque (art. 33 § 1 **[S]**) ; le sous-traitant alerte le responsable « dans les meilleurs délais » (art. 33 § 2 **[M]**) | Aucune procédure écrite | Procédure, modèle de notification, délai contractuel d'alerte du revendeur (24 à 48 h), registre des violations (art. 33 § 5) |
 | Communication aux personnes en cas de risque élevé (art. 34 **[M]**) | Le cœur n'a aucun moyen de joindre un bénéficiaire (ni courriel ni compte) | Prévoir la communication par le revendeur (qui connaît l'acheteur) et, à défaut, une communication publique (art. 34 § 3, c) |
 | Registre (art. 30) | Modèle pour l'étagère dans son README ; rien pour le cœur | Deux registres pour le cœur : responsable (§ 1) et sous-traitant (§ 2). La dérogation des entreprises de moins de 250 personnes ne joue pas pour un traitement qui « n'est pas occasionnel » (art. 30 § 5 **[S]**). Un allègement de ce seuil a été proposé au niveau européen en 2025 ; son adoption n'a pas été vérifiée **[M]** |
@@ -573,7 +598,7 @@ session et un cookie de langue, exemptés de consentement car strictement néces
 
 | Acteur | Mesure |
 |---|---|
-| Cœur | Contrat de sous-traitance prêt à signer avec ses annexes ; notice du bénéficiaire sur la page du cadeau et ligne sur la carte ; durée maximale pour les cadeaux non réclamés ; registres ; procédure de violation ; contrats avec l'hébergeur, le relais de courriel, l'imprimeur |
+| Cœur | Contrat de sous-traitance prêt à signer avec ses annexes (modèle rédigé) ; notice du bénéficiaire à compléter et ligne sur la carte ; terme pour la fiche et le journal ; registres ; procédure de violation ; contrats avec l'hébergeur, le relais de courriel, l'imprimeur |
 | Revendeur | Signer le contrat ; compléter sa propre information de l'acheteur ; inscrire le cœur dans son registre |
 | Étagère | Registre (modèle présent) ; information des déposants et des notifiants ; § 7.5 |
 | Éditeur | **Aucune** : il ne reçoit ni ne fournit de donnée personnelle par ce dispositif |
@@ -611,36 +636,37 @@ ait à intervenir » **[S]**.
 
 **Application à l'étagère** (analyse). Aucun catalogue, aucune recherche, aucune page publique de
 livre, pages non indexées ; un fichier n'est servi que par un lien de cinq minutes obtenu avec un
-code que le déposant a lui-même remis à quelqu'un **[CODE]** (README de l'étagère, « No public
-access »). Le déposant « intervient » pour chaque bénéficiaire. L'étagère est donc **très
+code que le déposant a lui-même remis à quelqu'un **[CODE]** (README de l'étagère, « Not a platform »). Le déposant « intervient » pour chaque bénéficiaire. L'étagère est donc **très
 probablement un hébergeur simple**. Certitude : moyenne à élevée ; aucune décision sur un service de
 ce type. Deux remarques honnêtes :
 
-- un déposant peut créer 50 cadeaux par demande et publier lui-même les codes : l'usage peut
-  devenir une diffusion publique sans que l'architecture change ;
+- un déposant peut créer 50 cadeaux par demande, 200 par jour et 2 000 par livre, et publier lui-même les
+  codes : l'usage peut devenir une diffusion publique sans que l'architecture change ;
 - **même requalifiée en plateforme**, l'étagère resterait exemptée de la section 3 tant que son
   exploitant est une micro ou petite entreprise (art. 19 **[S]**), sauf l'obligation de communiquer
   sur demande le nombre de destinataires actifs (art. 24 § 3).
 
 **Conséquence sur le code.** La procédure de réclamation interne « art. 20 » est une bonne pratique
-non obligatoire. En revanche l'exposé des motifs **renvoie à « un organisme de règlement
-extrajudiciaire des litiges certifié (DSA, art. 21) »** **[CODE]** (`crates/ebc-shelf/src/text.rs:688`) :
-si l'étagère n'est pas une plateforme, cette voie **n'est pas ouverte** au déposant ; la mention est
-alors inexacte et doit être retirée ou conditionnée (« le cas échéant » de l'article 17).
+non obligatoire. L'exposé des motifs ne cite plus que la réclamation et le juge **[CODE]**
+(`crates/ebc-shelf/src/text.rs:709-717`) : l'organisme extrajudiciaire de l'article 21, réservé aux plateformes en
+ligne, n'y figure plus, ce qui est exact pour un simple hébergeur.
 
 **Mode `own`.** Un auteur ou un éditeur qui héberge **ses propres** fichiers n'est pas hébergeur de
 ces fichiers : il en est le fournisseur. Les articles 6 et 16 à 18 ne trouvent pas à s'appliquer à
-son propre contenu ; restent ses mentions légales (analyse, certitude élevée).
+son propre contenu ; restent ses mentions légales (analyse, certitude élevée). **Si l'exploitant fait fonctionner
+l'étagère pour un seul auteur**, il est hébergeur : le mode `own` ne convient pas, puisque le déposant y jugerait
+ses propres signalements ; il faut le mode `multi` avec une seule adresse invitée (README de l'étagère).
 
 ### 7.3 Le cœur est-il hébergeur ?
 
 Il ne stocke aucun livre. Il stocke, à la demande des partenaires, des fiches de cadeaux, des
 messages, des images de couverture et des PDF de cartes. Pour ces éléments il fournit un service
-d'hébergement au sens de l'article 6 (analyse) et doit donc : un point de contact (présent sous forme
-d'adresse **[CODE]**, `crates/ebc-server/src/pages.rs:186-188`), des conditions générales (**absentes**),
-un mécanisme de notification conforme à l'article 16 (une simple adresse de courriel ne « facilite »
-guère la fourniture des éléments du § 2 : **un formulaire est à ajouter**), et un exposé des motifs
-au partenaire dont un cadeau est annulé. L'exonération ne couvre pas la carte qu'il compose lui-même (§ 2.5).
+d'hébergement au sens de l'article 6 (analyse) et doit donc : un point de contact, des conditions générales
+et un mécanisme de notification conforme à l'article 16, tous trois présents sous forme de **brouillons**
+**[CODE]** (`crates/ebc-server/src/routes/legal.rs:92`, `:177`, `:219` ; textes dans `src/legal.rs`) ; et un exposé
+des motifs au partenaire dont un cadeau est annulé, que **rien n'outille** : examiner, décider, répondre et
+motiver reste un travail à faire à la main (`crates/ebc-server/README.md`, « Legal pages »). L'exonération ne couvre pas
+la carte qu'il compose lui-même (§ 2.5).
 
 ### 7.4 LCEN, dans sa rédaction issue de la loi n° 2024-449 du 21 mai 2024 (SREN)
 
@@ -650,9 +676,9 @@ au partenaire dont un cadeau est annulé. L'exonération ne couvre pas la carte 
   l'identité et de l'adresse de la personne qui stocke les données **[E]** ; l'obligation de détenir
   et conserver les données d'identification des créateurs de contenus figure désormais au **V de
   l'article 6** **[E]** (numérotation à relire sur Légifrance).
-- **Correction à porter au code et à sa documentation** : les mentions « LCEN art. 6 III » et
-  « LCEN art. 6 II » **[CODE]** (`crates/ebc-shelf/src/pages.rs:832`, `src/config.rs:66`,
-  `src/store.rs:55-56`, README) renvoient à une numérotation antérieure à mai 2024.
+- **Correction portée** : le code et la documentation de l'étagère renvoient maintenant à l'article 1-1 et au V de
+  l'article 6 **[CODE]** (`crates/ebc-shelf/src/pages.rs:1063`, `src/config.rs:89`, `src/store.rs:62`, README) ;
+  `docs/research/09` n'a pas été revérifié. La numérotation reste à lire sur Légifrance.
 - **ARCOM** : coordinateur pour les services numériques en France (loi SREN) ; la DGCCRF et la CNIL
   sont les autres autorités compétentes **[M]**. Un hébergeur n'a **aucune déclaration préalable** à
   faire auprès de l'ARCOM **[M]** ; il doit seulement publier son point de contact (art. 11) et
@@ -670,42 +696,44 @@ leur service) ; la décision du Conseil d'État du 30 juin 2023, n° 459724, qui
 fournisseurs et hébergeurs « ne sont tenus de conserver que les données qu'ils sont amenés à
 collecter dans le cadre de leur activité ». Le reste de la liste est **[M]**.
 
+Chemins du tableau et des durées qui suivent : relatifs à `crates/ebc-shelf/`.
+
 **Point décisif** **[E]** : le décret **n'impose pas de collecter** telle ou telle donnée ; il impose
 de **conserver**, pendant la durée fixée, celles que l'hébergeur collecte. Il n'impose pas davantage
 de vérifier une pièce d'identité **[M]**.
 
 | Donnée visée par le décret | Durée | Dans le code de l'étagère | Verdict |
 |---|---|---|---|
-| Art. 2, 1° — nom et prénom, **date et lieu de naissance**, ou raison sociale ; pour une personne morale, nom, prénom, date et lieu de naissance de la personne agissant en son nom **[M]** | 5 ans après la fin du contrat **[E]** | `name` (obligatoire), `representative` (nom seul), `birth_date` et `birth_place` facultatifs (`src/store.rs:58-75` ; `src/routes/account.rs:87-117`) | Nom : **juste**. Naissance : **non exigée à la collecte** ; la demander, même à titre facultatif, n'est justifiée par aucune finalité propre de l'étagère → **excessif** au regard de la minimisation (RGPD, art. 5 § 1, c) ; à retirer, sauf avis contraire d'un avocat. Si elle est collectée, elle doit être conservée 5 ans |
+| Art. 2, 1° — nom et prénom, **date et lieu de naissance**, ou raison sociale ; pour une personne morale, nom, prénom, date et lieu de naissance de la personne agissant en son nom **[M]** | 5 ans après la fin du contrat **[E]** | `name` (obligatoire), `representative` (nom seul) ; **ni date ni lieu de naissance** (`src/store.rs:66-78` ; `src/routes/account.rs:82-101`) | **Juste.** La naissance n'est pas exigée à la collecte ; le code ne la demande plus. D'anciennes copies de données peuvent en contenir : à détruire |
 | Art. 2, 2° — adresse(s) postale(s) associée(s) **[E]** | 5 ans **[E]** | `postal_address` obligatoire | **Juste** quant à la conservation. La collecte obligatoire ne résulte pas du décret ; elle se justifie par l'identification d'un déposant professionnel et la preuve de la déclaration de droits (à écrire dans le registre) |
 | Art. 2, 3° — adresse(s) de courrier électronique **[M]** | 5 ans | `Account.email`, vérifiée par lien de connexion (`src/store.rs`, struct `Account`) | **Juste** |
-| Art. 2, 4° — numéro(s) de téléphone **[E]** | 5 ans **[E]** | `phone` facultatif | Conservation **juste** ; collecte non exigée → champ **superflu**, à retirer ou laisser facultatif avec une finalité énoncée |
+| Art. 2, 4° — numéro(s) de téléphone **[E]** | 5 ans **[E]** | Non demandé | **Sans objet** : ce qui n'est pas collecté n'a pas à être conservé |
 | Art. 3 — identifiant utilisé ; pseudonymes ; données permettant de vérifier ou de modifier le mot de passe **[M]** | 1 an après la fin du contrat ou la clôture du compte **[M]** | Identifiant de compte ; pas de pseudonyme ; pas de mot de passe (lien par courriel) | **Sans objet** pour l'essentiel ; l'identifiant est conservé au-delà (non personnel une fois l'identité effacée) |
 | Art. 4 — informations de paiement (type, référence, montant, date, heure, lieu) **[M]** | 1 an **[M]** | Aucun paiement | **Sans objet** ; à ajouter si l'étagère devient payante |
-| Art. 5 — pour chaque opération de création de contenu : identifiant de la connexion à l'origine de la communication ; types de protocoles utilisés **[E]** | 1 an à compter de la connexion **[E]** | `ContentEvent.connection` = adresse IP, pour `upload`, `delete`, `gift` (`src/store.rs:425-437` ; `src/service.rs:578-589`, `:715`, `:921`) ; effacée à 365 jours (`src/config.rs:56` ; `src/service.rs:1676-1681`) | Adresse IP et durée : **juste**. **Manquant** : le **port source** (indispensable en pratique pour identifier un abonné derrière une adresse partagée ; non visé expressément pour les hébergeurs **[M]**) ; le **type de protocole** (trivial ici : HTTPS) ; la garantie que l'adresse est la vraie derrière un mandataire inverse (`EBC_SHELF_TRUST_PROXY`, `src/routes/mod.rs:297-300`) |
-| Opérations de création : création initiale, **modification** du contenu ou de données liées, suppression **[M]** ; identifiant du contenu, nature de l'opération, date et heure, identifiant de l'auteur **[M]** | 1 an | Compte, identifiant du contenu, opération, heure : présents | **Juste** pour dépôt, suppression, cadeau. **À vérifier** : les modifications de métadonnées d'un livre sont-elles journalisées ? |
-| Fin du contrat | — | L'identité n'est effacée que 1 826 jours après la **clôture** ou le bannissement (`src/config.rs:55` ; `src/service.rs:1737-1750`) | Durée **juste**. **Manquant** : une règle de clôture des comptes **inactifs** ; sans elle, « la fin du contrat » n'arrive jamais et l'identité est gardée sans terme |
-| Journal de création après effacement de l'adresse IP | — | Conservé jusqu'à 5 ans (`src/service.rs:1682`) | Non exigé par le décret ; défendable comme preuve (prescription de cinq ans, C. civ., art. 2224 **[M]**) ; à écrire dans le registre |
+| Art. 5 — pour chaque opération de création de contenu : identifiant de la connexion à l'origine de la communication ; types de protocoles utilisés **[E]** | 1 an à compter de la connexion **[E]** | Adresse IP, **port source** et **protocole**, pour dépôt, modification, suppression, cadeau, annulation, réémission et identité (`src/store.rs:616-634` ; `src/service/mod.rs:104-123`) ; effacés à 365 jours (`src/config.rs:77` ; `src/service/upkeep.rs:133-140`) | **Juste.** Dépend du serveur placé devant l'étagère : il doit transmettre l'adresse **et** le port (`EBC_SHELF_TRUST_PROXY`, `src/routes/mod.rs:392-416`) ; sinon le port est inconnu |
+| Opérations de création : création initiale, **modification** du contenu ou de données liées, suppression **[M]** ; identifiant du contenu, nature de l'opération, date et heure, identifiant de l'auteur **[M]** | 1 an | Compte, identifiant du contenu, opération, heure : présents | **Juste.** Titre, auteur et ISBN ne se modifient pas après le dépôt ; le seul réglage modifiable (numéro de cadeau dans les copies) est journalisé (`src/service/upload.rs:478-486`) |
+| Fin du contrat | — | L'identité est effacée 1 826 jours après la **clôture** ou le bannissement (`src/config.rs:76` ; `src/service/upkeep.rs:201-216`). Un compte sans connexion depuis deux ans est clos après un avertissement (`src/service/upkeep.rs:237-278`) | Durée **juste**. **Reste un trou** : la clôture n'a lieu que si **tous** les cadeaux du compte ont été annulés (`:247`) ; un cadeau épuisé suffit à garder l'identité sans terme |
+| Journal de création après effacement de l'adresse IP | — | Conservé jusqu'à 5 ans (`src/service/upkeep.rs:141-143`) | Non exigé par le décret ; défendable comme preuve (prescription de cinq ans, C. civ., art. 2224 **[M]**) ; à écrire dans le registre |
 
-**Autres durées de l'étagère** : notifications et décisions six ans, déclarations de droits cinq ans
-après suppression, preuve de remise cinq ans, pseudonyme réseau des téléchargements 180 jours
-**[CODE]** (`src/config.rs:52-62`). Aucune n'est fixée par un texte ; cinq ans s'appuie sur la
-prescription civile ; **six ans n'a pas de fondement identifié** et devrait être ramené à cinq ans ou
-motivé. Les 180 jours sont dans la fourchette de la CNIL **[S]**.
+**Autres durées de l'étagère** : notifications et décisions cinq ans, déclarations de droits cinq ans
+après suppression, preuve de remise cinq ans, pseudonyme réseau des téléchargements 180 jours, prénom du
+bénéficiaire un an **[CODE]** (`src/config.rs:73-87`). Aucune n'est fixée par un texte ; cinq ans s'appuie sur la
+prescription civile. Une notification jamais décidée n'est pas effacée (`src/service/upkeep.rs:188-197`). Les 180 jours
+sont dans la fourchette de la CNIL **[S]**.
 
 **Accès.** Ces données ne sont communiquées que sur réquisition de l'autorité judiciaire ou dans les
 cas prévus par la loi **[M]** ; elles doivent être protégées en conséquence (le répertoire de données
-de l'étagère contient identités et déclarations ; les codes des cadeaux y sont **en clair**, README
-« Known limits »).
+de l'étagère contient identités et déclarations, non chiffrées ; il ne contient plus les codes des cadeaux,
+README « Gift codes are not kept »). Le compte de l'exploitant, qui voit tout, n'a **pas de second facteur**.
 
 ### 7.6 Mesures attendues
 
 | Acteur | Mesure |
 |---|---|
-| Étagère | Corriger les références LCEN ; retirer la date et le lieu de naissance (et le téléphone) ; ajouter port source et protocole ; règle de clôture des comptes inactifs ; retirer ou conditionner la mention de l'article 21 ; quelqu'un pour lire les notifications chaque jour ; faire relire conditions générales, mentions légales et exposé des motifs |
-| Cœur | Conditions générales ; formulaire de notification ; points de contact des articles 11 et 12 ; procédure d'annulation sur notification avec exposé des motifs au partenaire |
+| Étagère | Fait : références, champs retirés, port et protocole, comptes inactifs, article 21. Reste : clôture des comptes dont les cadeaux sont épuisés ; second facteur ; quelqu'un pour lire les notifications chaque jour ; faire relire conditions générales, mentions légales et exposé des motifs |
+| Cœur | Faire relire les conditions et le formulaire existants ; renseigner l'exploitant et le point de contact ; procédure de suspension ou d'annulation sur notification, avec réponse au notifiant et exposé des motifs au partenaire |
 | Revendeur | Aucune au titre de l'hébergement (il n'est pas hébergé ; il est vendeur) |
-| Éditeur | Aucune. S'il constate un dépôt illicite : le formulaire `/signaler` de l'étagère |
+| Éditeur | Aucune. S'il constate un dépôt ou un cadeau illicite : le formulaire `/signaler` de l'étagère ou du cœur |
 
 ---
 
@@ -782,9 +810,13 @@ art. 22 **[S]**) : la carte imprimée payante ne peut pas être présélectionn�
   d'être jugée abusive (C. conso., art. L212-1 ; listes des art. R212-1 et R212-2 **[M]**).
   Certitude : moyenne.
 - **Position prudente** : pas d'expiration, ou cinq ans au moins, annoncée avant l'achat et imprimée
-  sur la carte. Le cœur n'impose aucune expiration par défaut **[CODE]** ; cela doit être concilié
-  avec la limitation de conservation des données (§ 6.4) : on peut effacer prénoms et message et
-  laisser le code valable.
+  sur la carte. Le cœur n'impose aucune expiration par défaut ; le revendeur peut en fixer une, de 1 à 3 660
+  jours, imprimée sur la carte et affichée sur la page **[CODE]** (`crates/ebc-server/src/service.rs:505-522`). Cela doit
+  être concilié avec la limitation de conservation des données (§ 6.4) : le code reste valable après l'effacement
+  des prénoms et du message.
+- **La carte porte aussi les mots « Usage unique »** **[CODE]** (`crates/ebc-card/src/inside.rs:330`,
+  `crates/ebc-i18n/src/strings/fr.rs`), alors qu'un code sert cinq fois par défaut en mode fichier : information
+  inexacte à corriger avant l'ouverture de ce mode (C. conso., art. L111-1 et L121-2 **[M]**).
 - Si un titre est retiré de la vente avant la réclamation : le revendeur reste tenu ; prévoir dans
   son contrat avec l'éditeur le droit d'honorer les codes déjà vendus, sinon remboursement.
 
@@ -793,7 +825,7 @@ art. 22 **[S]**) : la carte imprimée payante ne peut pas être présélectionn�
 | Acteur | Mesure |
 |---|---|
 | Revendeur | Recueil et confirmation de l'accord et de la reconnaissance **auprès de l'acheteur** ; information précontractuelle complète ; fonctionnalité de rétractation en ligne ; médiateur de la consommation ; politique écrite pour les codes non réclamés |
-| Cœur | Fournir l'annulation d'un code non réclamé (présent) ; afficher la durée de validité ; engagement de disponibilité |
+| Cœur | Annulation d'un code et affichage de la durée de validité (présents) ; corriger la mention « Usage unique » ; engagement de disponibilité |
 | Éditeur | Aucune |
 
 ---
@@ -883,12 +915,12 @@ reste tenu envers ses clients.
 | Événement | Droit applicable | Ce qu'il faut prévoir |
 |---|---|---|
 | Fin normale du contrat cœur ↔ revendeur | Liberté contractuelle | **Période d'extinction** : les codes émis restent servis pendant toute leur durée de validité, ou sont transférés |
-| Réversibilité | Liberté contractuelle | Le revendeur reçoit le code en clair à la création (`201 {"code": …}`, `docs/api.md` § 4.2 **[CODE]**) : **il doit le conserver** ; il peut alors honorer lui-même tout cadeau par son service client. Export des fiches sur demande ; redirection du domaine vers le revendeur |
+| Réversibilité | Liberté contractuelle | Le revendeur reçoit le code en clair à la création (`201 {"code": …}`, `docs/api.md` § 4.2 **[CODE]**) : **il doit le conserver** ; il peut alors honorer lui-même tout cadeau par son service client. Export des fiches (JSON, CSV) et renvoi de ses cartes vers son site (`successor_url`) existent (`docs/api.md` § 4.8 et § 6.1 **[CODE]**), **mais seulement tant que le cœur ou son domaine fonctionne** |
 | Défaillance technique durable du cœur | Inexécution ; C. civ., art. 1217 et s. **[M]** | Engagement de disponibilité ; plan de reprise ; le logiciel est public, ce qui rend la reprise par un tiers matériellement possible |
 | Procédure collective du **cœur** | C. com., art. L622-13 (sauvegarde, redressement) et L641-11-1 (liquidation) : poursuite des contrats en cours au choix de l'administrateur ou du liquidateur ; la clause de résiliation du seul fait de l'ouverture est sans effet **[M]** | Séquestre du nom de domaine et des secrets permettant de vérifier les codes auprès d'un tiers ; droit du revendeur de reprendre le service de ses propres cadeaux. **Efficacité en liquidation à faire valider** |
-| Procédure collective du **revendeur** | Idem | Les acheteurs sont des créanciers chirographaires ; le cœur n'a pas d'obligation envers le bénéficiaire, mais l'adresse imprimée est la sienne : prévoir le message affiché |
+| Procédure collective du **revendeur** | Idem | Les acheteurs sont des créanciers chirographaires ; le cœur n'a pas d'obligation envers le bénéficiaire, mais l'adresse imprimée est la sienne : la page dit que le revendeur ne remet plus le livre et donne son contact, et les codes peuvent être renvoyés vers un repreneur **[CODE]** (`unavailable`, `customer_contact`, `successor_url`, `docs/api.md` § 6.1) |
 | Fin du contrat de distribution revendeur ↔ éditeur | Contrat de distribution | Clause, dans ce contrat, autorisant la remise des codes déjà vendus |
-| Fermeture de l'étagère | DSA, art. 14 ; conditions générales | Préavis aux déposants ; restitution des fichiers ; annulation des codes ou reprise par le déposant |
+| Fermeture de l'étagère | DSA, art. 14 ; conditions générales | Préavis aux déposants ; restitution des fichiers (à la main : pas d'export) ; annulation des codes. La reprise par une autre étagère n'est **pas** prévue par le logiciel |
 
 ### 10.6 Mesures attendues
 
@@ -971,44 +1003,45 @@ fin. Le composant de recherche de couvertures respecte déjà `robots.txt` et le
 
 ## B. Tableau des mesures attendues
 
-Abréviations : C = cœur, R = revendeur, É = étagère, Éd = éditeur. « Fait » renvoie au code ;
-un point marqué « fait » reste à faire relire. Chemins relatifs à `crates/`.
+Abréviations : C = cœur, R = revendeur, É = étagère, Éd = éditeur. « Fait » renvoie au code, relu le 27 décembre
+2026 (version 0.4) ; un point marqué « fait » reste à configurer, à essayer sur une installation réelle et à faire
+relire. Aucun service n'est installé. Chemins relatifs à `crates/`.
 
 | # | Obligation | Texte | Qui | Déjà fait dans le code ? | Reste à faire | Par qui |
 |---|---|---|---|---|---|---|
-| 1 | Être autorisé à vendre « à offrir » chaque titre | Contrat de distribution ; C. civ. 1989 ; CPI L122-4 | R | Non (hors code) | Relecture des contrats ; garantie écrite au cœur | R |
-| 2 | N'émettre des codes que pour des partenaires agréés | Diligence (*Cyando*) | C | **Oui** : requêtes signées, signature à usage unique — `ebc-server/src/codes.rs:150-202` ; aucune création sans partenaire (`docs/api.md` § 3) | Procédure d'agrément et contrat type | C |
-| 3 | Pouvoir annuler un code sur notification ou injonction | CPI L336-2 ; DSA art. 6 | C, É | **Oui** : `POST …/cancel` (`docs/api.md` § 4.2) ; étagère : `ebc-shelf/src/routes/notices.rs:165` | Procédure écrite, délai cible | C, É |
-| 4 | Autorisation pour l'envoi par courriel vers une liseuse | CPI L122-3, L122-5 6° | C, R | Le mode existe — `ebc-server/src/service.rs:830-840` ; activable seulement **globalement** (`EBC_SMTP_URL`, `ebc-server/src/routes/recipient.rs:554`) ; **aucun interrupteur par partenaire** (`ebc-server/src/config.rs:11-25`) | Clause expresse ; désactivation par partenaire | C |
+| 1 | Être autorisé à vendre « à offrir » chaque titre | Contrat de distribution ; C. civ. 1989 ; CPI L122-4 | R | Non (hors code). Le mode fichier est fermé par défaut et s'ouvre partenaire par partenaire — `ebc-server/src/config.rs:50-67`, `src/service.rs:565-572` | Relecture des contrats ; garantie écrite au cœur | R |
+| 2 | N'émettre des codes que pour des partenaires agréés | Diligence (*Cyando*) | C | **Oui** : demandes signées, à usage unique, clé propre en option — `ebc-server/src/routes/partner.rs:89-140`, `ebc-partner/src/message.rs` ; aucune création sans partenaire (`docs/api.md` § 3) | Procédure d'agrément ; signature du contrat type | C |
+| 3 | Pouvoir arrêter un code ou un titre sur notification ou injonction | CPI L336-2 ; DSA art. 6 | C, É | **Oui** pour le partenaire : annulation, suspension réversible, blocage par ISBN ou préfixe, ordinaire et urgent — `ebc-server/src/service.rs:759`, `:791`, `src/routes/partner.rs:860`. **Partiel pour l'exploitant** : par titre seulement — `src/blocklist.rs`, `src/state.rs:231-240` ; son blocage urgent ne ferme pas un lien déjà obtenu (`src/service.rs:1319-1335`) ; un cadeau sans ISBN y échappe. Étagère : `ebc-shelf/src/service/notices.rs:350`, `:445` | Procédure écrite, délai cible ; commande de l'exploitant pour un seul cadeau ; exiger l'ISBN | C, É |
+| 4 | Autorisation pour l'envoi par courriel vers une liseuse | CPI L122-3, L122-5 6° | C, R | **Oui** : fermé par défaut, ouvert par partenaire, refusable par cadeau — `ebc-server/src/config.rs:56`, `src/routes/recipient.rs:226-231` ; fichier en mémoire seulement — `src/service.rs:1371-1421` | Clause expresse (rédigée, à signer) | C, R |
 | 5 | Prix public intangible ; carte imprimée en option payante | Loi 2011-590 art. 3 et 4 | R | Hors code | Paramétrage de la boutique | R |
-| 6 | Couverture : n'imprimer qu'avec une base de droits | CPI L122-4, L121-1 | C, R, **Éd (facultatif)** | **Oui** : `ebc-server/src/card/composer.rs:84-90` ; déclaration à l'envoi `ebc-server/src/routes/partner.rs:370-392` | Lettre d'autorisation type ; l'éditeur ne la signe que s'il veut sa couverture | C rédige ; Éd signe s'il le souhaite |
+| 6 | Couverture : n'imprimer qu'avec une base de droits ; crédit ; retrait | CPI L122-4, L121-1 | C, R, **Éd (facultatif)** | **Oui** : `ebc-server/src/card/composer.rs:84-92`, `:145-154` ; déclaration et crédit à l'envoi `src/routes/partner.rs:403` ; retrait par le partenaire `src/routes/partner.rs:1003`. **Écart** : la vignette des liseuses ne vérifie pas la base de droits — `src/routes/files.rs:273-293` | Lettre d'autorisation type ; l'éditeur ne la signe que s'il veut sa couverture ; retrait à la main de l'exploitant | C rédige ; Éd signe s'il le souhaite |
 | 7 | Pas de logo, pas de maquette de collection, pas de 4ᵉ de couverture | CPI L713-2 ; C. civ. 1240 | C | Carte typographique par défaut (`docs/OVERVIEW.md` § 5) | Règle écrite pour les gabarits | C |
-| 8 | Ne pas altérer les protections ; pas de conversion | CPI L331-5, L331-11, L335-3-1, L335-3-2 | C, É | **Oui** : fichier servi à l'identique (README étagère) ; le cœur ne relaie pas (`ebc-server/src/service.rs:716`) | Clause contractuelle | C |
-| 9 | Informer l'acheteur du contenu du tatouage ; préférer un identifiant de cadeau | RGPD art. 5, 13 | R | Hors code | Texte d'information | R |
-| 10 | Contrat de sous-traitance | RGPD art. 28 | C, R | Non | Contrat et annexes prêts à signer | C rédige ; R signe |
-| 11 | Information du bénéficiaire | RGPD art. 14 | R (responsable), C (exécution) | **Non** : seule une adresse de contact — `ebc-server/src/pages.rs:97`, `:186-188` | Notice sur la page du cadeau ; ligne sur la carte | C |
-| 12 | Limitation de la conservation | RGPD art. 5 § 1 e | C | **Partiel** : 12 mois après réclamation, 30 jours après annulation — `ebc-server/src/config.rs:298-299`, `src/store.rs:364-390` ; **rien pour un cadeau jamais réclamé** | Délai d'effacement des prénoms et du message des cadeaux non réclamés | C |
-| 13 | Sécurité | RGPD art. 32 | C, É | **Oui pour l'applicatif** : empreinte HMAC des codes `ebc-server/src/codes.rs:67` ; journaux expurgés `ebc-server/src/routes/mod.rs:103-114` ; hôtes en liste fermée `ebc-server/src/service.rs:339-348` ; étagère : jetons en empreinte, liens de 5 min (README) | Chiffrement au repos, sauvegardes, secrets, test d'intrusion | C, É |
+| 8 | Ne pas altérer les protections ; pas de conversion | CPI L331-5, L331-11, L335-3-1, L335-3-2 | C, É | **Oui** : le cœur ne relaie pas (`ebc-server/src/service.rs:1313-1366`) ; l'étagère sert à l'identique, sauf numéro de cadeau demandé par le déposant — `ebc-shelf/src/service/links.rs:105-144` | Clause contractuelle | C |
+| 9 | Informer l'acheteur du contenu du tatouage ; préférer un identifiant de cadeau | RGPD art. 5, 13 | R | Hors code. Le cœur ne marque rien ; il donne au revendeur le numéro du cadeau et celui de la présentation (`docs/api.md` § 4.5) | Texte d'information | R |
+| 10 | Contrat de sous-traitance | RGPD art. 28 | C, R | Non ; modèle rédigé | Relecture, signature, liste des prestataires | C rédige ; R signe |
+| 11 | Information du bénéficiaire | RGPD art. 14 | R (responsable), C (exécution) | **Partiel** : page « Vos données » liée depuis chaque cadeau — `ebc-server/src/pages.rs:467`, `src/routes/legal.rs:44` ; brouillon incomplet | Compléter la page ; mention sur la carte ; relecture | C |
+| 12 | Limitation de la conservation | RGPD art. 5 § 1 e | C | **Oui pour les prénoms et le message**, cadeau réclamé ou non, et pour la carte, la couverture et la référence de commande — `ebc-server/src/config.rs:548-552`, `src/store.rs:656-703`. **Non** pour le reste de la fiche et le journal des opérations | Fixer et programmer un terme ; choisir la durée de la référence de commande | C |
+| 13 | Sécurité | RGPD art. 32 | C, É | **Oui pour l'applicatif** : empreinte HMAC des codes `ebc-server/src/codes.rs:13` ; journaux expurgés `src/routes/mod.rs:112-145` ; hôtes en liste fermée et HTTPS exigé `src/config.rs:131-150` ; journal chaîné `src/audit.rs:102-160` ; l'étagère ne garde pas les codes (README) | Chiffrement au repos, sauvegardes, secrets, test d'intrusion ; second facteur de l'exploitant de l'étagère | C, É |
 | 14 | Notification des violations | RGPD art. 33, 34 | R (responsable), C | Non | Procédure, modèle, registre des violations | C |
 | 15 | Registre des traitements | RGPD art. 30 | C, R, É | Modèle pour l'étagère (README) ; rien pour le cœur | Registres responsable et sous-traitant | C, É |
-| 16 | Durée de journalisation | Recommandation CNIL | C, É | Étagère : 180 jours — `ebc-shelf/src/config.rs:59` ; cœur : non fixé | Fixer et documenter | C |
-| 17 | Points de contact | DSA art. 11, 12 | C, É | **Oui** : `ebc-shelf/src/pages.rs:857` ; cœur `ebc-server/src/pages.rs:186-188` | Renseigner les adresses ; langues | C, É |
-| 18 | Conditions générales décrivant la modération | DSA art. 14 | C, É | Étagère : brouillon — `ebc-shelf/src/pages.rs:803` ; cœur : **non** | Rédaction et relecture | C, É |
-| 19 | Mécanisme de notification | DSA art. 16 | É, C | Étagère : **oui** — `ebc-shelf/src/routes/notices.rs:18`, `:41` ; cœur : adresse seulement | Formulaire pour le cœur ; lecture quotidienne | C, É |
-| 20 | Exposé des motifs | DSA art. 17 | É, C | Étagère : **oui** — `ebc-shelf/src/routes/account.rs:208` ; **mention inexacte de l'art. 21** `ebc-shelf/src/text.rs:688` | Corriger la mention ; modèle pour le cœur | É, C |
-| 21 | Réclamation interne | DSA art. 20 (plateformes) | — | Fait par bonne pratique — `ebc-shelf/src/routes/account.rs:255`, `routes/notices.rs:232` | Rien d'obligatoire | — |
+| 16 | Durée de journalisation | Recommandation CNIL | C, É | Étagère : 180 jours — `ebc-shelf/src/config.rs:80` ; le cœur n'écrit pas d'adresse IP | Régler les journaux du serveur placé devant ; mettre la page « Vos données » en accord | C |
+| 17 | Points de contact | DSA art. 11, 12 | C, É | **Oui** : `ebc-shelf/src/pages.rs:1088` ; cœur `ebc-server/src/pages.rs:103-104`, `:194` | Renseigner les adresses | C, É |
+| 18 | Conditions générales décrivant la modération | DSA art. 14 | C, É | Brouillons des deux côtés — `ebc-shelf/src/pages.rs:1033` ; `ebc-server/src/routes/legal.rs:92` | Relecture | C, É |
+| 19 | Mécanisme de notification | DSA art. 16 | É, C | **Oui** des deux côtés — `ebc-shelf/src/service/notices.rs:217` ; `ebc-server/src/routes/legal.rs:177`, `:219` | Quelqu'un pour les lire chaque jour | C, É |
+| 20 | Exposé des motifs | DSA art. 17 | É, C | Étagère : **oui** — `ebc-shelf/src/service/notices.rs:591`, texte `src/text.rs:709` (article 21 retiré). Cœur : **aucun outil** | Modèle et procédure pour le cœur ; relecture | É, C |
+| 21 | Réclamation interne | DSA art. 20 (plateformes) | — | Étagère : fait par bonne pratique, sans connexion, par lien signé — `ebc-shelf/src/service/notices.rs:185-192`, `:666`, `:713` | Rien d'obligatoire | — |
 | 22 | Rapport de transparence | DSA art. 15 | — | Sans objet (micro ou petite entreprise) | Rien | — |
-| 23 | Conservation des données d'identification | LCEN art. 6 V ; décret 2021-1362 | É | **Oui avec écarts** (§ 7.5) — `ebc-shelf/src/store.rs:58-75`, `:425-437` ; `src/service.rs:1666-1750` ; `src/config.rs:52-62` | Retirer naissance (et téléphone) ; port source, protocole ; comptes inactifs ; références d'articles | É |
-| 24 | Mentions légales | LCEN art. 1-1 | C, É | Étagère : gabarit — `ebc-shelf/src/pages.rs:833` ; cœur : non | Compléter à la constitution de la société | C, É |
-| 25 | Contrôle des dépôts | Diligence (*Cyando*) | É | **Oui** : `ebc-shelf/src/routes/books.rs:88` (type, DRM, déclaration, liste de blocage, quotas) | Détection de tatouage de revendeur ; rapprochement ISBN/déposant (non réalisés) | É |
-| 26 | Rétractation : accord, reconnaissance, confirmation ; fonction en ligne | C. conso. L221-28 13°, L221-13, L221-21 | R | Hors code | Parcours de commande | R |
-| 27 | Information précontractuelle ; validité du code | C. conso. L111-1, L221-5, L212-1 | R, C | Pas d'expiration par défaut (`docs/api.md` § 2) | Texte ; durée imprimée sur la carte | R ; C pour la carte |
-| 28 | Fourniture et conformité | C. conso. L224-25-1 et s. | R ; C par contrat | Réémission d'un code perdu (`docs/api.md` § 4.2) | Engagement de disponibilité | C |
+| 23 | Conservation des données d'identification | LCEN art. 6 V ; décret 2021-1362 | É | **Oui** (§ 7.5) — `ebc-shelf/src/store.rs:66-78`, `:616-634` ; `src/service/upkeep.rs:123-216` ; `src/config.rs:73-87` ; ni naissance ni téléphone ; port et protocole | Clôture des comptes dont les cadeaux sont épuisés (`src/service/upkeep.rs:247`) ; relire le décret | É |
+| 24 | Mentions légales | LCEN art. 1-1 | C, É | Gabarits — `ebc-shelf/src/pages.rs:1064` ; cœur : exploitant affiché sur `/conditions` s'il est renseigné (`ebc-server/src/routes/legal.rs:99-102`) ; **directeur de la publication et hébergeur n'y figurent pas** | Compléter à la constitution de la société | C, É |
+| 25 | Contrôle des dépôts | Diligence (*Cyando*) | É | **Oui** : type, DRM, déclaration, blocage, quotas — `ebc-shelf/src/service/upload.rs:201-377` ; examen par une personne si l'ISBN n'est pas confirmé, si une trace de librairie est trouvée ou si un autre compte a le même livre — `:149-184` | Registre des titulaires d'ISBN, identité du déposant (non réalisés) ; essai de la détection sur de vrais fichiers | É |
+| 26 | Rétractation : accord, reconnaissance, confirmation ; fonction en ligne | C. conso. L221-28 13°, L221-13, L221-21 | R | Hors code | Parcours de commande (textes proposés) | R |
+| 27 | Information précontractuelle ; validité du code | C. conso. L111-1, L221-5, L212-1 | R, C | Date limite facultative, imprimée et affichée — `ebc-server/src/service.rs:505-522`, `ebc-card/src/inside.rs:332-338`. **Mais la carte porte « Usage unique »** (`ebc-card/src/inside.rs:330`), inexact en mode fichier | Corriger la carte ; décider d'une date limite | R ; C pour la carte |
+| 28 | Fourniture et conformité | C. conso. L224-25-1 et s. | R ; C par contrat | Réémission, cinq fois au plus — `ebc-server/src/service.rs:848-925` ; page et contact si le revendeur ne remet pas — `src/service.rs:1068-1080`, `src/pages.rs:365-376` | Engagement de disponibilité | C |
 | 29 | TVA : deux lignes, deux taux ; cœur hors de la chaîne des bons | CGI 278-0 bis, 256 ter | R, C | Hors code | Note de position ; plateforme agréée de facturation | C, R |
-| 30 | Extinction, réversibilité, séquestre | C. civ. 1170 ; C. com. L622-13 | C, R | Le code est remis en clair au partenaire à la création (`docs/api.md` § 4.2) | Clauses ; séquestre du domaine et des secrets ; le revendeur conserve les codes | C, R |
+| 30 | Extinction, réversibilité, séquestre | C. civ. 1170 ; C. com. L622-13 | C, R | Code remis à la création ; état exportable `ebc-server/src/routes/statement.rs:133`, `:170` ; codes redonnés un par un `src/routes/partner.rs:780` ; renvoi vers le revendeur ou un repreneur `src/service.rs:1084-1093` | Séquestre du domaine et des secrets ; page de reprise ; essai ; le revendeur conserve les codes | C, R |
 | 31 | Assurance RC professionnelle et cyber | Usage | C, É | Non | Souscrire | C, É |
 | 32 | Accessibilité des pages du cadeau | C. conso. L412-13 (par le revendeur) | R ; C par contrat | Pages sans JavaScript ; **aucun audit** | Audit EN 301 549 | C |
-| 33 | Pas d'usage pour l'IA ni de fouille | CPI L122-5-3 | C, É | Aucun traitement de ce type dans le code | Engagement écrit | C, É |
+| 33 | Pas d'usage pour l'IA ni de fouille | CPI L122-5-3 | C, É | Aucun traitement de ce type dans le code ; l'étagère envoie l'en-tête `tdm-reservation` (`ebc-shelf/src/routes/mod.rs:41`, `:180`) | Engagement écrit (rédigé) | C, É |
 
 **Colonne « éditeur ».** Une seule ligne le concerne, et elle est facultative : la ligne 6.
 Honnêtement, il faut ajouter deux choses qu'il peut **vouloir** faire sans y être tenu : répondre à
@@ -1042,12 +1075,13 @@ d'autoriser l'impression d'une couverture.
 | Signer un contrat court et son annexe de sous-traitance (documents fournis par le cœur) | RGPD, art. 28 : le contrat écrit est obligatoire |
 | Adapter trois textes : conditions générales (licencié = celui qui réclame), information précontractuelle, recueil de l'accord écartant la rétractation | Ces obligations pèsent sur le vendeur et ne se délèguent pas |
 | Facturer le livre au prix public et la carte imprimée à part | Loi de 2011 ; TVA |
-| Intégrer l'API et **conserver les codes** | Technique ; continuité |
+| Intégrer l'API, envoyer l'ISBN et **conserver les codes** | Technique ; retraits ; continuité |
+| En mode fichier : fixer la durée et le nombre d'usages de ses liens, poser le marquage | Le cœur limite les liens, pas ce que chacun permet |
 | Mode compte plutôt que fichier au porteur, si ses contrats exigent un compte ou un tatouage nominatif | Limite de sa propre licence |
 
 ### C.4 Ce que le cœur prend à sa charge pour que les autres n'aient presque rien à faire
 
-Contrat type et annexes prêts à signer ; lettres types (distributeur, couverture) ; notice du
+Contrat type et annexes (modèles rédigés, non relus) ; lettres types (distributeur, couverture) ; notice du
 bénéficiaire ; registres ; procédures de notification et de violation ; carte typographique par
 défaut ; annulation et réémission ; engagement de disponibilité, extinction, réversibilité et
 séquestre ; assurance.
@@ -1057,6 +1091,8 @@ séquestre ; assurance.
 ## D. Ce qu'on peut dire à un éditeur, et ce qu'on ne peut pas dire
 
 ### D.1 Affirmations permises (vraies aujourd'hui, vérifiables dans le dépôt)
+
+*Vraies **du logiciel**, non d'un service en fonctionnement : il n'est installé nulle part. Le dire en même temps.*
 
 1. « Le service central ne **stocke** aucun fichier de livre ; le fichier est délivré par votre
    revendeur, sous ses protections habituelles. »
@@ -1068,19 +1104,30 @@ séquestre ; assurance.
    dire « impossible ».)
 4. « Sans autorisation de votre part, la carte ne reproduit **pas** votre couverture : elle compose
    le titre et le nom de l'auteur en texte. »
-5. « Seul un partenaire enregistré peut créer un cadeau ; un code peut être annulé à tout moment et
-   cesse alors de fonctionner. »
+5. « Seul un partenaire enregistré peut créer un cadeau ; un code peut être annulé ou suspendu à tout moment et
+   cesse alors de fonctionner ; un titre ou tout un préfixe d'ISBN peut être bloqué. » (Ajouter : « un livre déjà
+   téléchargé ne se rappelle pas, et un cadeau créé sans ISBN n'est pas trouvé par le blocage ».)
 6. « Le bénéficiaire n'a besoin ni d'un compte ni d'une adresse électronique chez nous ; nous ne
    connaissons de lui que le prénom saisi par l'acheteur (et son adresse postale si une carte lui est
    expédiée) ; l'adresse saisie pour un envoi vers une liseuse n'est pas conservée ; prénoms et
-   message sont effacés douze mois après la première réclamation. » (Ajouter : « un délai pour les
-   cadeaux non réclamés est en cours d'ajout », tant que ce n'est pas fait.)
+   message sont effacés douze mois après la première réclamation, vingt-quatre mois après la création si
+   personne ne réclame, et aussitôt sur demande ou à l'annulation. » (Un incident d'horloge ou un long arrêt peut
+   retarder de sept jours les deux premiers. Ne pas dire « toutes les données » : une fiche sans nom subsiste.)
 7. « Le logiciel est public : vous pouvez faire vérifier ce que nous affirmons. »
 8. « Pour les fichiers déposés par des auteurs sur l'étagère, un formulaire de notification existe ;
-   un dépôt reconnu illicite est supprimé, ses codes annulés, son empreinte et son ISBN bloqués. »
+   un dépôt reconnu illicite n'est plus remis, ses codes sont suspendus et le même fichier est bloqué ; quand la
+   décision ne peut plus être contestée, le fichier est effacé et ses codes annulés. » (L'ISBN n'est bloqué que si
+   celui qui décide le choisit ; un fichier modifié échappe au blocage.)
 9. « Nous n'utilisons aucun contenu pour entraîner un système d'intelligence artificielle. »
    (Vrai dans le code ; à transformer en engagement contractuel.)
-10. « Ce document n'a pas été validé par un avocat. » (À dire spontanément.)
+10. « Le téléchargement sans compte et l'envoi par courriel vers une liseuse sont **fermés par défaut** ; ils ne
+    s'ouvrent que revendeur par revendeur. »
+11. « Sans compte, le code peut être présenté cinq fois par défaut, dix au plus ; chaque présentation ouvre quinze
+    minutes et au plus deux liens de votre revendeur. » (Ajouter aussitôt : « nous ne pouvons pas garantir qu'un seul
+    appareil s'en serve, et c'est le revendeur qui décide combien de fois son lien sert ».)
+12. « Votre revendeur peut exporter l'état de ses cadeaux, à rapprocher de ses relevés. » (Ce n'est pas une
+    certification.)
+13. « Ce document n'a pas été validé par un avocat. » (À dire spontanément.)
 
 ### D.2 Affirmations interdites
 
@@ -1089,15 +1136,21 @@ séquestre ; assurance.
 | « Vous n'avez rien à faire » (sans réserve) | Faux si la couverture est voulue, ou si le contrat de distribution réserve l'accord de l'éditeur |
 | « Vos contrats le permettent déjà » / « c'est couvert par le mandat » | Invérifiable : aucun contrat n'a été lu |
 | « Le service ne voit jamais le fichier » | Faux dès que l'envoi par courriel vers une liseuse est actif (§ 2.4) |
-| « Nous ne conservons qu'une empreinte du code » (sans précision) | Incomplet : le cœur peut recalculer le code des cadeaux des partenaires ; l'étagère conserve ses codes en clair |
-| « Une seule personne peut télécharger le livre » | Faux en mode fichier : la carte est au porteur, dix sessions par défaut, sans expiration |
+| « Nous ne conservons qu'une empreinte du code » (sans précision) | Incomplet : le cœur peut recalculer le code et le redonner au partenaire ; le titulaire d'un compte de l'étagère peut l'afficher |
+| « Une seule personne », « un seul appareil » ou « un seul exemplaire » | Faux en mode fichier : la carte est au porteur, cinq présentations par défaut, deux liens chacune, et cinq réémissions possibles. En mode compte, c'est le revendeur qui le garantit |
+| « Nos copies sont marquées », « nous retrouvons l'auteur d'une fuite » | Le cœur ne marque rien et ne vérifie pas que le revendeur marque. Sur l'étagère, le numéro de cadeau est facultatif, réservé aux EPUB, facile à enlever, et ne désigne personne |
+| « Un même cadeau donne toujours la même licence » | Devoir du revendeur, que le cœur ne vérifie pas |
+| « État certifié des ventes », « toutes les ventes sont déclarées » | Le cœur ne voit ni paiement ni relevé ; il répète les prix qu'on lui donne |
+| « Nous pouvons bloquer n'importe quel cadeau » | Un cadeau sans ISBN échappe au blocage par titre ; l'exploitant n'a pas de commande pour un seul cadeau |
+| « Journal infalsifiable » | Chaîné, donc vérifiable par qui a gardé une empreinte ; réécrivable par qui tient le serveur si personne ne compare |
 | « Protégé par DRM » (en général) | Dépend du revendeur ; l'étagère refuse les fichiers sous DRM ; un tatouage n'empêche pas la copie |
-| « Conforme au RGPD », « conforme au DSA », « conforme à la loi sur le prix unique » | Prématuré : notice du bénéficiaire, registres, contrats et conditions générales manquent ; aucune relecture d'avocat ; aucune position du médiateur du livre |
+| « Conforme au RGPD », « conforme au DSA », « conforme à la loi sur le prix unique » | Prématuré : notice incomplète, registres absents, contrats et conditions générales à l'état de brouillons ; aucune relecture d'avocat ; aucune position du médiateur du livre |
 | « Validé par un avocat », « validé par le SNE, le médiateur du livre, la CNIL, l'ARCOM » | Faux |
 | « Nous sommes un simple hébergeur, sans responsabilité » | Faux pour la carte que le cœur compose ; l'exonération d'hébergeur est conditionnelle |
-| « L'étagère vérifie les droits des déposants » | Faux : elle recueille une **déclaration** et applique des contrôles automatiques ; deux contrôles prévus ne sont pas réalisés |
-| « Vos cartes fonctionneront toujours » | Faux tant qu'aucun mécanisme de continuité n'est en place |
-| « Assuré », « hébergé en France », « audité », « accessible » | Aucune société constituée, aucune police, aucun hébergeur choisi, aucun audit |
+| « L'étagère vérifie les droits des déposants » | Faux : elle recueille une **déclaration**, applique des contrôles automatiques et fait examiner certains dépôts ; ni l'identité ni le titulaire de l'ISBN ne sont vérifiés à une source officielle |
+| « Vos cartes fonctionneront toujours » | Faux : le renvoi vers le revendeur suppose que le service ou son domaine vive encore ; ni séquestre ni domaine payé d'avance ne sont en place |
+| « Assuré », « hébergé en France », « sauvegardé », « audité », « accessible » | Aucune société constituée, aucune police, aucun hébergeur choisi, aucune sauvegarde, aucun audit |
+| « Pris en compte immédiatement » (changement de réglage d'un partenaire) | Un redémarrage est nécessaire ; seuls les blocages, suspensions et annulations agissent tout de suite |
 | « Déjà utilisé par… », « compatible avec telle enseigne » | Aucun partenaire réel ; les boutiques de démonstration sont fictives |
 | « La carte gratuite ne pose aucun problème de prix unique » | Vrai seulement, et avec une certitude moyenne, pour le PDF à imprimer chez soi |
 | « Sans risque » | Jamais |
@@ -1106,18 +1159,22 @@ séquestre ; assurance.
 
 ## E. Corrections apportées aux études antérieures du dépôt
 
-| Document | Ce qui y est écrit | Correction |
-|---|---|---|
-| `docs/research/09` § 1.4 et § 7.1 | L'acheteur garde son droit de rétractation « jusqu'au téléchargement » sauf renonciation | Deux cas à distinguer : avec accord, reconnaissance et confirmation, le droit est perdu dès que le **moyen d'accès** (le code) est délivré à l'acheteur (directive 2019/770, art. 5 § 2, a **[S]** ; analyse) ; sans eux, il subsiste quatorze jours **même après** le téléchargement par le bénéficiaire |
-| `docs/research/factcheck/legal-gifting-commerce.md`, n° 17 | Texte français de transposition de la directive 2023/2673 « non identifié » | Ordonnance n° 2026-2 du 5 janvier 2026 et décret n° 2026-3 ; art. L221-21 C. conso. ; en vigueur le 19 juin 2026 **[E]** |
-| `docs/research/09` § 2.6 ; README de l'étagère ; `ebc-shelf/src/pages.rs:832`, `config.rs:66`, `store.rs:55` | « LCEN art. 6 II » (identification) et « art. 6 III » (mentions légales) | Depuis la loi SREN du 21 mai 2024 : identification au **V de l'article 6**, mentions légales à l'**article 1-1** **[E]** |
-| README de l'étagère, « Legal duties », 1ʳᵉ ligne | La liste des champs (naissance, téléphone, paiement) serait peut-être obligatoire | Le décret oblige à **conserver ce qui est collecté**, non à collecter (art. 8 ; CE, 30 juin 2023, n° 459724) **[E]** ; naissance et téléphone peuvent être retirés |
-| README de l'étagère, « Statement of reasons » | Voies de recours : réclamation interne, organisme de l'article 21, juge | L'article 21 ne concerne que les plateformes en ligne ; mention à retirer ou conditionner (`ebc-shelf/src/text.rs:688`) |
-| README de l'étagère, « Retention », notifications six ans | « proposal » | Aucun fondement identifié pour six ans ; cinq ans (C. civ., art. 2224) ou motivation |
-| `docs/OVERVIEW.md` § 1 et § 5 ; `docs/api.md` § 2 | « codes stored only as hashes » ; conservation « 12 months after the first claim » | Exact pour l'empreinte, mais le code des cadeaux des partenaires est recalculable (`ebc-server/src/store.rs:72-76`) ; **aucune durée** pour un cadeau jamais réclamé |
-| `docs/OVERVIEW.md` § 1 ; `docs/research/09` § 4.4 | Le cœur « performs no copyright-relevant act » sur le livre | Vrai en redirection ; **inexact pour l'envoi par courriel**, où le cœur reproduit provisoirement et transmet le fichier (`ebc-server/src/service.rs:830-840`) |
-| `docs/research/09` § 2.6 | DSA : rapport de transparence non exigé des micro et petites entreprises **[M]** | Confirmé **[S]** (art. 15 § 2) ; de même l'exemption de la section 3 (art. 19), sauf art. 24 § 3 |
-| `docs/research/09` § 4.2 | Un revendeur qui offre déjà l'option « has presumably cleared it » | Présomption sans preuve ; à ne pas reprendre devant un éditeur |
+| Document | Ce qui y est écrit | Correction | État au 27 décembre 2026 |
+|---|---|---|---|
+| `docs/research/09` § 1.4 et § 7.1 | L'acheteur garde son droit de rétractation « jusqu'au téléchargement » sauf renonciation | Deux cas à distinguer : avec accord, reconnaissance et confirmation, le droit est perdu dès que le **moyen d'accès** (le code) est délivré à l'acheteur (directive 2019/770, art. 5 § 2, a **[S]** ; analyse) ; sans eux, il subsiste quatorze jours **même après** le téléchargement par le bénéficiaire | À corriger |
+| `docs/research/factcheck/legal-gifting-commerce.md`, n° 17 | Texte français de transposition de la directive 2023/2673 « non identifié » | Ordonnance n° 2026-2 du 5 janvier 2026 et décret n° 2026-3 ; art. L221-21 C. conso. ; en vigueur le 19 juin 2026 **[E]** | À corriger |
+| `docs/research/09` § 2.6 ; README et code de l'étagère | « LCEN art. 6 II » (identification) et « art. 6 III » (mentions légales) | Depuis la loi SREN du 21 mai 2024 : identification au **V de l'article 6**, mentions légales à l'**article 1-1** **[E]** | **Corrigé** dans le code et le README ; l'étude 09 renvoie à « l'article 6 après 2024 » sans précision |
+| README de l'étagère, « Legal duties » | La liste des champs (naissance, téléphone, paiement) serait peut-être obligatoire | Le décret oblige à **conserver ce qui est collecté**, non à collecter (art. 8 ; CE, 30 juin 2023, n° 459724) **[E]** | **Corrigé** : champs retirés du code |
+| README et code de l'étagère, exposé des motifs | Voies de recours : réclamation interne, organisme de l'article 21, juge | L'article 21 ne concerne que les plateformes en ligne | **Corrigé** (`ebc-shelf/src/text.rs:709`) |
+| README de l'étagère, « Retention », notifications six ans | « proposal » | Aucun fondement identifié pour six ans ; cinq ans (C. civ., art. 2224) ou motivation | **Corrigé** : cinq ans ; `docs/STATUS.md` parle encore de six ans |
+| `docs/OVERVIEW.md` § 5 | « codes stored only as hashes » ; « names and message deleted … 30 days after a cancellation » | Le code est recalculable (`ebc-server/src/store.rs:123-126`) ; à l'annulation, l'effacement est immédiat ; 24 mois pour un cadeau jamais réclamé | À corriger dans le § 5 ; `docs/api.md` § 2 est exact |
+| `docs/OVERVIEW.md` § 1 (étagère) | Un signalement fondé « deletes the file, cancels every gift … blocklists the hash and ISBN » | Suspension d'abord, effacement et annulation quand la décision est définitive ; ISBN bloqué seulement si l'exploitant le choisit (`ebc-shelf/src/service/notices.rs:445-557`, `:809`) | À corriger |
+| README de l'étagère, « Retention », compte inactif | Clos après deux ans « unless one of its cards can still be used » | Le code garde ouvert tout compte qui a un cadeau **non annulé**, même épuisé (`ebc-shelf/src/service/upkeep.rs:247`) | À corriger, code ou texte |
+| README du cœur, « The event log » | Une ligne pour chaque blocage | Vrai pour le partenaire ; les blocages posés par l'exploitant dans `EBC_BLOCKLIST` ne sont pas journalisés (`ebc-server/src/state.rs:231-240`) | À corriger, code ou texte |
+| Carte imprimée, sept langues | « Usage unique » | Inexact en mode fichier (§ 8.4) | À corriger dans le code |
+| `docs/research/09` § 4.4 | Le cœur « performs no copyright-relevant act » sur le livre | Vrai en redirection ; **inexact pour l'envoi par courriel**, où le cœur reproduit provisoirement et transmet le fichier (`ebc-server/src/service.rs:1371-1421`) | À corriger ; ce mode est désormais fermé par défaut |
+| `docs/research/09` § 2.6 | DSA : rapport de transparence non exigé des micro et petites entreprises **[M]** | Confirmé **[S]** (art. 15 § 2) ; de même l'exemption de la section 3 (art. 19), sauf art. 24 § 3 | — |
+| `docs/research/09` § 4.2 | Un revendeur qui offre déjà l'option « has presumably cleared it » | Présomption sans preuve ; à ne pas reprendre devant un éditeur | À corriger |
 
 Non contredit par cette étude : l'analyse de *Tom Kabinet* et de *Cyando* (dispositifs relus **[S]**),
 l'interdiction de déposer un livre acheté, la préférence pour une carte imprimée payante en option.
@@ -1135,9 +1192,10 @@ l'interdiction de déposer un livre acheté, la préférence pour une carte impr
 4. **Envoi par courriel vers une liseuse** : exception de reproduction provisoire, « simple
    transport », ou clause d'autorisation — et faut-il conserver ce mode.
 5. **Qualification RGPD** du cœur (sous-traitant ou responsable conjoint) et rédaction du contrat ;
-   durée pour les cadeaux non réclamés ; portée de l'article 9 pour les titres.
+   durées choisies (24 mois sans réclamation ; deux ou cinq ans pour la référence de commande) ; terme de la
+   fiche pseudonyme et du journal des opérations ; portée de l'article 9 pour les titres.
 6. **Décret n° 2021-1362** : relecture du texte intégral (articles 3, 4, 6 et 7 cités de mémoire) ;
-   port source ; comptes inactifs ; numérotation LCEN après la loi SREN.
+   durée de clôture des comptes inactifs ; numérotation LCEN après la loi SREN.
 7. **Statut de l'étagère** (hébergeur simple) et conditions générales, mentions légales, exposé des motifs.
 8. **Rétractation** : moment du commencement d'exécution lorsque le code est remis à l'acheteur ;
    texte du recueil de l'accord ; ordonnance n° 2026-2.

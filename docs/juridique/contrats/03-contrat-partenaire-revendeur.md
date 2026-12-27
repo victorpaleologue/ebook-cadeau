@@ -11,20 +11,25 @@
 ## Fiche du partenariat
 
 *Cette page fixe les choix. Elle se modifie par écrit (courriel accepté des deux côtés suffit). Une case
-vide vaut refus.*
+vide vaut refus. L'Exploitant règle le service en conséquence et le confirme ; un changement prend effet au
+redémarrage du service, que l'Exploitant fait au plus tard le jour ouvré suivant.*
 
 | Choix | Valeur |
 |---|---|
-| Remise sur un compte chez le Revendeur (mode « compte ») | ☑ par défaut |
+| Remise sur un compte chez le Revendeur (mode « compte ») | ☑ par défaut, seul mode ouvert sans autre case |
 | Remise par téléchargement d'un fichier, sans compte (mode « fichier ») | ☐ activé |
 | Envoi par courriel vers une liseuse (fichiers sans DRM seulement) | ☐ activé — suppose le mode fichier |
-| Téléchargements par Cadeau, en mode fichier (au sens de l'article 4) | ____ (de 1 à 10 ; 5 par défaut) |
+| Présentations permises par Code, en mode fichier (au sens de l'article 4) | ____ (de 1 à 10 ; 5 par défaut) ; le Revendeur peut choisir moins pour un Cadeau |
+| Liens du Revendeur, en mode fichier : durée et nombre de téléchargements par lien | ____ minutes ; ____ téléchargements *(tenu par le Revendeur seul)* |
+| Toute autre remise, dont l'envoi d'un fichier de licence de DRM | ☒ non prévue par ce contrat |
+| Date limite des Codes, imprimée sur la Carte (facultative) | ☐ aucune  ☐ ____ jours après la création |
 | Couverture imprimée sur la Carte | ☐ activée, seulement avec une base de droits déclarée titre par titre |
 | Cartes imprimées et postées par l'Exploitant | ☐ activé — tarif, délais, pertes et défauts : [À COMPLÉTER ; sans eux, ne pas activer] |
 | Identification des commandes | ☐ clé de signature propre au Revendeur (recommandé)  ☐ secret partagé |
 | Communication à un éditeur de l'état de ses seuls titres (article 11) | ☐ acceptée |
 | Pays où le Revendeur vend « à offrir » | ____________________ |
 | Rémunération | Option ___ de l'article 10 |
+| Service client du Revendeur, affiché aux Bénéficiaires | ____________________ (courriel, téléphone ou adresse) |
 | Contacts : technique / juridique et données / urgence, de chaque côté | ____________________ |
 
 ## 1. Objet et ouverture
@@ -59,28 +64,41 @@ L'Exploitant garantit qu'il a le droit d'exploiter le logiciel, les polices et l
 
 ## 4. Remise du livre
 
-- **Mode compte.** L'Exploitant renvoie le Bénéficiaire vers le Revendeur, qui ajoute le livre à son compte.
+- **Mode compte.** L'Exploitant renvoie le Bénéficiaire vers le Revendeur, qui ajoute le livre à **un seul
+  compte** et le confirme aussitôt au service. Cette confirmation ferme le Code ; avant elle, le Code renvoie
+  vers le Revendeur chaque fois qu'il est présenté, et c'est au Revendeur de refuser un second compte.
 - **Mode fichier.** À chaque présentation du Code, l'Exploitant demande au Revendeur un lien de courte
-  durée et y renvoie l'appareil. Le Revendeur peut refuser. Chaque présentation acceptée compte pour un
-  téléchargement ; elle ouvre un accès de 15 minutes au plus, qui peut servir plusieurs fois pendant
-  ce temps. La limite ne porte pas sur les copies faites ensuite par le lecteur.
+  durée et y renvoie l'appareil. Le Revendeur peut refuser ; la présentation n'est alors pas comptée. Une
+  présentation acceptée ouvre 15 minutes, pendant lesquelles l'Exploitant obtient **au plus deux liens** du
+  Revendeur. Il ne peut pas garantir qu'un seul appareil s'en sert. **Le Revendeur décide** de la durée de
+  chaque lien et du nombre de fois qu'il sert, dans les limites écrites dans la fiche. Aucune limite ne
+  porte sur les copies faites ensuite par le lecteur.
+- **Marquage.** L'Exploitant ne pose ni ne vérifie aucune marque dans les fichiers. Si l'éditeur en exige
+  une, le Revendeur la pose ; il reçoit pour cela, avec chaque demande, le numéro de la présentation.
 - **Courriel vers une liseuse.** En activant ce mode, le Revendeur autorise l'Exploitant à recevoir le
   fichier **en mémoire**, sans l'enregistrer sur disque, et à l'envoyer à l'adresse indiquée par le
   Bénéficiaire, sans conversion ni modification. Le Revendeur vérifie que ses propres droits le permettent.
 
-Le Code est **au porteur** : celui qui tient la Carte peut l'utiliser. En cas de perte, le Revendeur peut
-faire réémettre le Code ; l'ancien Code et tous les accès ouverts avec lui cessent alors de fonctionner.
+Le Code est **au porteur** : celui qui tient la Carte peut l'utiliser. En cas de perte ou d'usage par un tiers,
+le Revendeur peut faire réémettre le Code, cinq fois au plus par Cadeau. L'ancien Code et tous les accès ouverts
+avec lui sur le service cessent alors de fonctionner ; le nouveau retrouve toutes ses présentations. Un lien déjà
+donné par le Revendeur dure jusqu'à ce que celui-ci le ferme. Un Cadeau annulé, expiré ou déjà ajouté à un compte
+ne se réémet pas.
 
 **Le Revendeur conserve chaque Code qu'il reçoit**, en lieu sûr, pour pouvoir servir son client lui-même
-si le service est interrompu.
+si le service est interrompu. Tant que le service fonctionne, il peut redemander les Codes un par un.
 
 ## 5. Carte et couverture
 
 La Carte est composée en texte (titre, auteur) par défaut. Une couverture n'est imprimée que si le
 Revendeur l'envoie et déclare la base de droits qui le permet (la lettre 02, par exemple) ; il garantit
-cette déclaration. L'Exploitant répond de ce qu'il ajoute : maquette, polices, textes. Il ne recadre pas
-l'image, imprime le crédit fourni et n'utilise aucun logo d'éditeur. Il retire une couverture des nouvelles
-Cartes au plus tard deux jours ouvrés après une demande de l'éditeur ou du Revendeur.
+cette déclaration. Sans base de droits, il n'envoie pas d'image. L'Exploitant répond de ce qu'il ajoute :
+maquette, polices, textes. Il ne recadre pas l'image, imprime le crédit que le Revendeur lui transmet (200
+caractères au plus) et n'utilise aucun logo d'éditeur.
+
+**Retrait d'une couverture.** Le Revendeur l'enregistre dans le service, par ISBN, au plus tard deux jours ouvrés
+après la demande de l'éditeur ; l'Exploitant qui reçoit la demande la lui transmet le jour ouvré suivant. Dès
+l'enregistrement, l'image est effacée du service et les nouvelles Cartes du titre sont composées en texte.
 
 ## 6. Prix du livre et droits de l'Acheteur
 
@@ -109,18 +127,26 @@ le Bénéficiaire, qui applique ses propres conditions.
 
 ## 8. Retrait d'un titre, annulation, signalement
 
-- **Retrait.** L'Exploitant bloque un ISBN ou un préfixe d'éditeur, à la demande du Revendeur ou de
-  l'éditeur dont il a vérifié l'identité, au plus tard le jour ouvré suivant. Dès l'enregistrement, aucun
-  nouveau Cadeau ne peut être créé pour ces titres. Les Cadeaux déjà vendus restent remis.
+- **ISBN.** Le Revendeur indique l'ISBN de chaque livre qui en a un. **Le blocage se fait par ISBN : un
+  Cadeau créé sans ISBN n'est arrêté par aucun blocage** ; il faut le suspendre ou l'annuler un par un.
+- **Retrait.** Le Revendeur bloque lui-même un ISBN ou un préfixe d'éditeur pour ses propres Cadeaux.
+  L'Exploitant le fait à la demande de l'éditeur, dont il a vérifié l'identité ; ce blocage vaut alors pour
+  tous les revendeurs. Dans les deux cas, au plus tard le jour ouvré suivant la demande. Dès l'enregistrement,
+  aucun nouveau Cadeau ne peut être créé pour ces titres. Les Cadeaux déjà vendus restent remis.
 - **Retrait urgent.** Si le demandeur le déclare (décision de justice, droits perdus, contenu illicite), les
-  Cadeaux déjà émis sont bloqués aussi. Le Revendeur rembourse les Acheteurs dont le Cadeau n'a pas
-  été remis et annule ces ventes dans ses relevés. L'Exploitant prévient l'autre partie aussitôt.
-- **Annulation.** Quand le Revendeur rembourse une vente, il annule le Cadeau ; le Code cesse de
-  fonctionner et les prénoms et le message sont supprimés. Une annulation ne rappelle pas un livre déjà
-  téléchargé.
-- **Signalement d'un tiers.** L'Exploitant peut suspendre un Cadeau s'il reçoit un signalement précis et
-  étayé. Il en donne les raisons au Revendeur le jour ouvré suivant au plus tard, examine sa réponse et
-  rétablit le Cadeau si le signalement est infondé.
+  Cadeaux déjà émis sont suspendus aussi, tant que dure le blocage. Un lien déjà remis à un appareil peut
+  servir jusqu'à sa fin. Le Revendeur rembourse les Acheteurs dont le Cadeau n'a pas été remis et annule ces
+  ventes dans ses relevés. L'Exploitant prévient l'autre partie aussitôt.
+- **Suspension.** Le Revendeur peut suspendre un Cadeau (litige, doute, signalement) puis le rétablir. La page
+  dit seulement que le livre ne peut pas être remis pour le moment et donne le contact du Revendeur.
+- **Annulation.** Quand le Revendeur rembourse une vente, il annule le Cadeau, ce qui est définitif ; le Code
+  cesse de fonctionner et les prénoms et le message sont supprimés. Une annulation ne rappelle pas un livre
+  déjà téléchargé.
+- **Signalement d'un tiers.** Un formulaire est ouvert à tous sur le service. Si un signalement est précis et
+  étayé, l'Exploitant demande au Revendeur de suspendre le Cadeau et lui en donne les raisons, le jour ouvré
+  suivant au plus tard. Si le Revendeur ne répond pas dans la journée ouvrée suivante, ou si l'urgence l'exige,
+  l'Exploitant bloque le titre. Il examine la réponse du Revendeur et fait rétablir le Cadeau si le signalement
+  est infondé. Il répond à l'auteur du signalement, avec les motifs et les recours.
 
 ## 9. Qualité de service
 
@@ -162,12 +188,15 @@ droits de l'éditeur et de l'auteur.
 **Un Cadeau égale une vente au prix public, déclarée par le Revendeur à la date d'achat**, dans ses
 relevés habituels, que le Code soit utilisé ou non ; elle n'est annulée que si l'Acheteur est remboursé.
 
-Le Revendeur peut exporter à tout moment l'état de ses Cadeaux : référence de commande, ISBN, date,
-statut, prix public s'il l'a fourni. Cet état sert à recouper les relevés. Il ne prouve ni le paiement ni la
-déclaration de la vente, que l'Exploitant ne voit pas.
+Le Revendeur peut exporter à tout moment l'état de ses Cadeaux : référence de commande, ISBN, dates, statut,
+nombre de présentations et de réémissions, prix public et pays s'il les a fournis. Cet état sert à recouper les
+relevés. **Ce n'est pas une certification des ventes** : il ne prouve ni le paiement ni la déclaration, que
+l'Exploitant ne voit pas. La référence de commande en disparaît après la durée fixée à l'annexe Données
+personnelles ; le Revendeur qui en a besoin plus longtemps garde ses propres exports.
 
 Si le Revendeur l'a accepté dans la fiche, l'Exploitant remet à un éditeur qui le demande l'état de **ses
-seuls titres**, sans référence de commande et sans donnée personnelle, et en informe le Revendeur.
+seuls titres**, sans référence de commande et sans donnée personnelle, et en informe le Revendeur. Il le prépare à
+la main, sous dix jours ouvrés, à partir de l'état ci-dessus.
 
 Une fois par an, avec quinze jours de préavis et aux frais du demandeur :
 
@@ -184,9 +213,15 @@ L'[annexe Données personnelles](04-annexe-rgpd-article-28.md) et l'[annexe Séc
 font partie du contrat. L'Exploitant agit comme sous-traitant du Revendeur, sauf pour les traitements
 limités que l'annexe énumère.
 
-Chaque partie protège ses clés et signale leur perte sans délai ; l'autre les bloque aussitôt. Une demande
-signée avec la clé propre au Revendeur est présumée venir de lui. Avec un secret partagé, connu des deux
-parties, la signature ne suffit pas à trancher un litige. La preuve contraire est toujours possible.
+Chaque partie protège ses clés et signale leur perte sans délai ; l'autre les bloque dès qu'elle en est informée.
+Une demande signée avec la clé propre au Revendeur est présumée venir de lui. Le service garde la signature et
+l'empreinte de chaque création de Cadeau, **non son contenu** : chacun conserve le contenu de ses demandes. Avec un
+secret partagé, connu des deux parties, la signature ne suffit pas à trancher un litige ; ce que l'Exploitant envoie
+au Revendeur est toujours signé ainsi. La preuve contraire est toujours possible.
+
+L'Exploitant tient un journal des opérations dont chaque ligne contient l'empreinte de la précédente. L'état des
+Cadeaux en donne la dernière empreinte : le Revendeur qui la conserve peut vérifier plus tard que ce qui précède n'a
+pas été réécrit. Ce journal n'est ni infalsifiable ni daté par un tiers.
 
 ## 13. Confidentialité
 
@@ -265,10 +300,13 @@ seul :
    mois. Il le remet au repreneur désigné si l'Exploitant cesse son activité sans successeur ou si le service
    est interrompu plus de trente jours. La clé et la sauvegarde sont sous deux
    scellés distincts, si possible chez deux dépositaires.
-3. **Export.** À tout moment, le Revendeur obtient l'état et les données de ses seuls Cadeaux, dans un
-   format courant.
-4. **Reprise par le Revendeur.** S'il le demande dans l'un de ces cas, ses Codes sont redirigés vers
-   l'adresse qu'il indique, et il les sert avec les Codes qu'il a conservés.
+3. **Export.** À tout moment, tant que le service fonctionne, le Revendeur obtient l'état de ses seuls Cadeaux
+   dans un format courant (CSV ou JSON) et, un par un, leurs Codes. L'export ne contient ni Code, ni prénom, ni
+   message.
+4. **Reprise par le Revendeur.** S'il le demande dans l'un de ces cas, ses Codes sont redirigés vers une page de
+   son site, qui reçoit le Code présenté. Il les sert alors seul, avec les Codes qu'il a conservés. Les Cadeaux
+   annulés, expirés ou suspendus ne sont pas redirigés. La redirection suppose que l'adresse imprimée fonctionne
+   encore : c'est l'objet des points 1 et 2.
 5. **Extinction programmée.** Si l'Exploitant arrête le service, il l'annonce **douze mois** à l'avance,
    cesse aussitôt de créer des Cadeaux, puis organise la reprise prévue ci-dessus. Cette annonce
    ne réduit pas l'engagement de cinq ans : elle sert à trouver qui le tiendra.
@@ -279,9 +317,10 @@ seul :
 
 - **L'Exploitant** : l'article 18 s'applique, dans les limites du droit des entreprises en difficulté. Les
   sommes payées d'avance pour un service non rendu sont remboursées.
-- **Le Revendeur** : l'Exploitant informe les Bénéficiaires, sur la page du Cadeau, que le livre ne peut pas
-  être remis et qui contacter. Il peut confier les Cadeaux à un autre revendeur, avec l'accord de celui-ci et
-  des titulaires de droits. Il ne doit pas lui-même le livre, qu'il n'a pas vendu.
+- **Le Revendeur** : la page du Cadeau dit que le livre ne peut pas être remis et donne le contact du Revendeur
+  inscrit dans la fiche ; aucune présentation n'est comptée. L'Exploitant peut confier les Cadeaux à un autre
+  revendeur, avec l'accord de celui-ci et des titulaires de droits, en y redirigeant les Codes. Il ne doit pas
+  lui-même le livre, qu'il n'a pas vendu.
 
 ## 20. Dispositions finales
 
@@ -352,5 +391,19 @@ Pour l'Exploitant : ____________________  Pour le Revendeur : __________________
 - **Vendeur et mandat.** Si le Revendeur est mandataire, le vendeur au sens strict est l'éditeur ; l'article 2 vise
   l'interlocuteur de l'Acheteur. À ajuster après lecture du contrat de distribution.
 - **Fichier de licence.** Le logiciel connaît un troisième mode (remise d'un fichier de licence de DRM), essayé seulement
-  avec des fichiers simulés. Le contrat ne le propose pas.
+  avec des fichiers simulés. Le contrat ne le propose pas, **mais le logiciel ne permet pas de le fermer revendeur par
+  revendeur** : la fiche l'exclut par écrit. Il suppose que le Revendeur rende la même licence pour le même Cadeau, ce
+  que le service ne vérifie pas.
+- **Fiche et logiciel.** Fermer le mode fichier n'arrête que les nouveaux Cadeaux ; fermer l'envoi par courriel vaut
+  pour tous. Un nombre de présentations changé ne vaut que pour les Cadeaux suivants. Tout changement demande un
+  redémarrage, sauf la liste de blocage de l'Exploitant, relue chaque minute.
+- **Commandes de l'Exploitant.** Il peut bloquer un titre, arrêter les nouveaux Cadeaux d'un Revendeur, le déclarer
+  indisponible ou rediriger ses Codes. **Il n'a pas de commande pour suspendre un seul Cadeau ni pour retirer une
+  couverture** : les articles 5 et 8 passent donc par le Revendeur. Son blocage urgent ne ferme pas les liens déjà
+  obtenus, à la différence de celui du Revendeur. À développer, ou à garder ainsi : question ouverte n° 13 de
+  [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
+- **« Usage unique ».** La Carte composée par le logiciel porte aujourd'hui ces mots, alors qu'un Code peut servir
+  plusieurs fois en mode fichier. À corriger dans le logiciel avant l'ouverture.
+- **Date limite.** Le logiciel accepte de 1 à 3 660 jours. Une date limite imprimée éteint le Code pour l'Acheteur
+  aussi : elle doit être annoncée avant l'achat et rester cohérente avec l'engagement de cinq ans (article 17).
 - **Dépendances logicielles** : liste dans [00-LISEZ-MOI.md](00-LISEZ-MOI.md).

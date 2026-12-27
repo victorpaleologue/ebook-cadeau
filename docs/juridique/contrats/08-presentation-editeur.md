@@ -45,23 +45,24 @@ Vous ne signez pas ce contrat : c'est le revendeur qui peut nous le faire respec
 
 1. Remise sur un **compte** chez le revendeur par défaut. Le téléchargement sans compte n'est ouvert que si le
    revendeur l'active par écrit et en a le droit.
-2. Dans ce cas, **1 à 10 accès** par cadeau, 5 par défaut. Un accès dure 15 minutes au plus et peut servir plusieurs
-   fois pendant ce temps.
-3. **Retrait** d'un titre ou d'un préfixe au plus tard le jour ouvré suivant votre demande ; en urgence, les cadeaux
-   non encore remis sont bloqués aussi.
+2. Dans ce cas, le code peut être présenté **1 à 10 fois**, 5 par défaut. Chaque présentation ouvre 15 minutes, pendant
+   lesquelles nous demandons au plus deux liens au revendeur ; **c'est lui qui décide combien de fois un lien sert**.
+3. **Retrait** d'un titre ou d'un préfixe d'ISBN au plus tard le jour ouvré suivant votre demande ; en urgence, les cadeaux
+   déjà vendus sont bloqués aussi. Un cadeau créé sans ISBN n'est pas retrouvé par ce blocage.
 4. **Jamais** de contournement d'une protection, d'usage de vos livres ou couvertures pour l'intelligence
    artificielle, ni de démarchage des lecteurs.
-5. Pas de couverture imprimée sans base de droits déclarée ; pas de logo ; pas de recadrage.
+5. Pas de couverture imprimée sans base de droits déclarée ; pas de logo ; pas de recadrage ; votre crédit imprimé si le
+   revendeur nous le transmet.
 6. Les cadeaux vendus sont servis au moins cinq ans, même si le contrat avec le revendeur s'arrête ou si vous retirez le
    titre sans urgence. Si c'est nous qui disparaissons : voir plus bas.
 
 ## Où nous en sommes, franchement
 
-Le logiciel existe et il est public. Il n'est **pas en service**. Plusieurs des engagements ci-dessus dépendent encore de
-développements (modes activés un par un, limite réglable, blocage par ISBN, état exportable). L'exploitant n'est
-pas encore constitué en société. Il n'a pas d'assurance, pas d'hébergeur choisi, pas d'audit par un tiers, et aucun avocat n'a
-relu ces documents. Rien n'a été essayé avec un vrai revendeur ni une vraie liseuse. Tout cela doit être réglé ou montré au
-revendeur avant le premier cadeau réel.
+Le logiciel existe et il est public. Il n'est **pas en service**. Il sait faire ce que décrivent les points 1 à 3 et 5, et
+donner un état exportable des cadeaux ; tout reste à installer, à régler et à essayer. L'exploitant n'est pas encore
+constitué en société. Il n'a pas d'assurance, pas d'hébergeur choisi, pas de sauvegarde, pas d'audit par un tiers, et aucun
+avocat n'a relu ces documents. Rien n'a été essayé avec un vrai revendeur ni une vraie liseuse. Tout cela doit être réglé ou
+montré au revendeur avant le premier cadeau réel.
 
 ## Questions sceptiques
 
@@ -69,32 +70,34 @@ revendeur avant le premier cadeau réel.
 possède : le revendeur vend un livre neuf et le remet directement au lecteur. Rien ne permet de déposer un livre acheté dans
 le service des librairies.
 
-**Un seul achat peut-il servir à dix personnes ?** Sur un compte, le livre ne va que sur un seul, avec les appareils
-que votre revendeur permet déjà. Sans compte, **oui, c'est possible** : la carte est au porteur, chaque accès peut
-servir plusieurs fois, nous ne vérifions ni l'identité ni le pays du lecteur, et un fichier sans DRM peut être copié
-ensuite, comme après toute vente sans DRM. Si ce risque vous gêne, n'acceptez que le mode compte.
+**Un seul achat peut-il servir à dix personnes ?** Sur un compte, votre revendeur doit n'ajouter le livre qu'à un seul, avec
+les appareils qu'il permet déjà. Sans compte, **oui, c'est possible** : la carte est au porteur, plusieurs appareils peuvent
+profiter d'une même présentation, le revendeur peut remplacer un code jusqu'à cinq fois, nous ne vérifions ni l'identité ni
+le pays du lecteur, et un fichier sans DRM peut être copié ensuite, comme après toute vente sans DRM. Si ce risque vous gêne,
+n'acceptez que le mode compte.
 
 **Le fichier passe-t-il chez vous ?** Il n'y est jamais stocké. Il traverse notre mémoire dans un seul cas : l'envoi
 par courriel vers une liseuse, fermé par défaut, ouvert seulement si le revendeur l'active et en a le droit.
 
-**Pouvez-vous retrouver l'origine d'une fuite ?** Non. Si votre revendeur marque ses fichiers, le marquage mène à une
-commande, pas forcément au lecteur.
+**Pouvez-vous retrouver l'origine d'une fuite ?** Pas nous seuls : nous ne marquons aucun fichier. Si votre revendeur marque
+les siens, la marque mène à un cadeau ; nous pouvons dire quand il a été demandé et sur quel genre d'appareil, pas par qui.
 
 **Comment savoir que toutes les ventes sont déclarées ?** L'état des cadeaux permet un recoupement, avec l'accord du
-revendeur. Il ne prouve pas la déclaration. Vos droits de contrôle habituels restent votre garantie.
+revendeur. Ce n'est pas un état certifié : nous ne voyons pas les paiements. Vos droits de contrôle habituels restent votre
+garantie.
 
 **Et le prix unique ?** Le livre est vendu au prix public, sans remise. La carte à imprimer est gratuite ; la carte
 imprimée est une option payante. Nous pensons ce montage régulier, mais ni le Médiateur du livre ni un juge ne s'est
 prononcé, à notre connaissance.
 
 **Et si vous disparaissez ?** C'est le vrai point faible : l'adresse sur la carte est la nôtre. Le revendeur garde
-donc les codes et peut remettre le livre lui-même. Nous devons aussi mettre en place un dépôt chez un tiers, un nom
-de domaine payé d'avance et une reprise par le revendeur. Ces protections ne sont pas encore en place, et leur effet
-en cas de liquidation reste à faire confirmer.
+donc les codes et peut remettre le livre lui-même ; le logiciel sait aussi renvoyer les cartes vers lui, tant que notre
+adresse fonctionne. Le dépôt chez un tiers et le nom de domaine payé d'avance, eux, ne sont pas encore en place, et leur
+effet en cas de liquidation reste à faire confirmer.
 
 **Hébergez-vous des livres déposés par des inconnus ?** Non. Un service séparé, l'« étagère », permettra à un auteur
-ou à un éditeur d'offrir ses propres livres. Son ouverture à plusieurs déposants n'est pas commercialisée ; nous
-vous préviendrions avant.
+ou à un éditeur d'offrir ses propres livres. Son ouverture à plusieurs déposants n'est pas commercialisée, et le logiciel ne
+l'accepte que sur invitation ; nous vous préviendrions avant.
 
 **Pourquoi signer maintenant ?** Rien ne presse. Le plus utile serait d'essayer avec quelques titres et un revendeur que vous
 connaissez, en mode compte, puis de regarder les chiffres.

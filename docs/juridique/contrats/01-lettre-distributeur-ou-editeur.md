@@ -17,18 +17,21 @@ l'acheteur est remboursé. Celui qui se sert de cet accord en accepte toutes les
 
 **2. Comment le livre est remis.** *Cocher ce qui est accepté ; une case vide vaut refus.*
 
-- ☐ **Sur un compte client.** Le bénéficiaire ouvre ou utilise un compte chez le revendeur ; le
-  livre va sur un seul compte.
+- ☐ **Sur un compte client.** Le bénéficiaire ouvre ou utilise un compte chez le revendeur, qui
+  n'ajoute le livre qu'à un seul compte.
 - ☐ **Par téléchargement d'un fichier, sans compte.** Celui qui tient la carte obtient le fichier ;
-  ni son identité ni son pays ne sont vérifiés, et un marquage éventuel désigne la commande, non le
-  lecteur. Au plus ___ accès par cadeau (de 1 à 10 ; 5 si rien n'est écrit). Un accès dure 15 minutes
-  au plus et permet plusieurs téléchargements pendant ce temps. Rien n'empêche ensuite la copie d'un
-  fichier sans DRM.
+  ni son identité ni son pays ne sont vérifiés, et un marquage éventuel, posé par le revendeur, ne
+  désigne pas le lecteur. Un code peut être présenté au plus ___ fois (de 1 à 10 ; 5 par défaut).
+  Chaque présentation ouvre 15 minutes et au plus deux liens de téléchargement du revendeur, **qui
+  décide combien de fois chacun sert**. Plusieurs appareils peuvent en profiter ; rien n'empêche
+  ensuite la copie d'un fichier sans DRM. Un code perdu se remplace cinq fois au plus : l'ancien
+  s'éteint, le nouveau repart au complet.
   - ☐ **Et par courriel vers une liseuse**, pour les fichiers sans DRM : le fichier passe alors par la
     mémoire du service eBook Cadeau, qui ne l'enregistre pas, puis par la messagerie et le fabricant de
     la liseuse.
 
-**3. Titres exclus.** ☐ Aucun  ☐ Liste jointe (ISBN, préfixes ou éditeurs) : ____________________
+**3. Titres.** Seulement ceux que le revendeur envoie avec leur ISBN : c'est par lui qu'un retrait
+s'applique. Exclus : ☐ aucun  ☐ liste jointe (ISBN, préfixes ou éditeurs) : ____________________
 
 **4. Ce que cette lettre n'autorise pas.** L'impression de nos couvertures ou de nos logos ; le dépôt de
 nos fichiers chez eBook Cadeau ; un prix différent ou une remise ; la vente hors des pays déjà prévus par
@@ -41,9 +44,9 @@ courriel au revendeur et à eBook Cadeau.
 - *Retrait ordinaire* : plus aucun nouveau cadeau au plus tard le jour ouvré suivant. Les cadeaux
   **déjà payés** restent remis à leurs bénéficiaires, jusqu'à cinq ans après l'achat, même si notre
   contrat avec le revendeur a pris fin.
-- *Retrait urgent* (décision de justice, droits perdus, contenu illicite) : dans le même délai, les cadeaux non
-  encore remis sont bloqués aussi ; le revendeur rembourse les acheteurs et annule ces ventes dans ses
-  relevés.
+- *Retrait urgent* (décision de justice, droits perdus, contenu illicite) : dans le même délai, les cadeaux
+  déjà vendus sont bloqués aussi, tant que dure le retrait ; le revendeur rembourse les acheteurs dont le
+  livre n'a pas été remis et annule ces ventes dans ses relevés.
 - Les livres déjà téléchargés ne peuvent pas être rappelés, comme après toute vente.
 
 **6. Nos pouvoirs.** Nous signons pour les titres dont nous avons le droit d'autoriser cette vente ; les
@@ -65,16 +68,27 @@ Fait à ______________, le ______________  Nom, fonction, signature : __________
 - **Pourquoi elle peut être nécessaire.** Un revendeur mandataire ne peut dépasser son mandat (C. civ.,
   art. 1989 **[M]**). Aucun contrat réel de distribution n'a été lu : nous ne savons pas dire à l'avance
   si cette lettre est indispensable. Si le contrat existant couvre déjà ce cas, elle est superflue.
-- **Étendue.** Elle décrit le mode, le nombre d'accès, les pays (par renvoi) et la durée. Un
+- **Étendue.** Elle décrit le mode, le nombre de présentations, les pays (par renvoi) et la durée. Un
   avocat dira si ce renvoi suffit au regard du contrat de distribution.
 - **Pouvoirs du distributeur.** Il ne peut accorder que ce que ses éditeurs lui ont confié ; s'il doute, il
   exclut l'éditeur concerné ou l'interroge. C'est la seule vérification qui peut prendre du temps.
-- **« Accès »** : chaque présentation du code compte pour un. Pendant 15 minutes, l'adresse ouverte peut
-  resservir, y compris sur un autre appareil. « Cinq accès » n'est donc pas « cinq copies » : la lettre le dit.
+- **« Présentation »** : chaque usage accepté du code compte pour un. Pendant 15 minutes, l'adresse ouverte peut
+  resservir, y compris sur un autre appareil ; le service demande au plus deux liens au revendeur, mais ne sait pas
+  combien de fois chacun est utilisé. « Cinq présentations » n'est donc ni « cinq copies » ni « cinq appareils ».
+  Avec cinq remplacements, un cadeau peut atteindre six fois le nombre écrit. Un éditeur qui veut une borne plus
+  ferme doit la demander **au revendeur**, pour ses liens.
+- **Un seul compte** : c'est le revendeur qui le garantit. Le service ferme le code quand le revendeur confirme
+  l'ajout ; avant cette confirmation, il renvoie vers lui chaque fois que le code est présenté.
+- **ISBN obligatoire** : le blocage du logiciel se fait par ISBN ou par préfixe (quatre chiffres au moins). Un cadeau
+  créé sans ISBN ne serait pas retrouvé. Dans un retrait urgent, un lien déjà remis à un appareil peut servir jusqu'à
+  sa fin, que le revendeur fixe.
+- **Un retrait demandé à eBook Cadeau vaut pour tous ses revendeurs.** Pour n'arrêter qu'un revendeur, l'éditeur
+  s'adresse à celui-ci.
 - **Cinq ans après l'achat** : même durée que dans le contrat du revendeur (document 03, article 17). Si
   le contrat de distribution prend fin plus tôt, c'est cette phrase qui permet d'honorer les cadeaux payés.
-- **Dépend du logiciel** : limite de 1 à 10, blocage par ISBN ou préfixe, interrupteur de l'envoi par
-  courriel. Voir la liste dans [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
+- **Dans le logiciel aujourd'hui** : modes fichier et courriel fermés par défaut et ouverts revendeur par revendeur,
+  limite de 1 à 10, blocage par ISBN ou préfixe. À régler et à vérifier sur la version installée, qui n'existe pas
+  encore ; voir la liste dans [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
 - **Erreur de bonne foi (article 6)** : même règle que dans la lettre 02. Le risque d'un titre autorisé à tort
   reste alors au revendeur (document 03, article 3). Un revendeur peut demander mieux ; l'éditeur peut refuser.
 - **Lettre unilatérale** : ni le revendeur ni l'exploitant ne la signent. Les délais de retrait sont donc écrits

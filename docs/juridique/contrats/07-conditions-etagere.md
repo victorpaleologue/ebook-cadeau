@@ -11,8 +11,9 @@ L'**étagère** est un service distinct d'eBook Cadeau : elle garde les fichiers
 - ☐ **A. Vous faites fonctionner l'étagère vous-même**, avec le logiciel public. Vous gérez vos propres
   fichiers ; ces conditions règlent seulement votre lien avec le cœur. Les articles marqués (B) ne
   s'appliquent pas.
-- ☐ **B. Nous la faisons fonctionner pour vous seul.** Nous sommes alors l'hébergeur de vos fichiers, avec les
-  devoirs que la loi attache à ce rôle, même s'il n'y a qu'un déposant.
+- ☐ **B. Nous la faisons fonctionner pour vous seul**, sur invitation de votre adresse. Nous sommes alors l'hébergeur
+  de vos fichiers, avec les devoirs que la loi attache à ce rôle, même s'il n'y a qu'un déposant ; notre compte, distinct
+  du vôtre, examine les dépôts et les signalements.
 
 « Nous » : [exploitant — À COMPLÉTER]. « Vous » : [nom, adresse, SIREN s'il existe, contact].
 
@@ -31,32 +32,43 @@ datée et conservée.
 **Interdit** : un livre acheté, même à votre nom ; le livre d'un autre sans son accord ; un fichier sous DRM ;
 un contenu illicite.
 
-## 2. Ce que nous ne vérifions pas
+## 2. Ce qui est contrôlé, et ce qui ne l'est pas
 
-Il faut le savoir, pour vous comme pour les tiers :
+**Automatiquement** : le type (EPUB ou PDF), la taille, la présence d'un DRM et la liste des fichiers, ISBN et préfixes
+bloqués.
 
-- nous ne vérifions **ni votre identité ni vos droits** : nous enregistrons ce que vous déclarez ;
-- nous ne comparons pas l'ISBN avec le nom de son titulaire ;
-- nous ne détectons pas les marquages des librairies ;
+**Par une personne, avant que le livre puisse être offert**, si l'ISBN n'est pas encore confirmé comme le vôtre, si le
+même livre est hébergé par un autre compte ou si le fichier porte une trace connue de librairie ; en situation B, aussi
+pour votre premier dépôt et pour tout dépôt fait par un distributeur. **En situation A, cette personne, c'est vous** :
+un second regard, non un contrôle indépendant.
+
+**Ce que nous ne faisons pas**, à savoir pour vous comme pour les tiers :
+
+- nous ne vérifions **ni votre identité ni vos droits**, sauf votre adresse de courriel : nous enregistrons ce que vous
+  déclarez, et une déclaration peut être fausse ;
+- nous ne comparons pas l'ISBN avec un registre officiel de ses titulaires ;
+- la recherche de traces de librairie ne connaît que quelques marques visibles, ne lit pas les PDF, n'a pas été essayée
+  sur de vrais fichiers de ces librairies et peut se tromper ;
 - nous ne recherchons pas de virus et ne contrôlons pas la qualité du fichier ;
-- le blocage d'un fichier retiré porte sur le fichier identique et sur son ISBN : une copie modifiée peut
-  y échapper.
-
-Sont contrôlés automatiquement : le type (EPUB ou PDF), la taille, la présence d'un DRM et la liste des
-fichiers bloqués.
+- le blocage d'un fichier retiré porte sur le fichier identique et, si nous le décidons, sur son ISBN : une copie
+  modifiée ou sans ISBN peut y échapper.
 
 ## 3. Comment vos livres sont offerts
 
 - Il n'y a **ni catalogue ni page publique**. Un livre n'est remis que sur présentation d'un code que vous avez
   donné, par un lien valable cinq minutes.
-- Le fichier est remis **à l'identique**, sans DRM ni marquage ajouté. Une copie qui circule ne dira pas d'où
-  elle vient. Si cela vous gêne, l'étagère n'est pas faite pour vous.
-- Chaque code permet ___ accès (de 1 à 10 ; 5 par défaut) ; un accès dure 15 minutes au plus et peut servir
-  plusieurs fois pendant ce temps. La carte est au porteur. La limite ne
-  porte pas sur les copies faites ensuite par le lecteur.
-- L'envoi par courriel vers une liseuse est fermé, sauf demande écrite de votre part. S'il est activé, le cœur
-  relaie le fichier en mémoire, sans l'enregistrer sur disque.
-- **Conservez vos codes** et une copie de vos fichiers. L'étagère n'est pas une sauvegarde.
+- Le fichier est remis **à l'identique**, sans DRM. Si vous le demandez, livre par livre, chaque exemplaire EPUB porte le
+  **numéro de son cadeau** (dans ses métadonnées et sur une dernière page), jamais un nom. Cela peut aider à retrouver
+  le cadeau d'où vient une copie ; cela n'empêche rien, s'enlève facilement et ne dit pas qui a copié. Les PDF et
+  certains EPUB ne peuvent pas être marqués. Si la copie vous gêne, l'étagère n'est pas faite pour vous.
+- Chaque code peut être présenté ___ fois (de 1 à 10 ; 5 par défaut), réglage commun à toute votre étagère. Chaque
+  présentation ouvre 15 minutes, pendant lesquelles au plus deux liens de cinq minutes sont donnés ; dans ce délai, un
+  lien peut servir plusieurs fois et sur plusieurs appareils. La carte est au porteur. Un code perdu se remplace cinq
+  fois au plus. Aucune limite ne porte sur les copies faites ensuite par le lecteur.
+- Le téléchargement sans compte est le seul mode de l'étagère ; l'envoi par courriel vers une liseuse est fermé, sauf
+  demande écrite de votre part. S'il est activé, le cœur relaie le fichier en mémoire, sans l'enregistrer sur disque.
+- **L'étagère ne garde pas les codes.** Elle les redemande au cœur quand vous voulez les revoir, tant que le cadeau est
+  actif. Conservez-les vous-même, en lieu sûr, avec une copie de vos fichiers : l'étagère n'est pas une sauvegarde.
 
 ## 4. Donner ou vendre
 
@@ -73,53 +85,70 @@ stocker vos fichiers et à les remettre, le temps nécessaire. Aucune cession, a
 vos livres, ni vos couvertures, ni vos textes pour entraîner ou alimenter une intelligence artificielle ou pour la
 fouille de textes et de données. Nous ne démarchons pas vos lecteurs.
 
-La carte porte le titre et votre nom en texte. Une couverture n'est imprimée que si vous déclarez en avoir le droit.
+La carte que donne l'étagère porte le titre et votre nom en texte, sans couverture.
 
 ## 6. Vous pouvez retirer un livre à tout moment
 
-Vous choisissez : arrêter les nouveaux cadeaux et laisser fonctionner ceux déjà distribués, ou supprimer le fichier.
-La suppression annule tous les codes du livre ; les copies déjà téléchargées restent chez les lecteurs. Si vous avez
-vendu des codes, remboursez ceux qui n'ont pas servi. (B) Le fichier supprimé quitte nos sauvegardes sous trente
-jours.
+Vous choisissez : ne plus créer de cadeaux et laisser fonctionner ceux déjà distribués, annuler un cadeau, ou supprimer
+le livre. La suppression efface le fichier et annule tous ses codes, définitivement ; les copies déjà téléchargées restent
+chez les lecteurs. Si vous avez vendu des codes, remboursez ceux qui n'ont pas servi. Un livre dont tous les cadeaux ont
+été annulés est effacé au bout de trente jours. (B) Le fichier supprimé quitte nos sauvegardes sous trente jours, une fois
+ces sauvegardes en place.
 
 ## 7. Signalements (B)
 
-Toute personne peut signaler un contenu. Si le signalement est précis et étayé, nous agissons rapidement : nous
-pouvons suspendre le livre, puis le supprimer et annuler ses codes. Nous vous donnons les raisons par écrit, vous
-pouvez répondre et contester pendant six mois, puis saisir un juge. Une personne, non un robot, décide. Une fausse
-déclaration de droits, ou deux signalements fondés, suspendent votre compte. Un signalement abusif n'a pas
-cet effet.
+Toute personne peut signaler un contenu, sans compte. Une personne, non un robot, examine et décide ; votre livre reste
+remis jusqu'à sa décision. Si le signalement est fondé :
+
+1. le livre n'est plus remis, ses cartes sont **suspendues** et son fichier est gardé hors d'accès ;
+2. vous recevez les raisons par écrit, avec un lien signé pour contester **sans vous connecter**, même si votre compte
+   est suspendu ou fermé. Vous avez six mois à partir de l'envoi, et pouvez aussi saisir un juge ;
+3. si nous vous donnons raison, le livre et ses cartes fonctionnent de nouveau et la sanction est levée ;
+4. quand la décision ne peut plus être contestée, le fichier est effacé et les cartes sont annulées. Nous pouvons
+   effacer tout de suite un contenu manifestement illicite ou visé par un juge.
+
+Une fausse déclaration de droits, ou deux signalements fondés, suspendent votre compte : plus de dépôt ni de nouveau
+cadeau, mais vos autres livres restent remis. Un nouveau signalement fondé ferme le compte et arrête tous vos livres. Un
+signalement infondé n'a aucun de ces effets.
 
 Contact : [À COMPLÉTER]. Délai visé, non garanti : un jour ouvré.
 
 *Situation A* : ces devoirs ne visent pas vos propres fichiers, mais vous devez publier vos mentions légales, et le
-cœur peut suspendre un code après un signalement étayé.
+cœur peut bloquer un titre après un signalement étayé.
 
 ## 8. Données personnelles
 
 **Prénoms et message de vos cadeaux (A et B).** Vous en êtes responsable ; nous les traitons pour vous. L'[annexe
 04](04-annexe-rgpd-article-28.md) s'applique entre nous, vous y tenez la place du Revendeur. La notice montrée au lecteur
-porte **votre nom et un contact** : choisissez-le en conséquence.
+porte **votre nom et un contact** : choisissez-le en conséquence. L'étagère garde un an le prénom du bénéficiaire, pour que
+vous distinguiez vos cartes, et ne garde ni le vôtre ni le message une fois le cadeau créé. Si un bénéficiaire s'oppose à
+l'usage de son prénom, écrivez-nous : nous l'effaçons à la main, sans annuler son cadeau.
 
 **Votre compte (B).** Nous sommes responsables de ses données. Nous demandons vos nom ou raison sociale, courriel et adresse
-postale, pour savoir avec qui nous contractons et garder la preuve de votre déclaration.
+postale, pour savoir avec qui nous contractons et garder la preuve de votre déclaration. Ni téléphone, ni date de naissance.
 
 | Donnée | Durée |
 |---|---|
 | Identité et contact | Durée du compte, puis cinq ans |
-| Adresse IP de chaque dépôt, suppression ou création de cadeau | Un an |
-| Déclaration de droits | Cinq ans après la suppression du livre |
-| Signalements et décisions | [proposition : cinq ans] |
-| Trace pseudonymisée des téléchargements | Six mois |
+| Adresse IP, port et protocole de chaque dépôt, modification, suppression, ou création, annulation et réémission de cadeau | Un an |
+| Les mêmes opérations sans la connexion ; déclaration de droits après la suppression du livre | Cinq ans |
+| Signalements, décisions et réclamations | Cinq ans après réception, une fois décidés |
+| Journal des téléchargements : numéro du cadeau, date, présentation | Cinq ans |
+| Trace pseudonymisée du réseau de chaque téléchargement | Six mois |
+
+**Compte inactif.** Sans connexion pendant deux ans, votre compte est fermé après un avertissement un mois avant, **si tous
+vos cadeaux ont été annulés**. Un seul cadeau non annulé, même déjà utilisé, le garde ouvert, et vos données avec lui.
 
 Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL ; contact ci-dessus.
 
 ## 9. Service, prix et responsabilité
 
-- Prix : [À COMPLÉTER : gratuit pendant l'essai / … € par an]. Limites actuelles du logiciel : 50 Mo par fichier,
-  200 Mo par compte, 50 cadeaux par demande.
-- L'étagère n'est pas encore en production. Avant l'ouverture, nous vous remettons les pièces prévues à l'article 1
+- Prix : [À COMPLÉTER : gratuit pendant l'essai / … € par an]. Limites actuelles du logiciel, réglables : 50 Mo par
+  fichier, 200 Mo par compte, 50 cadeaux par demande, 200 par jour, 2 000 non annulés par livre.
+- L'étagère n'est pas en production. Avant l'ouverture, nous vous remettons les pièces prévues à l'article 1
   du [contrat](03-contrat-partenaire-revendeur.md) et une description des mesures de sécurité de l'étagère.
+- **Votre boîte de courriel est la clé de votre compte** : on s'y connecte par un lien reçu, sans second facteur. C'est vrai
+  aussi du compte de celui qui exploite l'étagère. Protégez-la.
 - Vous répondez de vos droits sur ce que vous déposez. Nous répondons du fonctionnement du service et de nos fautes.
   Limites identiques pour vous et nous, par an : [À COMPLÉTER — plancher réel], sauf faute lourde ou intentionnelle et
   ce que la loi interdit de limiter.
@@ -127,12 +156,14 @@ Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL
 ## 10. Arrêter
 
 Vous pouvez partir à tout moment. Nous pouvons arrêter l'étagère avec **douze mois** de préavis, hors contenu
-illicite. Dans les deux cas nous vous rendons vos fichiers et la liste de vos cadeaux. Vous choisissez alors :
-transférer vos cadeaux vers une étagère que vous faites fonctionner, ou les annuler. Si vous partez sans continuer à
-servir vos fichiers, vos codes ne donneront plus accès au livre : prévenez vos lecteurs. L'adresse imprimée sur vos
-cartes reste celle du cœur ; l'article 18 du contrat s'applique à elle. **L'engagement de cinq ans pris envers les
-revendeurs ne vous est pas donné** : au-delà des douze mois, nous n'assurons que le renvoi de vos codes vers
-l'adresse que vous indiquez, tant que le cœur fonctionne.
+illicite. Dans les deux cas nous vous rendons, à la main, vos fichiers et la liste de vos cadeaux : l'étagère n'a pas
+encore d'export. Fermer votre compte efface vos livres et annule vos codes ; prévenez vos lecteurs.
+
+**Faire vivre vos cartes ailleurs.** Le cœur sait renvoyer vos codes vers une page que vous indiquez, tant qu'il
+fonctionne ; c'est à cette page de reconnaître les codes, que vous aurez conservés. L'étagère que nous publions ne sait pas
+encore recevoir ces renvois : passer d'une étagère à une autre demande un travail à convenir par écrit, que nous ne
+promettons pas d'avance. L'adresse imprimée sur vos cartes reste celle du cœur ; l'article 18 du contrat s'applique à elle.
+**L'engagement de cinq ans pris envers les revendeurs ne vous est pas donné.**
 
 Le reste (droit français, règlement amiable, modifications acceptées par écrit) suit l'article 20 du contrat.
 
@@ -142,15 +173,21 @@ Fait à ______________, le ______________  Signatures : ____________________
 
 > ### Et si l'étagère s'ouvrait à plusieurs déposants ?
 >
-> **Ce mode n'est pas commercialisé.** Le logiciel sait déjà le faire fonctionner ; nous ne l'ouvrons pas, parce qu'il
-> changerait notre rôle et les risques des ayants droit. Il faudrait au moins :
+> **Ce mode n'est pas commercialisé.** Le logiciel ne l'accepte que sur invitation, adresse par adresse, et après une
+> confirmation écrite que quelqu'un relit les dépôts et les signalements chaque jour. Il n'a pas d'inscription ouverte.
+> Nous ne l'ouvrons pas, parce qu'il changerait notre rôle et les risques des ayants droit.
 >
-> - vérifier qui dépose, et relire tout dépôt portant un ISBN avant de créer un code ;
-> - rapprocher l'ISBN de son éditeur, détecter les marquages des librairies, bloquer d'avance les préfixes des
->   éditeurs qui le demandent ;
-> - suspendre un livre pendant l'examen d'un signalement sérieux, sans détruire le livre d'un autre déposant ;
+> **Déjà dans le logiciel** : examen, avant tout cadeau, des dépôts dont l'ISBN n'est pas confirmé ; recherche, imparfaite,
+> de traces de librairie ; blocage d'avance de préfixes d'éditeurs ; retrait du seul livre signalé, sans détruire celui
+> d'un autre déposant ; limite de cadeaux par livre et par jour.
+>
+> **Il manquerait au moins** :
+>
+> - vérifier qui dépose, et rapprocher l'ISBN d'un registre de ses titulaires ;
+> - pouvoir suspendre un livre **pendant** l'examen d'un signalement sérieux, avant la décision ;
+> - un second facteur pour le compte de l'exploitant, qui peut tout modérer ;
 > - une personne disponible chaque jour pour les signalements, et des conditions relues par un avocat ;
-> - une limite au nombre de codes par livre, un nom distinct et peut-être une société distincte de celle du cœur ;
+> - un nom distinct et peut-être une société distincte de celle du cœur ;
 > - vérifier de nouveau si le service reste un simple hébergeur ou devient une plateforme en ligne.
 >
 > Un éditeur qui nous fait confiance pour le service des librairies sera prévenu avant toute ouverture de ce mode.
@@ -163,17 +200,22 @@ Fait à ______________, le ______________  Signatures : ____________________
   **ses propres** fichiers : c'est la situation A. Si nous exploitons l'instance pour lui (B), nous stockons à la demande
   d'un tiers : points de contact, conditions, mécanisme de signalement et exposé des motifs s'appliquent (règlement
   (UE) 2022/2065, art. 6, 11, 12, 14, 16 et 17 **[S]**). À faire confirmer.
-- **Situation B et logiciel** : en mode à un seul compte, le déposant et la personne qui traite les signalements sont
-  aujourd'hui le même compte. Ce n'est acceptable qu'en situation A. **B suppose un développement**, ou une procédure
-  tenue par nous hors du compte du déposant.
+- **Situation B et logiciel** : elle se fait avec le mode « plusieurs déposants sur invitation » (`multi`), en n'invitant
+  qu'une adresse ; notre compte traite alors les signalements. Ne pas l'exploiter en mode à un seul compte (`own`), où le
+  déposant jugerait ses propres signalements : ce mode est celui de la situation A.
 - **Identité** : le décret n° 2021-1362 oblige à conserver ce qui est collecté, non à collecter (art. 8 **[E]**). Le
-  logiciel propose encore date et lieu de naissance et téléphone, facultatifs : ces conditions n'en parlent pas, ils sont à
-  retirer.
-- **Signalements** : le logiciel conserve six ans par défaut ; cinq ans proposés (C. civ., art. 2224 **[M]**).
+  logiciel ne demande plus ni téléphone ni date et lieu de naissance ; d'anciennes sauvegardes d'essai peuvent encore en
+  contenir et sont à détruire.
+- **Signalements** : cinq ans par défaut (C. civ., art. 2224 **[M]**). Un signalement jamais décidé n'est pas effacé.
 - **Voies de recours** : ne pas citer l'organisme de l'article 21 du règlement 2022/2065, réservé aux plateformes en
   ligne (étude, § 7.2).
-- **Codes** : l'étagère conserve aujourd'hui ses codes en clair (README du composant). À dire à qui le demande ; à
-  modifier si possible.
+- **Codes** : l'étagère ne les enregistre plus. Mais qui est connecté au compte peut afficher ceux des cadeaux actifs, et
+  le cœur peut toujours les recalculer : ne pas dire que « personne n'y a accès ».
+- **Compte inactif** : la documentation de l'étagère parle d'un cadeau « encore utilisable » ; le code compte tout cadeau
+  non annulé, même épuisé. Une identité peut donc être gardée sans terme : à corriger (question du logiciel, liste de
+  [00-LISEZ-MOI.md](00-LISEZ-MOI.md)).
+- **Opposition d'un bénéficiaire** : l'étagère n'a pas de bouton pour effacer un prénom sans annuler le cadeau ; le cœur a
+  la commande, que nous devons lancer avec les clés de l'étagère. À développer.
 - **Prix** : un auteur qui vend est éditeur au sens de la loi n° 2011-590 (étude, § 3.2 ; certitude moyenne).
 - **Consommateur ?** Un auteur qui n'agit pas à titre professionnel peut relever du droit de la consommation : à vérifier
   avant de proposer la situation B à des particuliers.

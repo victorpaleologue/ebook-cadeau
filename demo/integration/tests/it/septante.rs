@@ -435,7 +435,7 @@ async fn a_reading_app_acquires_the_book_through_both_opds_feeds() {
 #[tokio::test]
 async fn every_simulated_device_gets_the_book_or_is_told_why() {
     let world = World::builder()
-        .server_config(|config| config.max_download_sessions = 50)
+        .server_config(|config| config.partners[0].policy.max_claims = 50)
         .start()
         .await
         .unwrap();
@@ -503,7 +503,7 @@ async fn every_simulated_device_gets_the_book_or_is_told_why() {
 #[tokio::test]
 async fn the_download_limit_exhausts_the_gift_and_everybody_is_told() {
     let world = World::builder()
-        .server_config(|config| config.max_download_sessions = 2)
+        .server_config(|config| config.partners[0].policy.max_claims = 2)
         .start()
         .await
         .unwrap();

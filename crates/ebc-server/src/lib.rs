@@ -1,5 +1,5 @@
 //! eBook Cadeau web service — the **core**: gift codes, cards, redemption pages for
-//! e-readers and the partner API. The HTTP contract is `docs/api.md` (v0.3); this crate
+//! e-readers and the partner API. The HTTP contract is `docs/api.md` (v0.4); this crate
 //! implements its §2 (redemption pages), §4 (partner API) and §6 (configuration).
 //!
 //! The core never stores a book. Every gift belongs to a registered partner (a store, or
@@ -22,7 +22,10 @@
 //!
 //! * [`config`] — environment variables and the partners file.
 //! * [`store`] — records, the [`Store`] trait, [`MemoryStore`] and [`FileStore`].
-//! * [`codes`] — how codes and tokens are minted, hashed and signed.
+//! * [`audit`] — the chained event log, and what it does after a restore.
+//! * [`blocklist`] — the operator's blocked ISBNs and publishers.
+//! * [`codes`] — how codes and tokens are minted and hashed.
+//! * [`outbound`] — every HTTP request the service makes, and where it may go.
 //! * [`rate`] — per-client and global budgets for unknown codes.
 //! * [`device`] — device classes from `User-Agent` (a hint; pages carry a chooser).
 //! * [`card`] — `card.pdf`: the [`CardRenderer`] seam, backed by the card composer
@@ -39,22 +42,29 @@
 //! through 128-bit download sessions that expire after 15 minutes (a partner file's
 //! session redirects to the partner's own short-lived link). Pages carry no script
 //! and set no cookie, so there is no session to ride: state-changing `POST`s are
-//! authorised by the code in their own URL. Partner requests are HMAC-signed, checked in
-//! constant time, bounded to a 300 s window and idempotent.
+//! authorised by the code in their own URL. Requests between the service and its partners
+//! follow `ebc-partner`: one key per purpose, or the partner's Ed25519 key; bound to host,
+//! path, body and time; good for one use.
 
 #![forbid(unsafe_code)]
 
+pub mod audit;
+pub mod blocklist;
 pub mod card;
 pub mod clock;
 pub mod codes;
 pub mod config;
 pub mod device;
 pub mod error;
+mod files;
+mod legal;
 mod mail;
 pub mod names;
+pub mod outbound;
 mod pages;
 pub mod rate;
 mod routes;
+mod sends;
 mod serve;
 mod service;
 mod state;
@@ -69,8 +79,9 @@ pub use card::{
     NoCardRenderer, RenderedCard,
 };
 pub use clock::{Clock, Entropy, ManualClock, OsEntropy, SystemClock};
-pub use config::{Config, Partner, PartnersFile, WebhookPolicy};
+pub use config::{Config, Partner, PartnerPolicy, PartnersFile, WebhookPolicy};
 pub use device::DeviceClass;
+pub use ebc_partner::{Keyring, PublicKey, Secret};
 pub use error::{ApiError, ServerError};
 pub use routes::app;
 pub use serve::serve;

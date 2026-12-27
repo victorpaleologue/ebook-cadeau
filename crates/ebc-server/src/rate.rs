@@ -14,6 +14,10 @@
 //!   looked up at all. Clients without a recent failure keep working, so a recipient
 //!   scanning a valid card is not locked out by somebody else's attack.
 //!
+//! An IPv6 subscriber may hold thousands of /56 networks: the failures of the enclosing /48
+//! and /32 are counted too, with four and sixteen times the budget of one client, so that
+//! one allocation can neither guess on nor spend the global budget by itself.
+//!
 //! State is in memory only: a restart forgets recent failures.
 
 use std::collections::{HashMap, VecDeque};
@@ -79,6 +83,21 @@ impl RateLimiter {
         self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The keys a client's failures are counted under, with the budget of each: the client
+    /// itself, and the /48 and /32 around an IPv6 /56.
+    fn scopes(&self, client: &str) -> Vec<(String, u32)> {
+        let limit = self.per_client_limit;
+        let mut scopes = vec![(client.to_owned(), limit)];
+        if let Some(network) = client.strip_suffix("::/56") {
+            let mut parts = network.split(':');
+            if let (Some(a), Some(b), Some(c)) = (parts.next(), parts.next(), parts.next()) {
+                scopes.push((format!("{a}:{b}:{c}::/48"), limit.saturating_mul(4)));
+                scopes.push((format!("{a}:{b}::/32"), limit.saturating_mul(16)));
+            }
+        }
+        scopes
+    }
+
     /// Whether `client` may submit a code now. Records nothing.
     #[must_use]
     pub fn check(&self, client: &str, now: i64) -> Verdict {
@@ -119,23 +138,23 @@ impl RateLimiter {
         while state.global.len() > global_cap {
             state.global.pop_front();
         }
-        let entry = state.per_client.entry(client.to_owned()).or_default();
-        prune(entry, now);
-        entry.push_back(now);
-        let client_cap = self.per_client_limit.max(1) as usize;
-        while entry.len() > client_cap {
-            entry.pop_front();
+        let mut remaining = self.per_client_limit;
+        for (key, limit) in self.scopes(client) {
+            let entry = state.per_client.entry(key).or_default();
+            prune(entry, now);
+            entry.push_back(now);
+            while entry.len() > limit.max(1) as usize {
+                entry.pop_front();
+            }
+            let used = u32::try_from(entry.len()).unwrap_or(u32::MAX);
+            remaining = remaining.min(limit.saturating_sub(used));
         }
-        let used = u32::try_from(entry.len()).unwrap_or(u32::MAX);
         self.sweep(&mut state, now);
 
         if under_attack {
             return Verdict::Blocked { retry_after_secs: global_retry, global: true };
         }
-        Verdict::Allowed {
-            remaining: (self.per_client_limit > 0)
-                .then(|| self.per_client_limit.saturating_sub(used)),
-        }
+        Verdict::Allowed { remaining: (self.per_client_limit > 0).then_some(remaining) }
     }
 
     fn verdict(&self, state: &mut State, client: &str, now: i64) -> Verdict {
@@ -143,22 +162,23 @@ impl RateLimiter {
         let under_attack =
             self.global_limit > 0 && state.global.len() >= self.global_limit as usize;
         let global_retry = retry_after(state.global.front().copied(), now);
-        let (used, oldest) = match state.per_client.get_mut(client) {
-            Some(entry) => {
-                prune(entry, now);
-                (u32::try_from(entry.len()).unwrap_or(u32::MAX), entry.front().copied())
+        let mut remaining = self.per_client_limit;
+        let mut failed_before = false;
+        for (key, limit) in self.scopes(client) {
+            let Some(entry) = state.per_client.get_mut(&key) else { continue };
+            prune(entry, now);
+            let used = u32::try_from(entry.len()).unwrap_or(u32::MAX);
+            failed_before |= used > 0;
+            if self.per_client_limit > 0 && used >= limit {
+                let retry_after_secs = retry_after(entry.front().copied(), now);
+                return Verdict::Blocked { retry_after_secs, global: false };
             }
-            None => (0, None),
-        };
-        if self.per_client_limit > 0 && used >= self.per_client_limit {
-            return Verdict::Blocked { retry_after_secs: retry_after(oldest, now), global: false };
+            remaining = remaining.min(limit.saturating_sub(used));
         }
-        if under_attack && used > 0 {
+        if under_attack && failed_before {
             return Verdict::Blocked { retry_after_secs: global_retry, global: true };
         }
-        Verdict::Allowed {
-            remaining: (self.per_client_limit > 0).then(|| self.per_client_limit - used),
-        }
+        Verdict::Allowed { remaining: (self.per_client_limit > 0).then_some(remaining) }
     }
 
     /// Drops clients whose failures have all left the window, every few calls.
@@ -312,5 +332,31 @@ mod tests {
         assert!(limiter.check("a", T0 + 5_001).is_blocked());
         // The clock is set back: entries from "the future" are dropped.
         assert_eq!(limiter.check("a", T0), Verdict::Allowed { remaining: Some(2) });
+    }
+
+    #[test]
+    fn one_ipv6_allocation_cannot_spend_the_global_budget() {
+        let limiter = RateLimiter::new(10, 500);
+        let mut recorded = 0;
+        for i in 0..2_000u32 {
+            let client = format!("2001:db8:77:{:x}::/56", (i % 256) << 8);
+            if !limiter.check(&client, 0).is_blocked() {
+                let _ = limiter.record_failure(&client, 0);
+                recorded += 1;
+            }
+        }
+        assert_eq!(recorded, 40, "four times one client");
+        assert!(limiter.global_exhausted(0).is_none());
+        // Its /32 neighbours have their own /48, up to sixteen times one client.
+        for i in 0..2_000u32 {
+            let client = format!("2001:db8:{:x}:0::/56", i);
+            if !limiter.check(&client, 0).is_blocked() {
+                let _ = limiter.record_failure(&client, 0);
+                recorded += 1;
+            }
+        }
+        assert_eq!(recorded, 160);
+        assert!(!limiter.check("2001:db9:1:0::/56", 0).is_blocked(), "others are not concerned");
+        assert!(!limiter.check("203.0.113.0/24", 0).is_blocked());
     }
 }

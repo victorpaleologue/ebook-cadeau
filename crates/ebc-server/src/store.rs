@@ -1,18 +1,24 @@
 //! Storage: the records the server keeps, the [`Store`] persistence trait and its two
 //! implementations ([`MemoryStore`], [`FileStore`]).
 //!
-//! **No book file is ever stored here**: books are served by partners (`partner_file`).
-//! The blobs are partners' cover images, card PDFs kept for print orders, and licence
-//! documents fetched for one download session (`reseller_licence`).
+//! **No book file and no licence is ever stored here**: books are served by partners
+//! (`partner_file`), licences are held in memory for their session. The blobs are
+//! partners' cover images and the card PDFs uploaded for a print order.
 //!
 //! The whole data set ([`Db`]) is held in memory by a [`Database`], which serialises
-//! every change and hands the result to the [`Store`]. [`FileStore`] writes it as one
-//! JSON snapshot (`db.json`, replaced atomically) under `EBC_DATA_DIR`, and keeps
-//! the blobs next to it, named by their SHA-256 (`files/<sha256>`).
+//! every change and commits it before anybody sees it: the events it caused are appended
+//! to the event log ([`crate::audit`]), then the new snapshot replaces the old one, then
+//! the memory follows. When the disk refuses, nothing has happened: the log is cut back,
+//! the memory is unchanged, and the caller gets the error.
 //!
-//! **Limits, stated plainly**: a snapshot is rewritten on every change, which is fine for
-//! thousands of gifts and wrong for millions; there is one writer (a single server
-//! process per data directory). Swapping in a real database only needs another `Store`.
+//! [`FileStore`] writes the snapshot as `db.json` (temporary file, flush, rename, flush of
+//! the directory) under `EBC_DATA_DIR`, and keeps the blobs next to it, named by their
+//! SHA-256 (`files/<sha256>`). It holds an exclusive lock on the directory: a second
+//! process is refused.
+//!
+//! **Limits, stated plainly**: a snapshot is rewritten and flushed on every change, which
+//! is fine for thousands of gifts and wrong for millions. Swapping in a real database only
+//! needs another `Store`.
 //!
 //! No clear gift code, pair code or download token is ever stored: only HMACs and
 //! hashes (see [`crate::codes`]).
@@ -23,7 +29,11 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use ebc_model::{BookMeta, Delivery, GiftStatus, Locale};
+use ebc_partner::Evidence;
 use serde::{Deserialize, Serialize};
+
+use crate::audit::{self, AuditEvent, AuditHead};
+use crate::files;
 
 /// The storage failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -35,6 +45,21 @@ pub enum StoreError {
     /// The snapshot on disk cannot be understood.
     #[error("storage is corrupt: {0}")]
     Corrupt(String),
+    /// The data directory was never initialised: probably the wrong one.
+    #[error(
+        "{0} is not an eBook Cadeau data directory: check EBC_DATA_DIR and its mount, or run \
+         `ebc-server init` once to start with an empty service"
+    )]
+    NotInitialised(String),
+    /// There was a database here and it is gone.
+    #[error(
+        "{0}: db.json is missing although this directory had one: restore a backup of db.json \
+         next to the existing audit.log (README, \"Backup and restore\")"
+    )]
+    Missing(String),
+    /// Another process uses the data directory.
+    #[error("{0} is in use by another ebc-server process")]
+    Locked(String),
     /// A blob name that is not a SHA-256 in hexadecimal.
     #[error("invalid blob name")]
     InvalidBlobName,
@@ -58,8 +83,34 @@ pub struct PrintOrderRecord {
     pub order_id: String,
     /// The product ordered.
     pub product: String,
+    /// Copies ordered.
+    #[serde(default = "one")]
+    pub quantity: u32,
     /// When the order was placed.
     pub created_at: i64,
+}
+
+const fn one() -> u32 {
+    1
+}
+
+const fn five() -> u32 {
+    5
+}
+
+/// What the partner said about the sale, for its own statements. The service does not
+/// check it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaleInfo {
+    /// Public price of the book, in hundredths of the currency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_cents: Option<u32>,
+    /// ISO 4217 code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// ISO 3166-1 alpha-2 code of the territory of sale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub territory: Option<String>,
 }
 
 /// One gift, as stored. Unlike [`ebc_model::Gift`] it never holds the clear code.
@@ -76,6 +127,9 @@ pub struct GiftRecord {
     /// Counter that goes with [`code_nonce`](Self::code_nonce).
     #[serde(default)]
     pub code_counter: u32,
+    /// Id of the code secret the code was derived and hashed with.
+    #[serde(default)]
+    pub code_key_id: String,
     /// Partner that created the gift (every gift has one; `None` only in records written
     /// before the creator API was removed).
     #[serde(default)]
@@ -103,6 +157,9 @@ pub struct GiftRecord {
     /// cover is only printed on a card under a declared basis.
     #[serde(default)]
     pub cover_rights: crate::card::CoverRights,
+    /// Credit of the cover (illustrator, photographer), printed with it.
+    #[serde(default)]
+    pub cover_credit: Option<String>,
     /// Status last recorded (expiry is applied on read, see [`GiftRecord::status_at`]).
     pub status: GiftStatus,
     /// Creation time.
@@ -119,9 +176,35 @@ pub struct GiftRecord {
     /// Latest claim.
     #[serde(default)]
     pub last_claim_at: Option<i64>,
-    /// Claims so far: download sessions minted, files sent to a device, redirects.
+    /// Claims with the current code: download sessions minted, files sent to a device,
+    /// redirects.
     #[serde(default)]
     pub claims: u32,
+    /// Claims this gift allows per code.
+    #[serde(default = "five")]
+    pub max_claims: u32,
+    /// Claims since the gift was created, whatever the code.
+    #[serde(default)]
+    pub total_claims: u32,
+    /// Number of the latest claim (`ebc_claim`). Not reused when a claim fails.
+    #[serde(default)]
+    pub last_claim: u32,
+    /// Times the code was replaced.
+    #[serde(default)]
+    pub reissues: u32,
+    /// Set while the partner has suspended the gift.
+    #[serde(default)]
+    pub suspended_at: Option<i64>,
+    /// Whether the recipient may have the file sent to a device, as far as this gift is
+    /// concerned (the partner's `send_to_device` and `EBC_SMTP_URL` are needed too).
+    #[serde(default)]
+    pub allow_send: bool,
+    /// What the partner said about the sale.
+    #[serde(default)]
+    pub sale: SaleInfo,
+    /// The signed request that created the gift.
+    #[serde(default)]
+    pub created_by: Option<Evidence>,
     /// Reseller confirmation: SHA-256 of the `account_ref` (the reference itself is not
     /// kept).
     #[serde(default)]
@@ -132,6 +215,9 @@ pub struct GiftRecord {
     /// The card PDF the partner uploaded for a print order.
     #[serde(default)]
     pub card_pdf: Option<BlobRef>,
+    /// When it was uploaded.
+    #[serde(default)]
+    pub card_pdf_at: Option<i64>,
     /// Print orders placed for this gift.
     #[serde(default)]
     pub print_orders: Vec<PrintOrderRecord>,
@@ -190,6 +276,53 @@ impl GiftRecord {
         self.redeemed_at.is_some_and(|at| now.saturating_sub(at) >= retention_secs)
     }
 
+    /// Takes the cover (with its credit) and the uploaded card off the gift; returns the
+    /// blobs they used.
+    pub(crate) fn take_files(&mut self) -> Vec<String> {
+        self.cover_credit = None;
+        self.card_pdf_at = None;
+        [self.cover.take(), self.card_pdf.take()].into_iter().flatten().map(|b| b.sha256).collect()
+    }
+
+    /// Since when the gift can no longer be claimed at `now`: cancelled, expired, used up
+    /// or in an account.
+    #[must_use]
+    pub fn closed_since(&self, now: i64) -> Option<i64> {
+        match self.status_at(now) {
+            GiftStatus::Cancelled => self.ended_at,
+            GiftStatus::Expired => self.expires_at,
+            GiftStatus::Exhausted | GiftStatus::Fulfilled => self.last_claim_at,
+            _ => None,
+        }
+    }
+
+    /// Whether the names and the message have outlived their retention at `now`: the
+    /// period after the first claim, or the one after creation when nobody claimed.
+    #[must_use]
+    pub fn personal_data_due(&self, now: i64, policy: &PurgePolicy) -> bool {
+        match self.redeemed_at {
+            Some(_) => self.claim_retention_over(now, policy.retention_after_claim_secs),
+            None => now.saturating_sub(self.created_at) >= policy.retention_unclaimed_secs,
+        }
+    }
+
+    /// Counts the claim `number` (0: unknown) at `at`: the first one starts the retention
+    /// period, the last allowed one exhausts the gift.
+    pub(crate) fn count_claim(&mut self, number: u32, at: i64) {
+        self.claims = self.claims.saturating_add(1);
+        self.total_claims = self.total_claims.saturating_add(1);
+        self.last_claim = self.last_claim.max(number);
+        self.last_claim_at = Some(at);
+        self.redeemed_at.get_or_insert(at);
+        if self.status == GiftStatus::Created {
+            self.status = GiftStatus::Redeemed;
+        }
+        let capped = !matches!(self.delivery, Delivery::ResellerRedirect { .. });
+        if capped && self.status == GiftStatus::Redeemed && self.claims >= self.max_claims {
+            self.status = GiftStatus::Exhausted;
+        }
+    }
+
     /// Whether the gift may be shown and claimed at `now` (reveal date reached).
     #[must_use]
     pub fn is_revealed_at(&self, now: i64) -> bool {
@@ -198,19 +331,25 @@ impl GiftRecord {
 }
 
 /// A download session: a short-lived URL token giving access to one file — a licence
-/// blob stored for the session, or the file a partner serves (`partner_file`: the
-/// session URL redirects to a fresh download link of the partner).
+/// held in memory for the session, or the file a partner serves (`partner_file`: the
+/// session URL redirects to a download link of the partner).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRecord {
     /// The gift.
     pub gift_id: String,
+    /// The number of the claim that opened the session.
+    #[serde(default)]
+    pub claim: u32,
+    /// Links the partner was asked for during the session.
+    #[serde(default)]
+    pub links: u32,
     /// ASCII file name used in the URL and as `filename=`.
     pub file_name: String,
     /// Full file name offered through `filename*`.
     pub display_name: String,
     /// Media type served.
     pub media_type: String,
-    /// The blob served (empty for a partner file).
+    /// SHA-256 of the licence (empty for a partner file).
     pub sha256: String,
     /// Size in bytes (0: unknown, for a partner file that did not say).
     pub size_bytes: u64,
@@ -219,11 +358,8 @@ pub struct SessionRecord {
     /// Device class chosen when the session was minted (`kobo`, `mobile`…).
     #[serde(default)]
     pub device: String,
-    /// Whether the blob is a licence fetched for this session (deleted with it).
-    #[serde(default)]
-    pub licence: bool,
     /// Whether the partner serves the file: `GET /d/…` redirects to a download link
-    /// obtained from the partner instead of serving a blob.
+    /// obtained from the partner instead of serving the licence.
     #[serde(default)]
     pub partner_file: bool,
 }
@@ -265,6 +401,10 @@ pub enum IdempotentOutcome {
 pub struct IdempotencyRecord {
     /// SHA-256 of the request body.
     pub body_sha256: String,
+    /// For a used nonce: the signature it came with. The same nonce with another
+    /// signature is not a retry.
+    #[serde(default)]
+    pub signature: Option<String>,
     /// When the key was first seen.
     pub created_at: i64,
     /// What to answer on replay.
@@ -295,6 +435,72 @@ pub struct PurgePolicy {
     pub retention_secs: i64,
     /// Time names and message are kept after the first claim of a gift.
     pub retention_after_claim_secs: i64,
+    /// Time names and message are kept after the creation of a gift nobody claimed.
+    pub retention_unclaimed_secs: i64,
+    /// Time an uploaded card PDF is kept.
+    pub retention_card_pdf_secs: i64,
+    /// Time the partner's order reference is kept once the gift can no longer be claimed.
+    pub retention_order_ref_secs: i64,
+}
+
+/// Longest silence of the clock taken as normal: beyond, the clock jumped or the service
+/// was stopped, and nothing is deleted for [`HOLD_SECS`].
+pub const MAX_CLOCK_STEP_SECS: i64 = 2 * 86_400;
+/// How long deletions wait after a clock jump, in either direction. A wrong clock that is
+/// put right within this time has deleted nothing.
+pub const HOLD_SECS: i64 = 7 * 86_400;
+/// Time a notice is kept, with the name and address of its author.
+pub const NOTICE_RETENTION_SECS: i64 = 365 * 86_400;
+
+/// An ISBN, or a prefix of ISBNs, for which a partner accepts no gift.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockRecord {
+    /// `b_…`.
+    pub id: String,
+    /// The partner whose gifts are concerned.
+    pub partner: String,
+    /// 13 digits for one ISBN, fewer for a prefix (a publisher).
+    pub prefix: String,
+    /// Whether existing gifts are suspended too, as long as the block is there.
+    pub urgent: bool,
+    /// The partner's note to itself. Never shown to recipients.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// When it was added.
+    pub created_at: i64,
+}
+
+/// A cover a partner may no longer print.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithdrawnCover {
+    /// The partner.
+    pub partner: String,
+    /// The ISBN, 13 digits.
+    pub isbn: String,
+    /// Since when.
+    pub at: i64,
+}
+
+/// A notice sent with the form (DSA art. 16). Gift codes were masked before it got here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeRecord {
+    /// `n_…`: the reference given to the sender.
+    pub id: String,
+    /// When it arrived.
+    pub at: i64,
+    /// What it is about, as typed.
+    pub location: String,
+    /// The gift a typed code stood for.
+    #[serde(default)]
+    pub gift_id: Option<String>,
+    /// Why the content is thought to be illegal.
+    pub explanation: String,
+    /// The sender's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The sender's e-mail address.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 /// A webhook event not yet acknowledged by the partner.
@@ -332,61 +538,168 @@ pub struct Db {
     /// Webhook outbox by event id.
     #[serde(default)]
     pub webhooks: BTreeMap<String, WebhookRecord>,
+    /// ISBN blocks of the partners, by id.
+    #[serde(default)]
+    pub blocks: BTreeMap<String, BlockRecord>,
+    /// Covers withdrawn by the partners.
+    #[serde(default)]
+    pub withdrawn_covers: Vec<WithdrawnCover>,
+    /// Notices received, by reference.
+    #[serde(default)]
+    pub notices: BTreeMap<String, NoticeRecord>,
+    /// The last line of the event log this snapshot knows of.
+    #[serde(default)]
+    pub audit_head: AuditHead,
+    /// When the service last looked at the clock ([`Db::purge`]).
+    #[serde(default)]
+    pub last_seen_at: i64,
+    /// Nothing is deleted before this time: the clock jumped.
+    #[serde(default)]
+    pub purge_hold_until: Option<i64>,
+    /// Events of the change being made, for the log.
+    #[serde(skip)]
+    pub(crate) events: Vec<AuditEvent>,
+    /// Blobs the change being made no longer needs.
+    #[serde(skip)]
+    pub(crate) released: Vec<String>,
 }
 
 impl Db {
     /// Whether any record still needs the blob `sha256`.
     #[must_use]
     pub fn blob_in_use(&self, sha256: &str) -> bool {
-        self.sessions.values().any(|s| s.sha256 == sha256)
-            || self.gifts.values().any(|g| {
-                g.cover.as_ref().is_some_and(|c| c.sha256 == sha256)
-                    || g.card_pdf.as_ref().is_some_and(|c| c.sha256 == sha256)
-            })
+        self.gifts.values().any(|g| {
+            g.cover.as_ref().is_some_and(|c| c.sha256 == sha256)
+                || g.card_pdf.as_ref().is_some_and(|c| c.sha256 == sha256)
+        })
     }
 
-    /// Drops what has expired at `now`: download sessions, pair codes, idempotency keys
-    /// and used signatures; blanks names and message of cancelled gifts and of gifts
-    /// first claimed longer than the retention after claim ago; anonymises cancelled or
-    /// expired gifts whose retention period is over (their files go too). Returns the
-    /// blobs that may now be unused (check with [`blob_in_use`](Self::blob_in_use) before
-    /// deleting).
-    pub fn purge(&mut self, now: i64, policy: &PurgePolicy) -> Vec<String> {
-        let mut candidates = Vec::new();
-        self.sessions.retain(|_, session| {
-            let keep = session.expires_at > now;
-            if !keep && session.licence {
-                candidates.push(session.sha256.clone());
-            }
-            keep
-        });
+    /// Adds an event to the log, with this change.
+    pub(crate) fn log(&mut self, event: AuditEvent) {
+        self.events.push(event);
+    }
+
+    /// Ends the download sessions and pair codes of a gift.
+    pub(crate) fn end_sessions(&mut self, gift_id: &str) {
+        self.sessions.retain(|_, session| session.gift_id != gift_id);
+        self.pairs.retain(|_, pair| pair.gift_id != gift_id);
+    }
+
+    /// The block of `partner` that covers `isbn`, an urgent one first.
+    #[must_use]
+    pub fn block_for(&self, partner: &str, isbn: &str) -> Option<&BlockRecord> {
+        self.blocks
+            .values()
+            .filter(|block| block.partner == partner && isbn.starts_with(&block.prefix))
+            .max_by_key(|block| block.urgent)
+    }
+
+    /// Whether `partner` withdrew the cover of `isbn`.
+    #[must_use]
+    pub fn cover_withdrawn(&self, partner: &str, isbn: &str) -> bool {
+        self.withdrawn_covers.iter().any(|w| w.partner == partner && w.isbn == isbn)
+    }
+
+    /// Withdraws the cover of `isbn` for `partner`: stored images go, and so do uploaded
+    /// card PDFs, which may show it. Returns the number of gifts concerned.
+    pub(crate) fn withdraw_cover(&mut self, partner: &str, isbn: &str, at: i64) -> usize {
+        if !self.cover_withdrawn(partner, isbn) {
+            self.withdrawn_covers.push(WithdrawnCover {
+                partner: partner.to_owned(),
+                isbn: isbn.to_owned(),
+                at,
+            });
+        }
+        let mut concerned = 0;
+        for gift in self.gifts.values_mut().filter(|gift| {
+            gift.partner.as_deref() == Some(partner)
+                && gift.book.isbn13.as_ref().is_some_and(|i| i.to_plain() == isbn)
+        }) {
+            concerned += 1;
+            self.released.extend(gift.take_files());
+        }
+        concerned
+    }
+
+    /// Notes the time and says whether anything may be deleted by it. After a step of more
+    /// than [`MAX_CLOCK_STEP_SECS`], or any step back, deletions wait [`HOLD_SECS`]: they
+    /// cannot be undone, a wrong clock can.
+    fn clock_is_trusted(&mut self, now: i64) -> bool {
+        let step = now.saturating_sub(self.last_seen_at);
+        let jumped = self.last_seen_at != 0 && !(-60..=MAX_CLOCK_STEP_SECS).contains(&step);
+        // The clock is noted once an hour at most: a quiet service does not rewrite its
+        // data every time.
+        if jumped || self.last_seen_at == 0 || step >= 3_600 {
+            self.last_seen_at = now;
+        }
+        if jumped {
+            self.purge_hold_until = Some(now.saturating_add(HOLD_SECS));
+            tracing::error!(
+                seconds = step,
+                "the clock jumped, or the service was stopped for days: no personal data is \
+                 deleted for 7 days; check the clock"
+            );
+        }
+        if self.purge_hold_until.is_some_and(|until| now >= until) {
+            self.purge_hold_until = None;
+        }
+        self.purge_hold_until.is_none()
+    }
+
+    /// Deletes what has outlived its purpose at `now` (`docs/api.md` §2, "Retention"):
+    /// expired sessions, pair codes, idempotency keys and nonces; order references of
+    /// gifts that can no longer be claimed, after their own period; names and message of
+    /// cancelled gifts, of gifts first claimed longer ago than the retention after claim
+    /// and of gifts never claimed for the longer period; uploaded card PDFs; the files of
+    /// cancelled or expired gifts; old notices. Deletes nothing while the clock is not
+    /// trusted. Runs from the maintenance task, traffic or not.
+    pub fn purge(&mut self, now: i64, policy: &PurgePolicy) {
+        if !self.clock_is_trusted(now) {
+            return;
+        }
+        self.sessions.retain(|_, session| session.expires_at > now);
         self.pairs.retain(|_, pair| pair.expires_at > now);
         self.idempotency.retain(|_, record| record.is_live(now, policy.idempotency_ttl_secs));
+        self.notices.retain(|_, notice| now.saturating_sub(notice.at) < NOTICE_RETENTION_SECS);
+        let mut ended = Vec::new();
         for gift in self.gifts.values_mut() {
             if gift.status == GiftStatus::Cancelled {
                 gift.forget_personal_data();
             }
-            if gift.personal_data_deleted_at.is_none()
-                && gift.claim_retention_over(now, policy.retention_after_claim_secs)
-            {
+            gift.sends.retain(|at| now.saturating_sub(*at) < 86_400);
+            if gift.card_pdf_at.is_some_and(|at| {
+                now.saturating_sub(at) >= policy.retention_card_pdf_secs
+                    || gift.personal_data_due(now, policy)
+            }) {
+                gift.card_pdf_at = None;
+                self.released.extend(gift.card_pdf.take().map(|blob| blob.sha256));
+            }
+            if gift.personal_data_deleted_at.is_none() && gift.personal_data_due(now, policy) {
                 gift.giver_name = None;
                 gift.recipient_name = None;
                 gift.message = None;
                 gift.personal_data_deleted_at = Some(now);
+            }
+            // The reference leads to a customer in the partner's books: personal data, once
+            // linkable. The gift id still answers.
+            if gift.order_ref.is_some()
+                && gift
+                    .closed_since(now)
+                    .is_some_and(|at| now.saturating_sub(at) >= policy.retention_order_ref_secs)
+            {
+                gift.order_ref = None;
             }
             if gift.anonymised_at.is_some() || !gift.retention_over(now, policy.retention_secs) {
                 continue;
             }
             gift.forget_personal_data();
             gift.anonymised_at = Some(now);
-            for blob in [gift.cover.take(), gift.card_pdf.take()].into_iter().flatten() {
-                candidates.push(blob.sha256);
-            }
-            let id = gift.id.clone();
-            self.sessions.retain(|_, session| session.gift_id != id);
-            self.pairs.retain(|_, pair| pair.gift_id != id);
+            self.released.extend(gift.take_files());
+            ended.push(gift.id.clone());
         }
-        candidates
+        for id in ended {
+            self.end_sessions(&id);
+        }
     }
 }
 
@@ -448,6 +761,38 @@ pub trait Store: Send + Sync + 'static {
     /// When the snapshot cannot be written.
     fn save(&self, db: &Db) -> Result<(), StoreError>;
 
+    /// Appends lines to the event log, durably, before the snapshot that goes with them.
+    /// The default keeps no log.
+    ///
+    /// # Errors
+    /// When they cannot be written; nothing of them may then remain.
+    fn append_events(&self, lines: &str) -> Result<(), StoreError> {
+        let _ = lines;
+        Ok(())
+    }
+
+    /// Takes the last `length` bytes of the event log back: the snapshot that went with
+    /// them could not be written.
+    fn undo_events(&self, length: usize) {
+        let _ = length;
+    }
+
+    /// The event log.
+    ///
+    /// # Errors
+    /// When it cannot be read.
+    fn read_events(&self) -> Result<String, StoreError> {
+        Ok(String::new())
+    }
+
+    /// The names of the stored files (used to delete the ones a crash left behind).
+    ///
+    /// # Errors
+    /// When the directory cannot be read.
+    fn blob_names(&self) -> Result<Vec<String>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// Stores a file under its SHA-256 (64 hexadecimal characters). Idempotent.
     ///
     /// # Errors
@@ -477,6 +822,7 @@ fn check_blob_name(sha256: &str) -> Result<(), StoreError> {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     blobs: Mutex<HashMap<String, Bytes>>,
+    events: Mutex<String>,
 }
 
 impl MemoryStore {
@@ -488,6 +834,10 @@ impl MemoryStore {
 
     fn blobs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Bytes>> {
         self.blobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn events(&self) -> std::sync::MutexGuard<'_, String> {
+        self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Number of files held (for tests).
@@ -504,6 +854,21 @@ impl Store for MemoryStore {
 
     fn save(&self, _db: &Db) -> Result<(), StoreError> {
         Ok(())
+    }
+
+    fn append_events(&self, lines: &str) -> Result<(), StoreError> {
+        self.events().push_str(lines);
+        Ok(())
+    }
+
+    fn undo_events(&self, length: usize) {
+        let mut events = self.events();
+        let keep = events.len().saturating_sub(length);
+        events.truncate(keep);
+    }
+
+    fn read_events(&self) -> Result<String, StoreError> {
+        Ok(self.events().clone())
     }
 
     fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
@@ -524,26 +889,63 @@ impl Store for MemoryStore {
     }
 }
 
-/// Persists under a directory: `db.json` (one JSON snapshot, replaced atomically) and
-/// `files/<sha256>`.
+/// Persists under a directory: `db.json` (one JSON snapshot), `audit.log` (the event log)
+/// and `files/<sha256>`. The directory is 0700, its files 0600, and it is locked as long
+/// as the store exists.
 #[derive(Debug)]
 pub struct FileStore {
     dir: PathBuf,
+    /// Held open: the lock goes with it, also when the process dies.
+    _lock: std::fs::File,
 }
 
+/// Says that the directory holds the data of a service, even when `db.json` is gone.
+const MARKER_FILE: &str = "initialised";
+
 impl FileStore {
-    /// Opens (creating it if needed) the data directory.
+    /// Opens the data directory, creating and initialising it if needed.
     ///
     /// # Errors
-    /// When the directory cannot be created.
+    /// [`StoreError::Locked`] when another process uses it, or an I/O failure.
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let dir = dir.into();
-        std::fs::create_dir_all(dir.join("files")).map_err(|e| io_error(&dir, &e))?;
-        Ok(Self { dir })
+        files::create_private_dir(&dir)
+            .and_then(|()| files::create_private_dir(&dir.join("files")))
+            .map_err(|e| io_error(&dir, &e))?;
+        let path = dir.join("lock");
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        let lock = files::open_private(&mut options, &path).map_err(|e| io_error(&path, &e))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(StoreError::Locked(dir.display().to_string()));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(io_error(&path, &e)),
+        }
+        Ok(Self { dir, _lock: lock })
+    }
+
+    /// Opens a data directory that was initialised before (by [`open`](Self::open) and a
+    /// first [`Store::save`], or by `ebc-server init`): a wrong mount must not look like a
+    /// new, empty service in which every printed card is an unknown code.
+    ///
+    /// # Errors
+    /// [`StoreError::NotInitialised`], or as [`open`](Self::open).
+    pub fn open_existing(dir: impl Into<PathBuf>) -> Result<Self, StoreError> {
+        let dir = dir.into();
+        if !dir.join(MARKER_FILE).exists() && !dir.join("db.json").exists() {
+            return Err(StoreError::NotInitialised(dir.display().to_string()));
+        }
+        Self::open(dir)
     }
 
     fn snapshot_path(&self) -> PathBuf {
         self.dir.join("db.json")
+    }
+
+    fn events_path(&self) -> PathBuf {
+        self.dir.join("audit.log")
     }
 
     fn blob_path(&self, sha256: &str) -> Result<PathBuf, StoreError> {
@@ -552,16 +954,20 @@ impl FileStore {
     }
 }
 
-fn io_error(path: &Path, error: &std::io::Error) -> StoreError {
-    StoreError::Io(format!("{}: {error}", path.display()))
+/// Reads the snapshot of a data directory without locking it, for the operator's commands
+/// while the service runs (the file is replaced atomically, so it is always whole).
+///
+/// # Errors
+/// When there is none or it is corrupt.
+pub fn read_snapshot(dir: &Path) -> Result<Db, StoreError> {
+    let path = dir.join("db.json");
+    let bytes = std::fs::read(&path).map_err(|e| io_error(&path, &e))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|e| StoreError::Corrupt(format!("{}: {e}", path.display())))
 }
 
-/// Writes `bytes` to `path` through a temporary file and a rename, so that a crash never
-/// leaves a half-written file under the final name.
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, bytes).map_err(|e| io_error(&temporary, &e))?;
-    std::fs::rename(&temporary, path).map_err(|e| io_error(path, &e))
+fn io_error(path: &Path, error: &std::io::Error) -> StoreError {
+    StoreError::Io(format!("{}: {error}", path.display()))
 }
 
 impl Store for FileStore {
@@ -570,14 +976,67 @@ impl Store for FileStore {
         match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|e| StoreError::Corrupt(format!("{}: {e}", path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Db::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if self.dir.join(MARKER_FILE).exists() || self.events_path().exists() {
+                    return Err(StoreError::Missing(self.dir.display().to_string()));
+                }
+                Ok(Db::default())
+            }
             Err(e) => Err(io_error(&path, &e)),
         }
     }
 
     fn save(&self, db: &Db) -> Result<(), StoreError> {
         let bytes = serde_json::to_vec(db).map_err(|e| StoreError::Corrupt(e.to_string()))?;
-        write_atomically(&self.snapshot_path(), &bytes)
+        let path = self.snapshot_path();
+        files::write_private(&path, &bytes).map_err(|e| io_error(&path, &e))?;
+        let marker = self.dir.join(MARKER_FILE);
+        if !marker.exists() {
+            files::write_private(&marker, b"eBook Cadeau data directory\n")
+                .map_err(|e| io_error(&marker, &e))?;
+        }
+        Ok(())
+    }
+
+    fn append_events(&self, lines: &str) -> Result<(), StoreError> {
+        use std::io::Write as _;
+        let path = self.events_path();
+        let mut options = std::fs::OpenOptions::new();
+        options.append(true).create(true);
+        let mut file = files::open_private(&mut options, &path).map_err(|e| io_error(&path, &e))?;
+        let before = file.metadata().map_err(|e| io_error(&path, &e))?.len();
+        file.write_all(lines.as_bytes()).and_then(|()| file.sync_all()).map_err(|e| {
+            let _ = file.set_len(before);
+            io_error(&path, &e)
+        })
+    }
+
+    fn undo_events(&self, length: usize) {
+        let path = self.events_path();
+        let outcome = std::fs::OpenOptions::new().write(true).open(&path).and_then(|file| {
+            let kept = file.metadata()?.len().saturating_sub(length as u64);
+            file.set_len(kept)?;
+            file.sync_all()
+        });
+        if let Err(error) = outcome {
+            tracing::error!(%error, "the event log keeps lines of a change that did not happen");
+        }
+    }
+
+    fn read_events(&self) -> Result<String, StoreError> {
+        let path = self.events_path();
+        match std::fs::read(&path) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map_err(|_| StoreError::Corrupt(format!("{} is not text", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(io_error(&path, &e)),
+        }
+    }
+
+    fn blob_names(&self) -> Result<Vec<String>, StoreError> {
+        let dir = self.dir.join("files");
+        let entries = std::fs::read_dir(&dir).map_err(|e| io_error(&dir, &e))?;
+        Ok(entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect())
     }
 
     fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
@@ -585,7 +1044,7 @@ impl Store for FileStore {
         if path.is_file() {
             return Ok(());
         }
-        write_atomically(&path, bytes)
+        files::write_private(&path, bytes).map_err(|e| io_error(&path, &e))
     }
 
     fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError> {
@@ -612,6 +1071,8 @@ impl Store for FileStore {
 pub struct Database {
     db: Mutex<Db>,
     store: Arc<dyn Store>,
+    /// Whether the last commit reached the disk.
+    healthy: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for Database {
@@ -621,17 +1082,104 @@ impl std::fmt::Debug for Database {
 }
 
 impl Database {
-    /// Loads the data set from `store`.
+    /// Loads the data set from `store` and compares it with the event log.
+    ///
+    /// * The log is newer: the snapshot is a restored backup (or the last write was cut
+    ///   off). The newer events are applied to it ([`audit::replay`]).
+    /// * The log is empty although the snapshot knows one: a new one is started, with a
+    ///   line that says so.
+    ///
+    /// Files no record needs are deleted.
     ///
     /// # Errors
-    /// When the store cannot be read.
+    /// When the store cannot be read, or when the log is damaged or does not belong to
+    /// the snapshot.
     pub fn open(store: Arc<dyn Store>) -> Result<Self, StoreError> {
-        Ok(Self { db: Mutex::new(store.load()?), store })
+        let mut db = store.load()?;
+        let text = store.read_events()?;
+        let lines = audit::verify(&text).map_err(|error| {
+            StoreError::Corrupt(format!(
+                "{error}; restore audit.log, or keep it for inspection under another name to \
+                 start a new one"
+            ))
+        })?;
+        let complete = text.rfind('\n').map_or(0, |end| end + 1);
+        if complete < text.len() {
+            store.undo_events(text.len() - complete);
+        }
+        let known = db.audit_head.clone();
+        let last = lines.last().map(|line| AuditHead { seq: line.seq, hash: line.hash.clone() });
+        let database = |db| Self {
+            db: Mutex::new(db),
+            store,
+            healthy: std::sync::atomic::AtomicBool::new(true),
+        };
+        let opened = match last {
+            None if known.seq == 0 => database(db),
+            None => {
+                tracing::error!(
+                    expected = known.seq,
+                    "audit.log is missing: a new one is started; events newer than db.json, if \
+                     any, are lost"
+                );
+                let opened = database(db);
+                opened.update(|db| {
+                    let at = db.last_seen_at;
+                    db.log(AuditEvent::new("log.restarted", at));
+                })?;
+                opened
+            }
+            Some(last) if last == known => database(db),
+            Some(last)
+                if last.seq > known.seq
+                    && (known.seq == 0
+                        || lines.iter().any(|l| l.seq == known.seq && l.hash == known.hash)) =>
+            {
+                let outcome = audit::replay(&mut db, &lines);
+                db.audit_head = last;
+                tracing::error!(
+                    events = outcome.applied,
+                    lost_gifts = ?outcome.lost_gifts,
+                    to_reissue = ?outcome.to_reissue,
+                    "db.json is older than audit.log (a restored backup?): the newer \
+                     cancellations, blocks, suspensions and claims were applied again; the lost \
+                     gifts must be created again and the listed ones reissued by their partners"
+                );
+                let opened = database(db);
+                opened.update(|db| {
+                    let at = db.last_seen_at;
+                    db.log(AuditEvent {
+                        detail: Some(format!("{} events applied", outcome.applied)),
+                        ..AuditEvent::new("data.restored", at)
+                    });
+                })?;
+                opened
+            }
+            Some(last) => {
+                return Err(StoreError::Corrupt(format!(
+                    "audit.log ends at line {} and does not belong to db.json, which knows line \
+                     {}: restore the newest copy of both, or keep audit.log for inspection \
+                     under another name to start a new one",
+                    last.seq, known.seq
+                )));
+            }
+        };
+        let unused: Vec<String> = {
+            let db = opened.lock();
+            opened.store.blob_names()?.into_iter().filter(|name| !db.blob_in_use(name)).collect()
+        };
+        for name in &unused {
+            // A name that is no blob (a temporary file) is not ours to touch.
+            if check_blob_name(name).is_ok() {
+                opened.store.delete_blob(name)?;
+            }
+        }
+        Ok(opened)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Db> {
-        // A poisoned lock means a request panicked mid-change; the data is still the
-        // best we have and every change is validated before it is applied.
+        // A poisoned lock means a request panicked mid-change; changes are made on a copy,
+        // so the data is intact.
         self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -640,16 +1188,60 @@ impl Database {
         read(&self.lock())
     }
 
-    /// Changes the data set and persists it before returning.
+    /// Changes the data set. The change is made on a copy, committed to the store, and
+    /// only then visible; a change that changes nothing writes nothing.
     ///
     /// # Errors
-    /// When persisting fails. The change is then kept in memory and written with the
-    /// next successful change.
+    /// When the store refuses. Nothing has changed then, on disk or in memory.
     pub fn update<R>(&self, change: impl FnOnce(&mut Db) -> R) -> Result<R, StoreError> {
+        use std::sync::atomic::Ordering;
         let mut db = self.lock();
-        let result = change(&mut db);
-        self.store.save(&db)?;
+        let mut next = db.clone();
+        let result = change(&mut next);
+        let events = std::mem::take(&mut next.events);
+        let released = std::mem::take(&mut next.released);
+        if events.is_empty() && next == *db {
+            return Ok(result);
+        }
+        let (lines, head) = audit::chain(&next.audit_head, &events);
+        next.audit_head = head;
+        let outcome = (|| {
+            if !lines.is_empty() {
+                self.store.append_events(&lines)?;
+            }
+            self.store.save(&next).inspect_err(|_| {
+                if !lines.is_empty() {
+                    self.store.undo_events(lines.len());
+                }
+            })
+        })();
+        self.healthy.store(outcome.is_ok(), Ordering::SeqCst);
+        if let Err(error) = outcome {
+            tracing::error!(%error, "a change could not be stored and did not happen");
+            return Err(error);
+        }
+        *db = next;
+        for sha256 in &released {
+            if !db.blob_in_use(sha256)
+                && let Err(error) = self.store.delete_blob(sha256)
+            {
+                tracing::warn!(%error, "could not delete an unused file");
+            }
+        }
         Ok(result)
+    }
+
+    /// Whether data can be stored: the last commit succeeded, or a new attempt does.
+    #[must_use]
+    pub fn is_healthy(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.healthy.load(Ordering::SeqCst) {
+            return true;
+        }
+        let db = self.lock();
+        let healthy = self.store.save(&db).is_ok();
+        self.healthy.store(healthy, Ordering::SeqCst);
+        healthy
     }
 
     /// The underlying store (for files).
@@ -689,6 +1281,7 @@ mod tests {
             code_hash: format!("hash-{id}"),
             code_nonce: None,
             code_counter: 0,
+            code_key_id: String::new(),
             partner: Some("septante".to_owned()),
             order_ref: None,
             book: BookMeta::titled("Le Horla"),
@@ -701,6 +1294,7 @@ mod tests {
                 url: "https://shelf.example/ebc/file".to_owned(),
             },
             cover_rights: crate::card::CoverRights::None,
+            cover_credit: None,
             status: GiftStatus::Created,
             created_at: 100,
             expires_at: None,
@@ -708,9 +1302,18 @@ mod tests {
             redeemed_at: None,
             last_claim_at: None,
             claims: 0,
+            max_claims: 5,
+            total_claims: 0,
+            last_claim: 0,
+            reissues: 0,
+            suspended_at: None,
+            allow_send: false,
+            sale: SaleInfo::default(),
+            created_by: None,
             account_ref_hash: None,
             cover: None,
             card_pdf: None,
+            card_pdf_at: None,
             print_orders: Vec::new(),
             sends: Vec::new(),
             ended_at: None,
@@ -723,25 +1326,42 @@ mod tests {
         idempotency_ttl_secs: 1000,
         retention_secs: 30,
         retention_after_claim_secs: 365,
+        retention_unclaimed_secs: 730,
+        retention_card_pdf_secs: 30,
+        retention_order_ref_secs: 500,
     };
+
+    /// A purge whose released files are returned.
+    fn purge(db: &mut Db, now: i64) -> Vec<String> {
+        db.purge(now, &POLICY);
+        std::mem::take(&mut db.released)
+    }
 
     #[test]
     fn file_store_round_trips_the_snapshot_and_files() {
         let dir = tempfile::tempdir().unwrap();
         let store: Arc<dyn Store> = Arc::new(FileStore::open(dir.path()).unwrap());
         let database = Database::open(Arc::clone(&store)).unwrap();
-        database.update(|db| db.gifts.insert("g_1".to_owned(), gift("g_1"))).unwrap();
+        let mut record = gift("g_1");
+        record.cover = Some(BlobRef {
+            sha256: SHA.to_owned(),
+            size_bytes: 4,
+            media_type: "image/png".to_owned(),
+        });
+        database.update(|db| db.gifts.insert("g_1".to_owned(), record.clone())).unwrap();
         store.put_blob(SHA, b"test").unwrap();
         store.put_blob(SHA, b"ignored: same name, already there").unwrap();
 
         // A second process start sees the same data.
+        drop((database, store));
         let reopened = Database::open(Arc::new(FileStore::open(dir.path()).unwrap())).unwrap();
-        assert_eq!(reopened.view(|db| db.gifts.get("g_1").cloned()), Some(gift("g_1")));
+        assert_eq!(reopened.view(|db| db.gifts.get("g_1").cloned()), Some(record));
         let blob = reopened.store().open_blob(SHA).unwrap().unwrap();
         assert_eq!(blob.len(), 4);
         assert_eq!(blob.read_all().unwrap().as_ref(), b"test");
         assert!(!dir.path().join("db.tmp").exists());
 
+        let store = reopened.store();
         store.delete_blob(SHA).unwrap();
         store.delete_blob(SHA).unwrap();
         assert!(store.open_blob(SHA).unwrap().is_none());
@@ -777,32 +1397,53 @@ mod tests {
     }
 
     #[test]
-    fn purge_drops_expired_records_and_reports_orphan_files() {
+    fn purge_drops_expired_sessions_and_pair_codes() {
         let mut db = Db::default();
-        let session = |expires_at, licence| SessionRecord {
+        let session = |expires_at| SessionRecord {
             gift_id: "g_1".to_owned(),
+            claim: 1,
+            links: 1,
             file_name: "a.epub".to_owned(),
             display_name: "a.epub".to_owned(),
             media_type: "application/epub+zip".to_owned(),
-            sha256: SHA.to_owned(),
+            sha256: String::new(),
             size_bytes: 4,
             expires_at,
             device: "desktop".to_owned(),
-            licence,
-            partner_file: false,
+            partner_file: true,
         };
-        db.sessions.insert("old".to_owned(), session(50, true));
-        db.sessions.insert("live".to_owned(), session(500, false));
+        db.sessions.insert("old".to_owned(), session(50));
+        db.sessions.insert("live".to_owned(), session(500));
         db.pairs
             .insert("old".to_owned(), PairRecord { gift_id: "g_1".to_owned(), expires_at: 100 });
         db.pairs
             .insert("live".to_owned(), PairRecord { gift_id: "g_1".to_owned(), expires_at: 101 });
-        let candidates = db.purge(100, &POLICY);
+        db.purge(100, &POLICY);
         assert_eq!(db.sessions.keys().collect::<Vec<_>>(), ["live"]);
         assert_eq!(db.pairs.keys().collect::<Vec<_>>(), ["live"]);
-        assert_eq!(candidates, [SHA.to_owned()]);
-        // The live session still needs the licence.
-        assert!(db.blob_in_use(SHA));
+    }
+
+    #[test]
+    fn after_a_clock_jump_deletions_wait_a_week() {
+        let day = 86_400;
+        let mut db = Db::default();
+        let mut old = gift("g_1");
+        old.giver_name = Some("Camille".to_owned());
+        old.created_at = 1_000 * day;
+        db.gifts.insert(old.id.clone(), old);
+        let policy = PurgePolicy { retention_unclaimed_secs: 100 * day, ..POLICY };
+        let named = |db: &Db| db.gifts["g_1"].giver_name.is_some();
+        db.purge(1_000 * day, &policy);
+        db.purge(1_200 * day, &policy);
+        assert!(named(&db), "a jump deletes nothing");
+        db.purge(1_206 * day, &policy);
+        assert!(named(&db), "a second jump starts again");
+        for n in 1_207..1_213 {
+            db.purge(n * day, &policy);
+            assert!(named(&db), "{n}");
+        }
+        db.purge(1_213 * day, &policy);
+        assert!(!named(&db), "a week later the clock is believed");
     }
 
     #[test]
@@ -836,14 +1477,14 @@ mod tests {
         db.gifts.insert(live.id.clone(), live);
         // Within the retention period: cancelled gifts lose names and message at once,
         // expired ones keep everything.
-        assert!(db.purge(110, &POLICY).is_empty());
+        assert!(purge(&mut db, 110).is_empty());
         let named = |db: &Db, id: &str| db.gifts[id].giver_name.is_some();
         assert!(!named(&db, "g_cancelled") && db.gifts["g_cancelled"].message.is_none());
         assert!(named(&db, "g_expired") && named(&db, "g_live"));
         assert!(db.blob_in_use(SHA));
 
         // After it: anonymised, files released, the live gift untouched.
-        let candidates = db.purge(130, &POLICY);
+        let candidates = purge(&mut db, 130);
         let expired = &db.gifts["g_expired"];
         assert_eq!(expired.anonymised_at, Some(130));
         assert!(expired.giver_name.is_none() && expired.recipient_name.is_none());
@@ -853,7 +1494,7 @@ mod tests {
         assert_eq!(db.gifts["g_cancelled"].anonymised_at, Some(130));
         assert!(named(&db, "g_live") && db.gifts["g_live"].anonymised_at.is_none());
         // Idempotent.
-        assert!(db.purge(200, &POLICY).is_empty());
+        assert!(purge(&mut db, 200).is_empty());
     }
 
     #[test]
@@ -873,9 +1514,9 @@ mod tests {
         db.gifts.insert(claimed.id.clone(), claimed);
         db.gifts.insert(unclaimed.id.clone(), unclaimed);
 
-        let _ = db.purge(1_000 + 364, &POLICY);
+        db.purge(1_000 + 364, &POLICY);
         assert!(db.gifts["g_claimed"].message.is_some(), "kept within the period");
-        let _ = db.purge(1_000 + 365, &POLICY);
+        db.purge(1_000 + 365, &POLICY);
         let claimed = &db.gifts["g_claimed"];
         assert!(claimed.giver_name.is_none() && claimed.recipient_name.is_none());
         assert!(claimed.message.is_none());
@@ -883,9 +1524,9 @@ mod tests {
         // The gift itself is untouched: it can still be claimed.
         assert_eq!(claimed.status, GiftStatus::Redeemed);
         assert!(claimed.anonymised_at.is_none() && claimed.status.allows_claim());
-        // Never claimed: nothing to count from.
-        assert!(db.gifts["g_unclaimed"].message.is_some());
-        let _ = db.purge(99_999, &POLICY);
+        // Never claimed (and created at 100): kept until 730 later.
+        assert!(db.gifts["g_unclaimed"].personal_data_deleted_at.is_some());
+        db.purge(99_999, &POLICY);
         assert_eq!(db.gifts["g_claimed"].personal_data_deleted_at, Some(1_365), "once");
     }
 
@@ -893,6 +1534,7 @@ mod tests {
     fn signature_records_expire_on_their_own_clock() {
         let record = |expires_at| IdempotencyRecord {
             body_sha256: String::new(),
+            signature: None,
             created_at: 100,
             outcome: IdempotentOutcome::Response { status: 200, body: "{}".to_owned() },
             expires_at,

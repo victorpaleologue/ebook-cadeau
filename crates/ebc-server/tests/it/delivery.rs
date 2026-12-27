@@ -3,10 +3,11 @@
 //! issued by a store.
 
 use crate::common::{
-    Harness, Receiver, SmtpSink, UA_KINDLE, UA_KOBO, UA_PHONE, assert_page, epub, partner,
+    Harness, Receiver, SmtpSink, UA_KINDLE, UA_KOBO, UA_PHONE, assert_page, epub, genuine, partner,
     start_shop,
 };
 use axum::http::{Method, StatusCode};
+use ebc_partner::{LinkRequest, Purpose};
 use mail_parser::MimeHeaders;
 use serde_json::json;
 
@@ -268,7 +269,8 @@ async fn a_partner_file_too_large_or_not_as_announced_is_not_sent_and_costs_no_c
     let code = code_of(&h.file_gift_at(&shop, "/ebc/bad-sha", json!({})).await);
     let reply = h.post_form(&format!("/k/{code}/send"), &[("device_email", "a@kindle.com")]).await;
     assert_page(&reply, StatusCode::BAD_GATEWAY, "fr", &["send-result"]);
-    assert!(reply.text_of("send-result").contains("boutique"));
+    let text = reply.text_of("send-result");
+    assert!(text.contains("Étagère") && text.contains("aide@etagere.example"), "{text}");
     let code = code_of(&h.file_gift_at(&shop, "/ebc/elsewhere", json!({})).await);
     let reply = h.post_form(&format!("/k/{code}/send"), &[("device_email", "a@kindle.com")]).await;
     assert_eq!(reply.status, StatusCode::BAD_GATEWAY);
@@ -413,7 +415,7 @@ async fn opds_feeds_are_well_formed_and_lead_to_the_file() {
 
 #[tokio::test]
 async fn a_store_licence_is_fetched_with_signed_parameters_and_served_through_a_session() {
-    const LICENCE: &[u8] = br#"{"id":"lic-1","provider":"https://store.test","encryption":{}}"#;
+    const LICENCE: &[u8] = br#"{"id":"lic-1","provider":"https://store.test","issued":"2026-11-12T00:00:00Z","encryption":{},"links":[]}"#;
     let store = Receiver::start(|_| (StatusCode::OK, LICENCE.to_vec())).await;
     let host = store.host();
     let h = Harness::with(|c| c.partners = vec![partner(&[host.as_str()], None)]);
@@ -464,25 +466,18 @@ async fn a_store_licence_is_fetched_with_signed_parameters_and_served_through_a_
         .await;
     assert_eq!(beyond.status, StatusCode::RANGE_NOT_SATISFIABLE);
 
-    // The store was asked with the signed parameters of §4.3, on the stored URL.
+    // The store was asked for a licence, and nothing else, on the stored URL.
     let request = store.requests().pop().unwrap();
     assert_eq!(request.method, "GET");
-    let url = reqwest::Url::parse(&format!("http://store.test{}", request.path_and_query)).unwrap();
-    assert_eq!(url.path(), "/lcp/licence");
-    let query: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
-    assert_eq!(query["shop"], "1");
-    assert_eq!(query["ebc_gift"], id);
-    assert_eq!(query["ebc_order"], "ORD-2026-000123");
-    let ts: i64 = query["ebc_ts"].parse().unwrap();
-    assert_eq!(ts, h.state.now());
+    assert!(genuine(&request, Purpose::LicenceRequest).is_some());
+    assert!(genuine(&request, Purpose::LinkRequest).is_none());
+    let (path, query) = request.path_and_query.split_once('?').unwrap();
+    assert_eq!(path, "/lcp/licence");
+    assert!(query.starts_with("shop=1&"), "{query}");
+    let asked = LinkRequest::parse(query).unwrap();
     assert_eq!(
-        query["ebc_sig"],
-        ebc_server::codes::redirect_signature(
-            crate::common::PARTNER_SECRET,
-            id,
-            "ORD-2026-000123",
-            ts
-        )
+        (asked.gift_id.as_str(), asked.order_ref.as_str(), asked.claim),
+        (id, "ORD-2026-000123", 1)
     );
 
     // Pairing works for licences too: the e-reader gets its own session.

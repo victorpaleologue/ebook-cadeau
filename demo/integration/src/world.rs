@@ -1,12 +1,12 @@
 //! [`World`]: the constellation, started in-process.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ebc_demo_ereaders::{DeviceProfile, EinkBrowser, MailDevice, MailboxMessage};
 use ebc_demo_printer::{PrinterConfig, PrinterState};
 use ebc_demo_stores::{StoreConfig, StoreKind};
+use ebc_partner::{Secret, SecretPolicy};
 use ebc_server::{AppState, CardRenderer, Clock, Config, ManualClock, Partner, SystemClock};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -406,27 +406,40 @@ impl WorldBuilder {
             .push(spawn(printer_listener, ebc_demo_printer::app_with_state(printer_state.clone())));
 
         // --- the server ---
-        let store_partner = |kind: StoreKind, base: &str| Partner {
-            id: kind.default_partner_id().to_owned(),
-            name: format!("{} (démo)", kind.display_name()),
-            secret: kind.default_partner_secret().to_owned(),
-            webhook_url: Some(format!("{base}/webhooks/ebc")),
-            redirect_hosts: vec![host_of(base).to_owned()],
+        // The registry of `crates/ebc-server/partners.dev.toml`, on the ports just bound.
+        let store_partner = |kind: StoreKind, base: &str| -> Result<Partner, WorldError> {
+            let secret = demo_secret(kind.default_partner_secret())?;
+            let name = format!("{} (démo)", kind.display_name());
+            let mut partner = Partner::new(kind.default_partner_id(), &name, secret);
+            partner.webhook_url = Some(format!("{base}/webhooks/ebc"));
+            partner.redirect_hosts = vec![host_of(base).to_owned()];
+            partner.customer_contact = Some(format!("aide@{}.example", kind.default_partner_id()));
+            // Account delivery needs nothing more; handing files to card holders is a
+            // choice made in the registry.
+            if kind.default_gift_delivery() == ebc_demo_stores::GiftDelivery::PartnerFile {
+                partner.policy.partner_file = true;
+                partner.policy.send_to_device = true;
+                partner.policy.max_claims = 10;
+            }
+            Ok(partner)
         };
         let mut config = Config::for_tests();
         config.bind = host_of(&server_base).to_owned();
         config.public_url.clone_from(&server_base);
         config.partners = vec![
-            store_partner(StoreKind::Septante, &septante_base),
-            store_partner(StoreKind::GrandeEnseigne, &grande_base),
+            store_partner(StoreKind::Septante, &septante_base)?,
+            store_partner(StoreKind::GrandeEnseigne, &grande_base)?,
         ];
-        config.partners.push(Partner {
-            id: SHELF_PARTNER_ID.to_owned(),
-            name: "Étagère des autrices (démo)".to_owned(),
-            secret: SHELF_PARTNER_SECRET.to_owned(),
-            webhook_url: None,
-            redirect_hosts: vec![host_of(&shelf_base).to_owned()],
-        });
+        let mut shelf_partner = Partner::new(
+            SHELF_PARTNER_ID,
+            "Étagère des autrices (démo)",
+            demo_secret(SHELF_PARTNER_SECRET)?,
+        );
+        shelf_partner.redirect_hosts = vec![host_of(&shelf_base).to_owned()];
+        shelf_partner.customer_contact = Some("contact@exemple.fr".to_owned());
+        shelf_partner.policy.partner_file = true;
+        shelf_partner.policy.send_to_device = true;
+        config.partners.push(shelf_partner);
         config.partners.extend(self.partners);
         config.printer_url = Some(printer_base.clone());
         config.smtp_url = mail.as_ref().map(MailDevice::smtp_url);
@@ -443,12 +456,11 @@ impl WorldBuilder {
             builder = builder.card_renderer(renderer);
         }
         let server_state = builder.build().map_err(|e| WorldError::Server(e.to_string()))?;
-        let router = ebc_server::app(server_state.clone());
+        let serving = server_state.clone();
         tasks.push(tokio::spawn(async move {
-            // Connection information lets the server tell clients apart by address, as
-            // its own binary does.
-            let service = router.into_make_service_with_connect_info::<SocketAddr>();
-            let _ = axum::serve(server_listener, service).await;
+            // The server's own `serve`: time-outs, connection cap, client addresses, and
+            // the maintenance that deletes personal data in time.
+            let _ = ebc_server::serve(server_listener, serving, std::future::pending()).await;
         }));
 
         // --- the stores ---
@@ -543,6 +555,11 @@ impl WorldBuilder {
             tasks,
         })
     }
+}
+
+/// A published secret of the demo.
+fn demo_secret(text: &str) -> Result<Secret, WorldError> {
+    Secret::parse(text, SecretPolicy::Development).map_err(|e| WorldError::Server(e.to_string()))
 }
 
 /// Binds `127.0.0.1:port` and returns the listener with its base URL.

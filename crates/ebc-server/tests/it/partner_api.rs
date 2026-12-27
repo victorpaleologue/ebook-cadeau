@@ -4,11 +4,12 @@
 use std::sync::{Arc, Mutex};
 
 use crate::common::{
-    Harness, PARTNER_ID, PARTNER_SECRET, Receiver, T0, UA_KOBO, UA_PHONE, assert_page, partner,
+    Harness, PARTNER_ID, PARTNER_SECRET, Receiver, T0, UA_KOBO, UA_PHONE, assert_page, fresh_nonce,
+    genuine, partner, secret, signed_headers,
 };
 use axum::body::{Body, Bytes};
 use axum::http::{Method, StatusCode};
-use ebc_server::codes::{redirect_signature, request_signature, verify_request_signature};
+use ebc_partner::{CoreInbox, Keyring, Purpose, Signer};
 use ebc_server::{
     AppState, CardProfile, CardRenderError, CardRenderer, CardRequest, CoverRights, ManualClock,
     NoCardRenderer, RenderedCard, app,
@@ -35,6 +36,23 @@ fn gift_body(order_ref: &str) -> serde_json::Value {
     })
 }
 
+/// The headers of a request signed by the store with its shared secret.
+fn signed(
+    with: &str,
+    timestamp: i64,
+    method: &Method,
+    path: &str,
+    body: &[u8],
+) -> Vec<(&'static str, String)> {
+    let signer = Signer::Shared(secret(with));
+    let nonce = fresh_nonce();
+    signed_headers(&signer, PARTNER_ID, "ebk.example", method, path, body, timestamp, &nonce)
+}
+
+fn as_refs<'a>(headers: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    headers.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
 fn error_code(reply: &crate::common::Reply) -> String {
     let body = reply.json();
     assert!(body["error"]["message"].is_string(), "error envelope: {body}");
@@ -50,13 +68,9 @@ async fn requests_must_be_signed_by_a_known_partner_within_the_time_window() {
         let (h, signed) = (&h, body.clone());
         async move {
             // The signature covers `signed`; `sent` is what actually travels.
-            let signature = request_signature(secret, timestamp, "POST", path, &signed);
-            let timestamp = timestamp.to_string();
-            let headers = [
-                ("x-ebc-partner", PARTNER_ID),
-                ("x-ebc-timestamp", timestamp.as_str()),
-                ("x-ebc-signature", signature.as_str()),
-            ];
+            let headers =
+                crate::partner_api::signed(secret, timestamp, &Method::POST, path, &signed);
+            let headers = as_refs(&headers);
             h.call(Method::POST, path, &headers, Body::from(sent)).await
         }
     };
@@ -101,50 +115,31 @@ async fn requests_must_be_signed_by_a_known_partner_within_the_time_window() {
         );
     }
 
-    // Missing or malformed headers, unknown partner: all the same 401.
-    let signature = request_signature(PARTNER_SECRET, T0, "POST", path, &body);
-    let now = T0.to_string();
-    let cases: [Vec<(&str, &str)>; 6] = [
-        vec![],
-        vec![("x-ebc-partner", PARTNER_ID), ("x-ebc-timestamp", now.as_str())],
-        vec![("x-ebc-timestamp", now.as_str()), ("x-ebc-signature", signature.as_str())],
-        vec![
-            ("x-ebc-partner", "nobody"),
-            ("x-ebc-timestamp", now.as_str()),
-            ("x-ebc-signature", signature.as_str()),
-        ],
-        vec![
-            ("x-ebc-partner", PARTNER_ID),
-            ("x-ebc-timestamp", now.as_str()),
-            ("x-ebc-signature", "v1=zz"),
-        ],
-        vec![
-            ("x-ebc-partner", PARTNER_ID),
-            ("x-ebc-timestamp", now.as_str()),
-            ("x-ebc-signature", &signature[3..]),
-        ],
-    ];
-    for headers in cases {
+    // Every header is needed, and has one shape.
+    let good = signed(PARTNER_SECRET, T0, &Method::POST, path, &body);
+    for (name, bad, code) in [
+        ("x-ebc-partner", "", "malformed_signature"),
+        ("x-ebc-partner", "nobody", "bad_signature"),
+        ("x-ebc-key", "0000000000000000", "bad_signature"),
+        ("x-ebc-timestamp", "soon", "malformed_signature"),
+        ("x-ebc-timestamp", "+1794441600", "malformed_signature"),
+        ("x-ebc-nonce", "short", "malformed_signature"),
+        ("x-ebc-nonce", "another-nonce-0123456789", "bad_signature"),
+        ("x-ebc-signature", "hmac-sha256=zz", "malformed_signature"),
+        ("x-ebc-signature", &good[4].1["hmac-sha256=".len()..], "malformed_signature"),
+    ] {
+        let headers: Vec<(&str, &str)> = as_refs(&good)
+            .into_iter()
+            .map(|(n, v)| if n == name { (n, bad) } else { (n, v) })
+            .filter(|(_, v)| !v.is_empty())
+            .collect();
         let reply = h.call(Method::POST, path, &headers, Body::from(body.clone())).await;
         assert_eq!(
             (reply.status, error_code(&reply).as_str()),
-            (StatusCode::UNAUTHORIZED, "bad_signature"),
-            "{headers:?}"
+            (StatusCode::UNAUTHORIZED, code),
+            "{name}: {bad}"
         );
     }
-    let no_time = h
-        .call(
-            Method::POST,
-            path,
-            &[
-                ("x-ebc-partner", PARTNER_ID),
-                ("x-ebc-timestamp", "soon"),
-                ("x-ebc-signature", signature.as_str()),
-            ],
-            Body::from(body.clone()),
-        )
-        .await;
-    assert_eq!(error_code(&no_time), "stale_timestamp");
 
     // The signature binds the method, the path and the query string.
     let id = gift["id"].as_str().unwrap();
@@ -153,12 +148,8 @@ async fn requests_must_be_signed_by_a_known_partner_within_the_time_window() {
         h.partner(Method::GET, &status_path, Bytes::new(), &[]).await.status,
         StatusCode::OK
     );
-    let for_get = request_signature(PARTNER_SECRET, T0, "GET", &status_path, b"");
-    let headers = [
-        ("x-ebc-partner", PARTNER_ID),
-        ("x-ebc-timestamp", now.as_str()),
-        ("x-ebc-signature", for_get.as_str()),
-    ];
+    let for_get = signed(PARTNER_SECRET, T0, &Method::GET, &status_path, b"");
+    let headers = as_refs(&for_get);
     for (method, target) in [
         (Method::POST, format!("{status_path}/cancel")),
         (Method::GET, format!("{status_path}?x=1")),
@@ -225,23 +216,21 @@ async fn idempotency_keys_replay_the_first_answer_and_refuse_a_different_body() 
         .await;
     assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.text());
 
-    // Without a key, a byte-identical replay of a captured request (same timestamp, same
+    // Without a key, a byte-identical replay of a captured request (same nonce, same
     // signature) is answered from memory too: it cannot act twice.
     let body = Bytes::from(gift_body("ORD-C").to_string());
-    let once =
-        h.partner_signed(Method::POST, path, body.clone(), &[], T0 + 100, PARTNER_SECRET).await;
-    let twice =
-        h.partner_signed(Method::POST, path, body.clone(), &[], T0 + 100, PARTNER_SECRET).await;
+    let captured = signed(PARTNER_SECRET, T0 + 100, &Method::POST, path, &body);
+    let once = h.call(Method::POST, path, &as_refs(&captured), body.clone()).await;
+    let twice = h.call(Method::POST, path, &as_refs(&captured), body.clone()).await;
     assert_eq!((once.status, twice.status), (StatusCode::CREATED, StatusCode::CREATED));
     assert_eq!(once.json(), twice.json());
     assert_eq!(gifts(), 3);
-    // A genuinely new request (the next second) is a new gift.
-    let later = h.partner_signed(Method::POST, path, body, &[], T0 + 101, PARTNER_SECRET).await;
+    // A genuinely new request (another nonce) is a new gift, even in the same second.
+    let later = h.partner_signed(Method::POST, path, body, &[], T0 + 100, PARTNER_SECRET).await;
     assert_ne!(later.json()["id"], once.json()["id"]);
 
     // A failed request is not remembered under its key: signed anew, it can be retried
-    // once the cause is fixed. Its *signature* is spent, though: the very same request
-    // again (a replay) gets the first answer, whatever headers it adds.
+    // once the cause is fixed.
     let retry_key = [("idempotency-key", "retry")];
     let mut bad = gift_body("ORD-D");
     bad["delivery"] = json!({ "type": "partner_file", "format": "mobi", "url": STORE_URL });
@@ -250,10 +239,6 @@ async fn idempotency_keys_replay_the_first_answer_and_refuse_a_different_body() 
         (failed.status, error_code(&failed).as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, "invalid_delivery")
     );
-    let replayed = h.partner_json(Method::POST, path, &bad, &[("idempotency-key", "other")]).await;
-    assert_eq!(replayed.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(replayed.header("idempotent-replayed"), "true");
-    h.clock.advance(1);
     let again = h.partner_json(Method::POST, path, &bad, &retry_key).await;
     assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(!again.has_header("idempotent-replayed"));
@@ -330,14 +315,17 @@ async fn reseller_redirect_signs_the_hand_over_and_fulfilment_is_single_recipien
     let url = reqwest::Url::parse(&location).unwrap();
     assert_eq!(format!("{}://{}{}", url.scheme(), url.host_str().unwrap(), url.path()), STORE_URL);
     let query: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
-    assert_eq!(query.len(), 4);
+    assert_eq!(query.len(), 5);
     assert_eq!(
         (query["ebc_gift"].as_str(), query["ebc_order"].as_str()),
         (id.as_str(), "ORD-2026-000123")
     );
-    let ts: i64 = query["ebc_ts"].parse().unwrap();
-    assert_eq!(ts, T0 + 60);
-    assert_eq!(query["ebc_sig"], redirect_signature(PARTNER_SECRET, &id, "ORD-2026-000123", ts));
+    // The store's side: genuine, for this store, for 15 minutes.
+    let inbox =
+        CoreInbox::new(PARTNER_ID, STORE_URL, Keyring::new(secret(PARTNER_SECRET))).unwrap();
+    let redirect = inbox.redirect(url.query().unwrap(), T0 + 60 + 900).unwrap();
+    assert_eq!((redirect.gift_id.as_str(), redirect.timestamp), (id.as_str(), T0 + 60));
+    assert!(inbox.redirect(url.query().unwrap(), T0 + 60 + 901).is_err());
     assert!(!location.contains(&code), "the code never travels to the store");
     let doc = status().await;
     assert_eq!(
@@ -411,7 +399,7 @@ async fn redirect_targets_come_from_the_allow_list_only() {
     };
     for url in [
         "https://store.example/a?b=c",
-        "http://store.example:8080/",
+        "https://store.example:8080/",
         "https://shop.example:8443/x",
         "https://STORE.example/",
     ] {
@@ -419,6 +407,7 @@ async fn redirect_targets_come_from_the_allow_list_only() {
     }
     let refused = [
         "https://evil.example/cadeau",
+        "http://store.example/",
         "https://store.example.evil.example/",
         "https://evil.example/?next=https://store.example/",
         "https://store.example@evil.example/",
@@ -516,20 +505,9 @@ async fn webhooks_are_signed_retried_with_backoff_and_eventually_given_up() {
         assert_eq!(delivery.method, "POST");
         assert_eq!(delivery.path_and_query, "/hooks/ebc?shop=1");
         assert_eq!(delivery.headers["x-ebc-partner"], PARTNER_ID);
-        let timestamp: i64 = delivery.headers["x-ebc-timestamp"].to_str().unwrap().parse().unwrap();
-        assert_eq!(timestamp, T0 + 30);
-        let signature = delivery.headers["x-ebc-signature"].to_str().unwrap();
-        assert!(
-            verify_request_signature(
-                PARTNER_SECRET,
-                timestamp,
-                "POST",
-                "/hooks/ebc?shop=1",
-                &delivery.body,
-                signature
-            ),
-            "webhook signature (§4.1)"
-        );
+        let evidence = genuine(delivery, Purpose::Webhook).expect("webhook signature (§4.4)");
+        assert_eq!(evidence.timestamp, T0 + 30);
+        assert!(genuine(delivery, Purpose::LinkRequest).is_none(), "good for nothing else");
         let event: serde_json::Value = serde_json::from_slice(&delivery.body).unwrap();
         assert_eq!(
             (event["gift_id"].as_str(), event["order_ref"].as_str(), event["at"].as_i64()),
@@ -793,11 +771,13 @@ async fn cover_and_card_rendering_through_the_renderer_seam() {
     assert_ne!(new_code, code);
     assert_eq!(h.get(&format!("/k/{code}")).await.status, StatusCode::GONE);
     assert_eq!(h.get(&format!("/k/{new_code}")).await.status, StatusCode::OK);
-    // A replay of the very same reissue request returns the same code instead of voiding it.
-    let replay = h
-        .partner(Method::POST, &format!("/api/partner/v1/gifts/{id}/reissue"), Bytes::new(), &[])
-        .await;
-    assert_eq!(replay.json()["code"], new_code.as_str());
+    // A replay of a captured reissue request returns the same code instead of voiding it.
+    let path = format!("/api/partner/v1/gifts/{id}/reissue");
+    let captured = signed(PARTNER_SECRET, T0, &Method::POST, &path, b"");
+    let once = h.call(Method::POST, &path, &as_refs(&captured), Body::empty()).await;
+    let replay = h.call(Method::POST, &path, &as_refs(&captured), Body::empty()).await;
+    assert_eq!(replay.json()["code"], once.json()["code"]);
+    let new_code = replay.json()["code"].as_str().unwrap().to_owned();
     assert_eq!(h.get(&format!("/k/{new_code}")).await.status, StatusCode::OK);
     assert_eq!(h.partner(Method::GET, &card, Bytes::new(), &[]).await.status, StatusCode::OK);
     assert_eq!(renderer.0.lock().unwrap().last().unwrap().code.compact(), new_code);
@@ -816,14 +796,9 @@ async fn cover_and_card_rendering_through_the_renderer_seam() {
         } else {
             Bytes::new()
         };
-        let signature = request_signature(PARTNER_SECRET, T0, method.as_str(), &path, &body);
-        let now = T0.to_string();
-        let headers = [
-            ("x-ebc-partner", "autre"),
-            ("x-ebc-timestamp", now.as_str()),
-            ("x-ebc-signature", signature.as_str()),
-        ];
-        let reply = h.call(method, &path, &headers, Body::from(body)).await;
+        let signer = Signer::Shared(secret(PARTNER_SECRET));
+        let nonce = fresh_nonce();
+        let reply = h.signed_with(&signer, ("autre", T0, &nonce), method, &path, body, &[]).await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}: {}", reply.text());
     }
     assert_eq!(h.get(&format!("/k/{new_code}")).await.status, StatusCode::OK);
@@ -966,19 +941,14 @@ async fn card_pdf_answers_501_without_a_renderer() {
 #[tokio::test]
 async fn failed_authentications_are_budgeted_per_network_before_anything_is_read() {
     let h = Harness::with(|c| c.rate_partner_fail_per_10min = 3);
-    let ts = T0.to_string();
-    let wrong_mac = format!("v1={}", "ab".repeat(32));
     let forged = |client: &'static str| {
-        let (ts, wrong_mac) = (ts.clone(), wrong_mac.clone());
         let h = &h;
         async move {
-            let headers = [
-                ("x-ebc-partner", PARTNER_ID),
-                ("x-ebc-timestamp", ts.as_str()),
-                ("x-ebc-signature", wrong_mac.as_str()),
-                ("x-forwarded-for", client),
-            ];
             let card = "/api/partner/v1/gifts/g_00000000000000000000000000000000/card.pdf";
+            // Signed for another body.
+            let signed = signed(PARTNER_SECRET, T0, &Method::PUT, card, b"%PDF-1.7 another");
+            let mut headers = as_refs(&signed);
+            headers.push(("x-forwarded-for", client));
             h.call(Method::PUT, card, &headers, &b"%PDF-1.7 a card"[..]).await
         }
     };
@@ -1024,82 +994,101 @@ async fn failed_authentications_are_budgeted_per_network_before_anything_is_read
 }
 
 #[tokio::test]
-async fn a_signature_is_a_nonce_for_every_state_changing_request() {
+async fn a_nonce_is_good_for_one_request() {
     let h = redirect_harness();
     let gift = h.partner_gift(redirect_delivery(), json!({})).await;
     let id = gift["id"].as_str().unwrap().to_owned();
     let cancel = format!("/api/partner/v1/gifts/{id}/cancel");
-    let signature = request_signature(PARTNER_SECRET, T0, "POST", &cancel, b"");
-    let ts = T0.to_string();
-    let send = |key: Option<&'static str>, signature: String| {
-        let (ts, cancel) = (ts.clone(), cancel.clone());
-        let h = &h;
+    let captured = signed(PARTNER_SECRET, T0, &Method::POST, &cancel, b"");
+    let upper = {
+        let mut copy = captured.clone();
+        copy[4].1 = copy[4].1.replace(char::is_lowercase, "~");
+        let digits = captured[4].1["hmac-sha256=".len()..].to_ascii_uppercase();
+        copy[4].1 = format!("hmac-sha256={digits}");
+        copy
+    };
+    let send = |signed: Vec<(&'static str, String)>, key: Option<&'static str>| {
+        let (h, cancel) = (&h, cancel.clone());
         async move {
-            let mut headers = vec![
-                ("x-ebc-partner", PARTNER_ID),
-                ("x-ebc-timestamp", ts.as_str()),
-                ("x-ebc-signature", signature.as_str()),
-            ];
-            if let Some(key) = key {
-                headers.push(("idempotency-key", key));
-            }
+            let mut headers = as_refs(&signed);
+            headers.extend(key.map(|key| ("idempotency-key", key)));
             h.call(Method::POST, &cancel, &headers, Body::empty()).await
         }
     };
-    let first = send(Some("k-1"), signature.clone()).await;
+    let first = send(captured.clone(), Some("k-1")).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.text());
     assert!(!first.has_header("idempotent-replayed"));
-    // Whatever unsigned header or hex case the copy carries, it is the same signature.
-    for (key, signature) in [
-        (None, signature.clone()),
-        (Some("k-2"), signature.clone()),
-        (Some("k-1"), format!("v1={}", signature[3..].to_ascii_uppercase())),
-    ] {
-        let replay = send(key, signature).await;
+    // Whatever unsigned header or hex case the copy carries, it is the same request.
+    for (signed, key) in
+        [(captured.clone(), None), (captured.clone(), Some("k-2")), (upper, Some("k-1"))]
+    {
+        let replay = send(signed, key).await;
         assert_eq!(replay.status, StatusCode::OK);
         assert_eq!(replay.header("idempotent-replayed"), "true");
         assert_eq!(replay.json(), first.json());
     }
+    // The same nonce signed for something else is not a retry.
+    let signer = Signer::Shared(secret(PARTNER_SECRET));
+    let nonce = fresh_nonce();
+    let send = |method: Method, path: String| {
+        let (h, signer) = (&h, &signer);
+        async move {
+            h.signed_with(signer, (PARTNER_ID, T0, &nonce), method, &path, Bytes::new(), &[]).await
+        }
+    };
+    assert_eq!(send(Method::POST, cancel.clone()).await.status, StatusCode::OK);
+    let reused = send(Method::POST, format!("{cancel}?x=1")).await;
+    assert_eq!(
+        (reused.status, error_code(&reused).as_str()),
+        (StatusCode::UNAUTHORIZED, "replayed")
+    );
+    // Reading requests are single-use too: a captured card.pdf request shows nothing.
+    let nonce = fresh_nonce();
+    let status = format!("/api/partner/v1/gifts/{id}");
+    for expected in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+        let reply = h
+            .signed_with(&signer, (PARTNER_ID, T0, &nonce), Method::GET, &status, Bytes::new(), &[])
+            .await;
+        assert_eq!(reply.status, expected);
+    }
     // Nonces are kept only while the timestamp could still pass the window check.
     let nonces = |h: &Harness| {
-        h.state.db.view(|db| db.idempotency.keys().filter(|k| k.contains("\nsig:")).count())
+        h.state.db.view(|db| db.idempotency.keys().filter(|k| k.contains("\nnonce:")).count())
     };
-    assert_eq!(nonces(&h), 2, "the creation and the cancellation");
+    assert_eq!(nonces(&h), 3, "the creation and the two cancellations");
     h.clock.advance(601);
-    // A write (this creation) runs the purge before its own signature is kept.
-    let _ = h.partner_gift(redirect_delivery(), json!({ "order_ref": "ORD-2" })).await;
-    assert_eq!(nonces(&h), 1, "only the newest signature is still remembered");
+    h.state.maintain().unwrap();
+    assert_eq!(nonces(&h), 0);
 }
 
 #[tokio::test]
-async fn deliberate_repeats_within_one_second_are_told_apart_by_a_signed_nonce_parameter() {
-    let h = redirect_harness();
-    let gift = h.partner_gift(redirect_delivery(), json!({})).await;
-    let id = gift["id"].as_str().unwrap().to_owned();
-    // Two reissues in the same second: the same signature unless the signed query differs.
-    let first = h
-        .partner(
-            Method::POST,
-            &format!("/api/partner/v1/gifts/{id}/reissue?nonce=1"),
-            Bytes::new(),
-            &[],
-        )
-        .await;
-    let second = h
-        .partner(
-            Method::POST,
-            &format!("/api/partner/v1/gifts/{id}/reissue?nonce=2"),
-            Bytes::new(),
-            &[],
-        )
-        .await;
-    assert_eq!((first.status, second.status), (StatusCode::OK, StatusCode::OK));
-    assert!(!second.has_header("idempotent-replayed"));
-    let (old, new) = (
-        first.json()["code"].as_str().unwrap().to_owned(),
-        second.json()["code"].as_str().unwrap().to_owned(),
+async fn a_registered_public_key_replaces_the_shared_secret_and_leaves_evidence() {
+    use ebc_partner::SigningKey;
+    let key = SigningKey::generate(&[7; 32]).unwrap();
+    let public = key.public_key();
+    let h = Harness::with(|c| {
+        let mut store = partner(&["store.example"], None);
+        store.public_keys = vec![public];
+        c.partners = vec![store];
+    });
+    let path = "/api/partner/v1/gifts";
+    let body = Bytes::from(gift_body("ORD-1").to_string());
+    // What the core's own partners file contains is of no use against the partner.
+    let shared = h.partner(Method::POST, path, body.clone(), &[]).await;
+    assert_eq!(
+        (shared.status, error_code(&shared).as_str()),
+        (StatusCode::UNAUTHORIZED, "wrong_signature_type")
     );
-    assert_ne!(old, new);
-    assert_eq!(h.get(&format!("/k/{old}")).await.status, StatusCode::GONE);
-    assert_eq!(h.get(&format!("/k/{new}")).await.status, StatusCode::OK);
+    let nonce = fresh_nonce();
+    let signer = Signer::Ed25519(key);
+    let made = h
+        .signed_with(&signer, (PARTNER_ID, T0, &nonce), Method::POST, path, body.clone(), &[])
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.text());
+    // The signed order is kept with the gift and can be checked by anybody.
+    let id = made.json()["id"].as_str().unwrap().to_owned();
+    let evidence = h.state.db.view(|db| db.gifts[&id].created_by.clone()).unwrap();
+    assert!(evidence.proves(&public));
+    assert_eq!(evidence.body_sha256, ebc_partner::sha256_hex(&body));
+    assert_eq!((evidence.method.as_str(), evidence.path_and_query.as_str()), ("POST", path));
 }

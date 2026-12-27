@@ -8,12 +8,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use ebc_partner::{Purpose, Request as Signed, Secret, SecretPolicy, Signer};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use reqwest::{Method, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Clock, PartnerConfig};
-use crate::crypto;
+use crate::config::{Clock, Entropy, PartnerConfig};
 use crate::error::StoreError;
 
 /// Largest JSON response accepted from a collaborator.
@@ -103,6 +103,9 @@ impl OutboundError {
 fn http_client(timeout: Duration) -> Result<reqwest::Client, StoreError> {
     // reqwest is built without a bundled TLS provider; install ring once per process.
     // An error only means another component already installed one.
+    // rustls prefers its other provider for post-quantum key exchange; that one needs a C
+    // toolchain, which this project does not allow (CLAUDE.md, rule 3).
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .timeout(timeout)
@@ -317,8 +320,9 @@ pub struct PartnerClient {
     http: reqwest::Client,
     base: Url,
     partner_id: String,
-    secret: String,
+    signer: Signer,
     clock: Clock,
+    entropy: Entropy,
 }
 
 impl PartnerClient {
@@ -330,14 +334,18 @@ impl PartnerClient {
     pub fn new(
         config: &PartnerConfig,
         clock: Clock,
+        entropy: Entropy,
         timeout: Duration,
     ) -> Result<Self, StoreError> {
+        let secret = Secret::parse(&config.secret, SecretPolicy::Development)
+            .map_err(|e| StoreError::Config(format!("partner secret: {e}")))?;
         Ok(Self {
             http: http_client(timeout)?,
             base: parse_base("the eBook Cadeau URL", &config.base_url)?,
             partner_id: config.partner_id.clone(),
-            secret: config.secret.clone(),
+            signer: Signer::Shared(secret),
             clock,
+            entropy,
         })
     }
 
@@ -353,20 +361,27 @@ impl PartnerClient {
         let joined = format!("{}{path_and_query}", self.base.as_str().trim_end_matches('/'));
         let url = Url::parse(&joined)
             .map_err(|e| OutboundError::Decode { service: EBC, detail: format!("bad URL: {e}") })?;
-        // Sign exactly what goes on the wire: the path and query of the parsed URL.
-        let wire_path = match url.query() {
-            Some(query) => format!("{}?{query}", url.path()),
-            None => url.path().to_owned(),
-        };
-        let timestamp = self.clock.now();
-        let signature =
-            crypto::request_signature(&self.secret, timestamp, method.as_str(), &wire_path, &body);
-        let mut request = self
-            .http
-            .request(method, url)
-            .header("X-EBC-Partner", &self.partner_id)
-            .header("X-EBC-Timestamp", timestamp.to_string())
-            .header("X-EBC-Signature", signature);
+        // Sign exactly what goes on the wire: the host, path and query of the parsed URL.
+        let target = Signed::target_of(&url);
+        let mut nonce = [0u8; 16];
+        let unsigned = |detail: String| OutboundError::Decode { service: EBC, detail };
+        self.entropy.fill(&mut nonce).map_err(|e| unsigned(e.to_string()))?;
+        let headers = self
+            .signer
+            .sign(&Signed::new(
+                Purpose::PartnerRequest,
+                &self.partner_id,
+                &target,
+                method.as_str(),
+                &body,
+                self.clock.now(),
+                &nonce,
+            ))
+            .map_err(|e| unsigned(e.to_string()))?;
+        let mut request = self.http.request(method, url);
+        for (name, value) in headers.pairs() {
+            request = request.header(name, value);
+        }
         if let Some(content_type) = content_type {
             request = request.header(reqwest::header::CONTENT_TYPE, content_type);
         }

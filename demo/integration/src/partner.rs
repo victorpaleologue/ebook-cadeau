@@ -6,7 +6,10 @@
 //! The stores do **not** use this client: they have their own
 //! (`ebc_demo_stores::outbound`), which is what the journeys exercise.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use ebc_partner::{Purpose, Request, Secret, SecretPolicy, Signer, audience_of};
 
 use crate::world::{WorldClock, WorldError};
 
@@ -98,16 +101,59 @@ impl PartnerApi {
         }
     }
 
-    /// The `X-EBC-Signature` value of a request (§4.1).
-    #[must_use]
-    pub fn signature(
+    /// The signed headers of a request (§4.1), with a nonce of its own.
+    ///
+    /// # Errors
+    /// [`WorldError::Http`] for a request that cannot be signed.
+    pub fn signed_headers(
         &self,
         timestamp: i64,
         method: &str,
         path_and_query: &str,
         body: &[u8],
-    ) -> String {
-        ebc_server::codes::request_signature(&self.secret, timestamp, method, path_and_query, body)
+    ) -> Result<Vec<(&'static str, String)>, WorldError> {
+        let audience = audience_of(&self.base).unwrap_or_default();
+        let target = (audience, path_and_query.to_owned());
+        self.sign(Purpose::PartnerRequest, &target, method, body, timestamp)
+    }
+
+    fn sign(
+        &self,
+        purpose: Purpose,
+        target: &(String, String),
+        method: &str,
+        body: &[u8],
+        timestamp: i64,
+    ) -> Result<Vec<(&'static str, String)>, WorldError> {
+        static NONCES: AtomicU64 = AtomicU64::new(1);
+        let unsigned = |e: &dyn std::fmt::Display| WorldError::Http(format!("not signed: {e}"));
+        let secret =
+            Secret::parse(&self.secret, SecretPolicy::Development).map_err(|e| unsigned(&e))?;
+        // Unique, which is all a test needs: a real partner draws 16 random bytes.
+        let nonce = u128::from(NONCES.fetch_add(1, Ordering::Relaxed)).to_be_bytes();
+        let request =
+            Request::new(purpose, &self.partner_id, target, method, body, timestamp, &nonce);
+        let headers = Signer::Shared(secret).sign(&request).map_err(|e| unsigned(&e))?;
+        Ok(headers.pairs().to_vec())
+    }
+
+    /// The signed headers of what the **core** sends to this partner: a link request, a
+    /// licence request or a webhook to `url`. For tests that play the core.
+    ///
+    /// # Errors
+    /// [`WorldError::Http`] for a request that cannot be signed.
+    pub fn headers_from_core(
+        &self,
+        purpose: Purpose,
+        method: &str,
+        url: &str,
+        body: &[u8],
+        timestamp: i64,
+    ) -> Result<Vec<(&'static str, String)>, WorldError> {
+        let base = url.split_once("://").map_or(url, |(_, rest)| rest);
+        let path = base.find('/').map_or("/", |at| &base[at..]);
+        let target = (audience_of(url).unwrap_or_default(), path.to_owned());
+        self.sign(purpose, &target, method, body, timestamp)
     }
 
     /// Sends one request with explicit authentication headers — the way to send a wrong
@@ -119,19 +165,17 @@ impl PartnerApi {
         &self,
         method: &str,
         path_and_query: &str,
-        timestamp: i64,
-        signature: &str,
+        signed: &[(&'static str, String)],
         body: Vec<u8>,
         headers: &[(&str, &str)],
     ) -> Result<ApiReply, WorldError> {
         let http = plain_client()?;
         let method = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|e| WorldError::Http(e.to_string()))?;
-        let mut request = http
-            .request(method, format!("{}{path_and_query}", self.base))
-            .header("X-EBC-Partner", &self.partner_id)
-            .header("X-EBC-Timestamp", timestamp.to_string())
-            .header("X-EBC-Signature", signature);
+        let mut request = http.request(method, format!("{}{path_and_query}", self.base));
+        for (name, value) in signed {
+            request = request.header(*name, value);
+        }
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -152,9 +196,8 @@ impl PartnerApi {
         body: Vec<u8>,
         headers: &[(&str, &str)],
     ) -> Result<ApiReply, WorldError> {
-        let timestamp = self.clock.now();
-        let signature = self.signature(timestamp, method, path_and_query, &body);
-        self.send_raw(method, path_and_query, timestamp, &signature, body, headers).await
+        let signed = self.signed_headers(self.clock.now(), method, path_and_query, &body)?;
+        self.send_raw(method, path_and_query, &signed, body, headers).await
     }
 
     /// A signed `GET`.

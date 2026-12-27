@@ -25,6 +25,7 @@ axum = "0.8.9"
 ebc-demo-ereaders.workspace = true
 ebc-demo-printer.workspace = true
 ebc-demo-stores.workspace = true
+ebc-partner.workspace = true
 ebc-server.workspace = true
 ebc-shelf.workspace = true
 serde.workspace = true

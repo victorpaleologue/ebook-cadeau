@@ -143,3 +143,29 @@ pub(crate) async fn http_post_form(
         .unwrap();
     read_reply(response).await.unwrap()
 }
+
+/// A third partner that hands out files or licences on `base`, for in-test endpoints.
+pub(crate) fn third_partner(id: &str, name: &str, secret: &str, base: &str) -> ebc_server::Partner {
+    let secret =
+        ebc_partner::Secret::parse(secret, ebc_partner::SecretPolicy::Development).unwrap();
+    let mut partner = ebc_server::Partner::new(id, name, secret);
+    partner.redirect_hosts = vec![base.trim_start_matches("http://").to_owned()];
+    partner.policy.partner_file = true;
+    partner
+}
+
+/// What checks the core's requests at such an endpoint, as any partner would.
+pub(crate) fn inbox(id: &str, secret: &str, base: &str) -> ebc_partner::CoreInbox {
+    let secret =
+        ebc_partner::Secret::parse(secret, ebc_partner::SecretPolicy::Development).unwrap();
+    ebc_partner::CoreInbox::new(id, base, ebc_partner::Keyring::new(secret)).unwrap()
+}
+
+/// A `GET` with extra headers.
+pub(crate) async fn http_get_with(url: &str, headers: &[(&'static str, String)]) -> ApiReply {
+    let mut request = plain_client().unwrap().get(url);
+    for (name, value) in headers {
+        request = request.header(*name, value);
+    }
+    read_reply(request.send().await.unwrap()).await.unwrap()
+}

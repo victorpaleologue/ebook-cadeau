@@ -1,8 +1,33 @@
-# Project status — 2026-11-12
+# Project status — 2026-12-27
 
 Everything the original request asked for exists in a first version. This page says how far
 each piece goes, what is verified, and what is not. Earlier versions of this page (the
 interrupted overnight build) are in the git history.
+
+## Hardening of the two services (contract v0.4, 2026-12-27)
+
+After internal reviews of cryptography, application security and operations, made from the seat of
+a licensor, the partner protocol and both services were reworked. Nothing had been deployed and no store
+had integrated, so nothing is kept compatible.
+
+- **`crates/ebc-partner`** (new): the whole partner protocol — a key per purpose, messages bound to host,
+  path, body, time and a single-use nonce, an optional Ed25519 key per partner whose signed orders are
+  kept as evidence, rotation without interruption. Used by the core, the shelf and the demo stores; PHP and
+  Node samples checked against common vectors.
+- **The core**: explicit development mode; production refuses weak, published or shared secrets, plain
+  `http` and private addresses, also behind a partner's DNS; file delivery and Send to Kindle off until
+  enabled for a partner; `max_claims` per partner and gift (5 by default), two partner links per claim;
+  limits on sendings, prints, storage and failures; suspension, ISBN and publisher blocks, cover withdrawal
+  and credit, erasure of names, validity in days; lists and CSV export; a chained event log; deletions on a
+  timer that survive a wrong clock; atomic, flushed, locked storage; restores that revive nothing when the
+  event log is there; a partner marked unavailable, stopped or replaced by its own page; privacy notice,
+  terms and notice form (**drafts**).
+- **The shelf**: codes no longer stored, review before a trade ISBN is given, reversible suspension after a
+  notice, `multi` by invitation only (`crates/ebc-shelf/README.md`).
+
+**What this is not**: no deployment exists, no outside firm has tested the services, no lawyer has read the
+legal pages, no real store, printer, e-reader or DRM server has been connected. The limits are listed in the
+two READMEs ("Known limits").
 
 ## Two-service model (contract v0.3, 2026-11-12)
 
@@ -14,7 +39,7 @@ like a reseller.** Done in this step:
   to a registered partner. Print orders moved to the partner API (`PUT …/card.pdf`,
   `POST …/print-orders`, `docs/api.md` §4.6).
 - New delivery **`partner_file { format, url }`** (`docs/api.md` §4.5): on each claim the
-  core sends the partner a signed request (`ebc_gift`, `ebc_order`, `ebc_ts`, `ebc_sig`) and
+  core sends the partner a signed request (reworked in v0.4, see above) and
   redirects the device to the short-lived link it answers (JSON or `303`), checked against
   the partner's `redirect_hosts`. Typed code, pair code, OPDS, HEAD and the claim count work
   as before; Send to Kindle fetches the link into memory (≤ `EBC_SEND_MAX_MB`, size and
@@ -33,7 +58,7 @@ registered with the core as partner `etagere` exactly like a store. It is the **
 law, so the hosting duties live there.
 
 - **Modes**: `own` (default; only the operator's account — an author self-hosting) and
-  `multi` (open sign-up; the operator moderates).
+  `multi` (since December by invitation; the operator moderates).
 - **Accounts**: sign-in by e-mail link (256-bit, single use, 15 min, stored hashed; a
   confirmation button so mail scanners cannot spend it), verified address required,
   LCEN identification (person or organisation, name or company name, representative,
@@ -54,8 +79,8 @@ law, so the hosting duties live there.
   PDFs come from the core's partner `card.pdf`; the designer link puts code, title and
   author in the URL fragment (`/app/#code=…`), which the designer now reads.
 - **Notice and action**: public form with the art. 16(2) elements and the (c) exception,
-  acknowledgement, operator review; upholding deletes every copy of the file, cancels every
-  gift at the core (`410`), blocklists hash and ISBN, mails a statement of reasons (art. 17)
+  acknowledgement, operator review; upholding suspends the gifts at the core until the decision
+  is final, then cancels them and deletes the file, blocklists hash and ISBN, mails a statement of reasons (art. 17)
   with redress; an internal complaint (kept although art. 20 binds platforms only);
   suspension after 2 upheld notices or 1 false declaration (configurable), ban on
   recurrence. Terms, legal notice and contact pages: **drafts, not reviewed by counsel**.
@@ -89,11 +114,11 @@ Run on the whole workspace, locally, after the adversarial review fixes:
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| `cargo test --workspace` | **1 933 passed, 0 failed**, 19 ignored (opt-in live and reference tests); re-run 2026-11-12 after the shelf (`ebc-shelf` unit and HTTP tests, 5 shelf journeys, mail-sink mailboxes, `ebc-epub` size limit and package metadata) |
+| `cargo test --workspace` | **2 062 passed, 0 failed**, 19 ignored (opt-in live and reference tests); 2026-12-27 |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | clean |
-| `scripts/wasm-crates.sh build` (all pure libraries for `wasm32-unknown-unknown`; `ebc-shelf` is host-only) | clean |
-| `cargo deny check` | advisories, bans, licences, sources: ok (the shelf adds no new third-party crate; `axum`'s `multipart` feature brings `multer`, MIT) |
-| `e2e/run.sh` (13 Playwright tests in Chromium) | 13 passed (scenario 7: the shelf with JavaScript off, the designer's shelf link and prefill) |
+| `scripts/wasm-crates.sh build` (all pure libraries for `wasm32-unknown-unknown`; `ebc-shelf` and `ebc-partner` are host-only) | clean |
+| `cargo deny check` | advisories, bans, licences, sources: ok (2026-12-27) |
+| `e2e/run.sh` (15 Playwright tests in Chromium) | 15 passed (scenario 7: the shelf; scenario 8: the core's legal pages) |
 | `e2e/print-check.sh` (every format × profile through preflight, qpdf, pdffonts, gs) | 21 PDFs, 0 failures |
 | `python3 -m unittest` in `tools/bizmodel` | 48 passed |
 | `CI=1 node --test web/tests/*.test.mjs` (incl. wasm output byte-identical to native for four golden cards, one through the ink-limited FOGRA39 transform) | 9 passed |
@@ -135,12 +160,13 @@ the native-vs-wasm golden cards.
 | Command line `ebc` | `crates/ebc-cli` | done |
 | Browser bindings (3.8 MiB wasm, 1.5 MiB gzip) | `crates/ebc-wasm` | done |
 | Card designer web app | `web/` | done; links to a configured shelf (`shelf_url`), prefilled from a shelf's gift link; print orders only through partners |
-| Web service (the core): redemption pages, partner API with `partner_file`, OPDS, pairing, send-to-device, print orders — no file hosting | `crates/ebc-server` | done (v0.3) |
+| Web service (the core): redemption pages, partner API with `partner_file`, OPDS, pairing, send-to-device, print orders — no file hosting | `crates/ebc-server` | done (v0.4) |
+| Partner protocol (signatures, keys, rotation), PHP and Node samples | `crates/ebc-partner` | done; no independent review |
 | eBook file checks for a hosting service (sniffing, size limit, DRM, rights declaration, package metadata, names) | `crates/ebc-epub` | done; used by the shelf |
 | Shelf service (files of rights holders, notice and action, retention) | `crates/ebc-shelf` | done; legal wording and periods **not reviewed by counsel**; strings not reviewed by native speakers |
 | Fictional stores "Septante" and "Grande Enseigne", printer, e-readers | `demo/` | done |
 | 27 Rust end-to-end journeys + `ebc-demo` binary (with the shelf and a demo webmail) | `demo/integration` | done |
-| 13 browser end-to-end tests | `e2e/` | done |
+| 15 browser end-to-end tests | `e2e/` | done |
 | Business model, charts | `tools/bizmodel/`, `docs/business/` | done; inputs are estimates |
 | Research 01–12 | `docs/research/` | all written; fact-check status per document below |
 | CI, Dependabot, daily audit, sparring review | `.github/`, `.claude/` | written; see "Owner actions" |
@@ -195,10 +221,9 @@ in 07–09 and every vendor price except La Poste's remain unverified at source.
 - **Font identification** is the classical v0; the learned embedding (research 10, training
   plan) is not built. Connected scripts and stencils are not recognised.
 - **The shelf**: one JSON snapshot like the core; uploads held in memory while checked
-  (bounded by size and concurrency); gift codes kept in clear in its database (the
-  rights holder prints cards from them); no print orders and no webhook receiver; not
+  (bounded by size and concurrency); no print orders and no webhook receiver; not
   implemented from research 09: retailer-watermark detection, the ISBN-registrant check
-  and review state for `own_work`, translator's death year and "mort pour la France".
+  for `own_work` (a review by the operator is), translator's death year and "mort pour la France".
 - **Server storage** is one JSON snapshot rewritten per change; request bodies (covers, card
   PDFs) are buffered in memory; rate-limit state and partners' download links are in memory.
 - **Mailed cards**: the cheapest postal API (research 04) takes one image per card, so the

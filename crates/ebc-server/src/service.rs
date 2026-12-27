@@ -13,18 +13,23 @@ use ebc_model::{
     BookMeta, Delivery, FileFormat, Gift, GiftCode, GiftId, GiftStatus, LicenceFormat, Locale,
     PairCode, PartnerFileLink,
 };
+use ebc_partner::{Evidence, LinkRequest, Purpose, Redirect, Request, Signer};
 use serde::Deserialize;
 
+use crate::audit::AuditEvent;
 use crate::codes;
 use crate::config::Partner;
 use crate::device::DeviceClass;
 use crate::error::ApiError;
 use crate::names::{ascii_file_name, display_file_name};
+use crate::outbound::{OutboundError, read_capped};
+use crate::rate::Verdict;
 use crate::state::AppState;
-use crate::store::{BlobRef, GiftRecord, PairRecord, SessionRecord, StoreError};
+use crate::store::{BlobRef, Db, GiftRecord, PairRecord, SaleInfo, SessionRecord, StoreError};
 
-/// Largest licence document accepted from a store.
-const MAX_LICENCE_BYTES: usize = 1 << 20;
+/// Largest licence document accepted from a store: real `.lcpl` and `.acsm` files are a
+/// few kilobytes. No book fits.
+const MAX_LICENCE_BYTES: usize = 64 * 1024;
 /// Largest JSON answer accepted from a partner's file endpoint.
 const MAX_LINK_ANSWER_BYTES: usize = 64 * 1024;
 /// A partner's download link is reused for a session while it has at least this many
@@ -32,12 +37,20 @@ const MAX_LINK_ANSWER_BYTES: usize = 64 * 1024;
 const LINK_REUSE_MARGIN_SECS: i64 = 10;
 /// Lifetime assumed for a download link whose partner gave no `expires_at`.
 const LINK_DEFAULT_TTL_SECS: i64 = 60;
-/// Sendings of one gift to device addresses per 24 hours.
-pub(crate) const MAX_SENDS_PER_DAY: usize = 3;
+/// Consecutive failures of a partner's endpoint after which its gift pages say so before
+/// anybody tries.
+const FAILURES_BEFORE_NOTICE: u32 = 3;
+/// How long such a series of failures is held against the partner.
+const FAILURE_MEMORY_SECS: i64 = 3_600;
+/// Longest validity that can be asked for with `valid_days`: about ten years.
+const MAX_VALID_DAYS: u32 = 3_660;
 
 impl From<StoreError> for ApiError {
     fn from(error: StoreError) -> Self {
-        Self::internal(error)
+        match error {
+            StoreError::Io(detail) => Self::storage(detail),
+            other => Self::internal(other),
+        }
     }
 }
 
@@ -95,6 +108,22 @@ pub(crate) struct GiftRequest {
     pub(crate) reveal_at: Option<i64>,
     #[serde(default)]
     pub(crate) expires_at: Option<i64>,
+    /// The same as a number of days from now, for partners who sell "valid five years".
+    #[serde(default)]
+    pub(crate) valid_days: Option<u32>,
+    /// Credit of the cover (illustrator, photographer), printed on the card with it.
+    #[serde(default)]
+    pub(crate) cover_credit: Option<String>,
+    /// Claims this gift allows, at most the partner's `max_claims` (its default).
+    #[serde(default)]
+    pub(crate) max_claims: Option<u32>,
+    /// `false` refuses Send to Kindle for this gift; `true` is the default and changes
+    /// nothing unless the partner may use it.
+    #[serde(default)]
+    pub(crate) send_to_device: Option<bool>,
+    /// What the partner says about the sale, echoed in its lists.
+    #[serde(flatten)]
+    pub(crate) sale: SaleInfo,
 }
 
 impl GiftRequest {
@@ -136,6 +165,19 @@ pub(crate) fn parse_cover_rights(
     })
 }
 
+/// Checks a cover credit: `None` for nothing, `422 invalid_cover_credit` for a text that
+/// cannot be printed on one line.
+pub(crate) fn parse_cover_credit(text: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(None) };
+    if text.chars().count() > 200 || text.chars().any(char::is_control) {
+        return Err(ApiError::unprocessable(
+            "invalid_cover_credit",
+            "cover_credit: at most 200 characters on one line",
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
 /// A gift that was just created, with its code.
 pub(crate) struct CreatedGift {
     pub(crate) record: GiftRecord,
@@ -159,24 +201,48 @@ pub(crate) enum ClaimError {
     Gone(GiftStatus),
     /// Before the reveal date (`403`).
     NotRevealed,
-    /// The session limit is reached (`410`).
+    /// Suspended by the partner, or its ISBN is blocked (`403`).
+    Suspended,
+    /// The claim limit is reached (`410`).
     Exhausted,
+    /// The remaining claims are being used right now (`503`).
+    Busy,
+    /// The session already got its two download links (`410`).
+    LinksSpent,
     /// The action does not exist for this kind of gift, or the gift is already in an
     /// account (`409`).
     NotAvailable,
-    /// The store did not deliver (`502`).
+    /// The partner did not deliver (`502`).
     StoreUnavailable,
+    /// The partner is marked as unavailable: it was not asked (`503`).
+    PartnerUnavailable,
+    /// Too many failed claims of this gift: the partner is not asked again for a while
+    /// (`429`, with the seconds to wait).
+    TooManyFailures(u64),
     /// The partner's file is larger than a device e-mail may carry (`EBC_SEND_MAX_MB`,
     /// `502`).
     TooLargeToSend,
-    /// Too many sendings today (`429`).
+    /// Too many sendings today: for the gift, the address, the network, the partner or
+    /// the service (`429`).
     SendLimit,
+    /// The service cannot store the claim (`503`): it did not happen.
+    Storage,
     /// Something broke on our side (`500`).
     Internal,
 }
 
+impl From<StoreError> for ClaimError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            // Already logged by `Database::update`.
+            StoreError::Io(_) => Self::Storage,
+            other => Self::internal(other),
+        }
+    }
+}
+
 impl ClaimError {
-    fn internal(detail: impl std::fmt::Display) -> Self {
+    pub(crate) fn internal(detail: impl std::fmt::Display) -> Self {
         tracing::error!(%detail, "claim failed");
         Self::Internal
     }
@@ -184,26 +250,83 @@ impl ClaimError {
     /// The HTTP status of the page that reports this error.
     pub(crate) fn status(&self) -> StatusCode {
         match self {
-            Self::Gone(_) | Self::Exhausted => StatusCode::GONE,
-            Self::NotRevealed => StatusCode::FORBIDDEN,
+            Self::Gone(_) | Self::Exhausted | Self::LinksSpent => StatusCode::GONE,
+            Self::NotRevealed | Self::Suspended => StatusCode::FORBIDDEN,
             Self::NotAvailable => StatusCode::CONFLICT,
             Self::StoreUnavailable | Self::TooLargeToSend => StatusCode::BAD_GATEWAY,
-            Self::SendLimit => StatusCode::TOO_MANY_REQUESTS,
+            Self::SendLimit | Self::TooManyFailures(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Busy | Self::PartnerUnavailable | Self::Storage => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    /// Seconds after which it is worth trying again, when that is known.
+    pub(crate) fn retry_after(&self) -> Option<u64> {
+        match self {
+            Self::TooManyFailures(seconds) => Some(*seconds),
+            Self::Busy => Some(10),
+            Self::Storage => Some(30),
+            _ => None,
         }
     }
 }
 
-/// A sending to a device address counted before the mail is sent
-/// ([`AppState::reserve_send`]).
-#[derive(Debug)]
-pub(crate) struct SendReservation {
-    /// The gift as updated by the reservation.
-    record: GiftRecord,
-    /// When the sending was counted.
-    at: i64,
-    /// Whether it was the first claim of the gift.
-    first: bool,
+/// How a claim is made: the event it leaves in the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClaimKind {
+    /// A download session.
+    Session,
+    /// A file mailed to a device.
+    Send,
+    /// A browser sent to the store.
+    Redirect,
+}
+
+impl ClaimKind {
+    const fn event(self) -> &'static str {
+        match self {
+            Self::Session => "gift.claimed",
+            Self::Send => "gift.sent",
+            Self::Redirect => "gift.redirected",
+        }
+    }
+}
+
+/// A place reserved for a claim while the partner is being asked. Dropped without
+/// [`AppState::complete_claim`], the claim never happened.
+pub(crate) struct PendingClaim<'a> {
+    state: &'a AppState,
+    gift_id: String,
+    /// The number of the claim, given to the partner as `ebc_claim`.
+    pub(crate) number: u32,
+    held: bool,
+}
+
+impl PendingClaim<'_> {
+    fn release(&mut self, pending: &mut std::collections::HashMap<String, (u32, u32)>) {
+        if !std::mem::take(&mut self.held) {
+            return;
+        }
+        if let Some(entry) = pending.get_mut(&self.gift_id) {
+            entry.0 = entry.0.saturating_sub(1);
+            if entry.0 == 0 {
+                pending.remove(&self.gift_id);
+            }
+        }
+    }
+}
+
+impl Drop for PendingClaim<'_> {
+    fn drop(&mut self) {
+        if self.held {
+            let state = self.state;
+            let mut pending =
+                state.pending_claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.release(&mut pending);
+        }
+    }
 }
 
 /// A download link a partner handed out, kept in memory for its session
@@ -240,16 +363,26 @@ impl Ticket {
 
 /// The file a session will serve.
 struct Payload {
-    sha256: String,
     size_bytes: u64,
     media_type: String,
     file_name: String,
     display_name: String,
-    licence: bool,
-    /// The bytes of a licence, to store again once the session references them.
-    bytes: Option<Bytes>,
+    /// The bytes of a licence, held in memory with the session.
+    licence: Option<Bytes>,
     /// The download link of a partner file, cached once the session exists.
     link: Option<ResolvedLink>,
+}
+
+/// `429 quota_exceeded`: one of the partner's quotas (its name in the registry).
+pub(crate) fn quota(name: &str) -> ApiError {
+    let mut error = ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "quota_exceeded",
+        format!("the partner's {name} quota is spent; the operator can raise it"),
+    )
+    .with_extra("quota", name.into());
+    error.retry_after = Some(3_600);
+    error
 }
 
 fn unprocessable(code: &'static str, message: impl Into<String>) -> ApiError {
@@ -280,6 +413,52 @@ fn check_book(book: &BookMeta) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Checks what a partner says about a sale.
+fn check_sale(sale: &SaleInfo) -> Result<(), ApiError> {
+    let letters = |text: &Option<String>, count: usize| {
+        text.as_deref()
+            .is_none_or(|t| t.len() == count && t.bytes().all(|b| b.is_ascii_uppercase()))
+    };
+    if !letters(&sale.currency, 3) || !letters(&sale.territory, 2) {
+        return Err(unprocessable(
+            "invalid_sale",
+            "currency is an ISO 4217 code (EUR), territory an ISO 3166-1 alpha-2 code (FR)",
+        ));
+    }
+    if sale.price_cents.is_some() != sale.currency.is_some() {
+        return Err(unprocessable("invalid_sale", "price_cents and currency go together"));
+    }
+    Ok(())
+}
+
+/// Whether `bytes` are a licence document of the declared type, and not something else
+/// passed off as one: an LCP licence is a JSON object with its mandatory members, an ACSM
+/// an XML document whose root is `fulfillmentToken`.
+fn is_licence(format: &LicenceFormat, bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else { return false };
+    let text = text.trim_start_matches('\u{feff}').trim();
+    match format {
+        LicenceFormat::Lcpl => serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .is_some_and(|licence| {
+                ["id", "provider", "issued"]
+                    .iter()
+                    .all(|member| licence.get(*member).is_some_and(|v| v.is_string()))
+                    && licence.get("encryption").is_some_and(|v| v.is_object())
+                    && licence.get("links").is_some_and(|v| v.is_array())
+            }),
+        LicenceFormat::Acsm => {
+            let body = match text.strip_prefix("<?xml") {
+                Some(rest) => rest.split_once("?>").map_or("", |(_, body)| body).trim_start(),
+                None => text,
+            };
+            body.starts_with("<fulfillmentToken") && body.ends_with("</fulfillmentToken>")
+        }
+        LicenceFormat::Other(_) => false,
+    }
+}
+
 impl AppState {
     /// The partner record for an id stored on a gift.
     pub(crate) fn partner_of(&self, gift: &GiftRecord) -> Option<&Partner> {
@@ -293,7 +472,7 @@ impl AppState {
         tokio::task::spawn_blocking(move || store.put_blob(&name, &bytes))
             .await
             .map_err(ApiError::internal)?
-            .map_err(ApiError::internal)
+            .map_err(ApiError::from)
     }
 
     /// Reads a whole stored file.
@@ -310,9 +489,44 @@ impl AppState {
         &self,
         request: GiftRequest,
         partner: &Partner,
+        evidence: &Evidence,
     ) -> Result<CreatedGift, ApiError> {
         let now = self.now();
+        if !partner.policy.new_gifts {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "new_gifts_stopped",
+                "this partner no longer creates gifts; its existing gifts keep working",
+            ));
+        }
         check_book(&request.book)?;
+        check_sale(&request.sale)?;
+        let cover_credit = parse_cover_credit(request.cover_credit.as_deref())?;
+        let expires_at = match (request.expires_at, request.valid_days) {
+            (Some(_), Some(_)) => {
+                return Err(unprocessable(
+                    "invalid_validity",
+                    "give expires_at or valid_days, not both",
+                ));
+            }
+            (None, Some(days)) if (1..=MAX_VALID_DAYS).contains(&days) => {
+                Some(now.saturating_add(i64::from(days) * 86_400))
+            }
+            (None, Some(_)) => {
+                return Err(unprocessable(
+                    "invalid_validity",
+                    format!("valid_days must be 1 to {MAX_VALID_DAYS}"),
+                ));
+            }
+            (at, None) => at,
+        };
+        let max_claims = request.max_claims.unwrap_or(partner.policy.max_claims);
+        if !(1..=partner.policy.max_claims).contains(&max_claims) {
+            return Err(unprocessable(
+                "invalid_max_claims",
+                format!("max_claims must be 1 to {} for this partner", partner.policy.max_claims),
+            ));
+        }
         let locale = match request.locale.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
             Some(tag) => Locale::from_tag(tag).ok_or_else(|| {
                 unprocessable("invalid_locale", "locale must be one of fr, en, de, es, it, nl, pt")
@@ -342,10 +556,18 @@ impl AppState {
             | DeliveryRequest::ResellerRedirect { url }
             | DeliveryRequest::ResellerLicence { url, .. } => url,
         };
-        if !partner.allows_url(url) {
+        if !partner.allows_url(url, self.config.dev_mode) {
             return Err(unprocessable(
                 "redirect_host_not_allowed",
-                "delivery.url must be an http(s) URL on one of the partner's redirect_hosts",
+                "delivery.url must be an https URL on one of the partner's redirect_hosts",
+            ));
+        }
+        if matches!(request.delivery, DeliveryRequest::PartnerFile { .. })
+            && !partner.policy.partner_file
+        {
+            return Err(unprocessable(
+                "delivery_not_enabled",
+                "file delivery (partner_file) is not enabled for this partner",
             ));
         }
         let delivery = match &request.delivery {
@@ -356,7 +578,15 @@ impl AppState {
                 url: url.clone(),
             },
             DeliveryRequest::ResellerLicence { format, url } => Delivery::ResellerLicence {
-                format: LicenceFormat::from(format.as_str()),
+                format: match LicenceFormat::from(format.as_str()) {
+                    LicenceFormat::Other(_) => {
+                        return Err(unprocessable(
+                            "invalid_delivery",
+                            "delivery.format must be lcpl or acsm",
+                        ));
+                    }
+                    known => known,
+                },
                 url: url.clone(),
             },
             DeliveryRequest::ResellerRedirect { url } => {
@@ -368,11 +598,13 @@ impl AppState {
         self.entropy.fill(&mut id_bytes)?;
         let id = GiftId::from_random_bytes(&id_bytes).map_err(ApiError::internal)?;
 
+        let isbn = request.book.isbn13.as_ref().map(ebc_isbn::Isbn13::to_plain);
         for _ in 0..8 {
             // Codes are derived from a stored nonce so that the card can be rendered
             // later (`card.pdf`).
+            let secret = self.config.code_keys.current();
             let nonce = codes::random_hex(self.entropy.as_ref(), 16)?;
-            let (code, counter) = codes::derive_gift_code(&self.config.code_secret, &nonce, 0)
+            let (code, counter) = codes::derive_gift_code(secret.as_bytes(), &nonce, 0)
                 .ok_or_else(|| ApiError::internal("no gift code could be derived"))?;
             let model = Gift {
                 id: id.clone(),
@@ -383,16 +615,17 @@ impl AppState {
                 message: text(&request.message),
                 locale,
                 created_unix: now,
-                expires_unix: request.expires_at,
+                expires_unix: expires_at,
                 reveal_unix: request.reveal_at,
                 delivery: delivery.clone(),
             };
             model.validate().map_err(|e| unprocessable("invalid_gift", e.to_string()))?;
             let record = GiftRecord {
                 id: id.as_str().to_owned(),
-                code_hash: codes::gift_code_hash(&self.config.code_secret, &code),
+                code_hash: codes::gift_code_hash(secret.as_bytes(), &code),
                 code_nonce: Some(nonce),
                 code_counter: counter,
+                code_key_id: secret.key_id(),
                 partner: Some(partner.id.clone()),
                 order_ref: order_ref.clone(),
                 book: model.book,
@@ -402,35 +635,67 @@ impl AppState {
                 locale,
                 delivery: model.delivery,
                 cover_rights,
+                cover_credit: cover_credit.clone(),
                 status: GiftStatus::Created,
                 created_at: now,
-                expires_at: request.expires_at,
+                expires_at,
                 reveal_at: request.reveal_at,
                 redeemed_at: None,
                 last_claim_at: None,
                 claims: 0,
+                max_claims,
+                total_claims: 0,
+                last_claim: 0,
+                reissues: 0,
+                suspended_at: None,
+                allow_send: request.send_to_device.unwrap_or(true),
+                sale: request.sale.clone(),
+                created_by: Some(evidence.clone()),
                 account_ref_hash: None,
                 cover: None,
                 card_pdf: None,
+                card_pdf_at: None,
                 print_orders: Vec::new(),
                 sends: Vec::new(),
                 ended_at: None,
                 anonymised_at: None,
                 personal_data_deleted_at: None,
             };
-            let (inserted, stale) = self.db.update(|db| {
-                // Every write runs the purge (retention, expired sessions).
-                let stale = db.purge(now, &self.config.purge_policy());
+            let inserted = self.db.update(|db| -> Result<Option<GiftRecord>, ApiError> {
+                if isbn
+                    .as_deref()
+                    .is_some_and(|isbn| self.block_in(db, &partner.id, isbn).is_some())
+                {
+                    return Err(unprocessable(
+                        "isbn_blocked",
+                        "no gift may be created for this ISBN",
+                    ));
+                }
+                let today = db
+                    .gifts
+                    .values()
+                    .filter(|gift| {
+                        gift.partner.as_deref() == Some(partner.id.as_str())
+                            && now.saturating_sub(gift.created_at) < 86_400
+                    })
+                    .count();
+                if today >= partner.policy.gifts_per_day as usize {
+                    return Err(quota("gifts_per_day"));
+                }
                 if db.codes.contains_key(&record.code_hash)
                     || db.voided.contains_key(&record.code_hash)
                 {
-                    return (None, stale);
+                    return Ok(None);
                 }
                 db.codes.insert(record.code_hash.clone(), record.id.clone());
                 db.gifts.insert(record.id.clone(), record.clone());
-                (Some(record), stale)
-            })?;
-            self.db.delete_unused_blobs(&stale);
+                db.log(AuditEvent {
+                    detail: Some(record.delivery.type_name().to_owned()),
+                    request: Some(evidence.clone()),
+                    ..AuditEvent::of_gift("gift.created", now, &record)
+                });
+                Ok(Some(record))
+            })??;
             if let Some(record) = inserted {
                 return Ok(CreatedGift { record, code });
             }
@@ -438,26 +703,62 @@ impl AppState {
         Err(ApiError::internal("could not draw an unused gift code"))
     }
 
+    /// Whether `isbn` is blocked for `partner`, by itself or by the operator, and whether
+    /// existing gifts are suspended with it.
+    fn block_in(&self, db: &Db, partner: &str, isbn: &str) -> Option<bool> {
+        let own = db.block_for(partner, isbn).map(|block| block.urgent);
+        let rules = self.blocklist.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let operator = rules
+            .iter()
+            .filter(|rule| isbn.starts_with(&rule.prefix))
+            .map(|rule| rule.urgent)
+            .max();
+        own.max(operator)
+    }
+
+    /// Whether `gift` is suspended: by its partner, or by an urgent block of its ISBN.
+    pub(crate) fn suspended_in(&self, db: &Db, gift: &GiftRecord) -> bool {
+        gift.suspended_at.is_some()
+            || gift.book.isbn13.as_ref().is_some_and(|isbn| {
+                let partner = gift.partner.as_deref().unwrap_or("");
+                self.block_in(db, partner, &isbn.to_plain()) == Some(true)
+            })
+    }
+
+    /// [`suspended_in`](Self::suspended_in) on the current data.
+    pub(crate) fn is_suspended(&self, gift: &GiftRecord) -> bool {
+        self.db.view(|db| self.suspended_in(db, gift))
+    }
+
+    /// `gift` as it may be shown or printed now: names and message that have outlived
+    /// their retention are left out, even if the maintenance has not deleted them yet.
+    fn presentable(&self, mut gift: GiftRecord) -> GiftRecord {
+        if gift.personal_data_due(self.now(), &self.config.purge_policy()) {
+            (gift.giver_name, gift.recipient_name, gift.message) = (None, None, None);
+        }
+        gift
+    }
+
     /// The gift with this id, if any.
     pub(crate) fn gift(&self, id: &str) -> Option<GiftRecord> {
-        self.db.view(|db| db.gifts.get(id).cloned())
+        self.db.view(|db| db.gifts.get(id).cloned()).map(|gift| self.presentable(gift))
     }
 
     /// The clear code of a partner gift, re-derived from its nonce.
     pub(crate) fn derived_code(&self, gift: &GiftRecord) -> Option<GiftCode> {
         let nonce = gift.code_nonce.as_deref()?;
-        let (code, _) =
-            codes::derive_gift_code(&self.config.code_secret, nonce, gift.code_counter)?;
-        // Guard against a secret that changed since the gift was created.
-        (codes::gift_code_hash(&self.config.code_secret, &code) == gift.code_hash).then_some(code)
+        let secret = self.config.code_keys.find(&gift.code_key_id)?.as_bytes();
+        let (code, _) = codes::derive_gift_code(secret, nonce, gift.code_counter)?;
+        (codes::gift_code_hash(secret, &code) == gift.code_hash).then_some(code)
     }
 
-    /// Cancels a gift: the code stops working, sessions and pair codes are dropped, its
-    /// cover and card PDF are deleted and the names and message are forgotten at once
-    /// (the rest of the record is anonymised after `EBC_RETENTION_DAYS`). Idempotent.
-    pub(crate) fn cancel_gift(&self, id: &str) -> Result<GiftRecord, ApiError> {
+    /// Cancels a gift for good: the code stops working, sessions and pair codes are
+    /// dropped, its cover and card PDF are deleted and the names and message are forgotten
+    /// at once (the rest of the record is anonymised after `EBC_RETENTION_DAYS`).
+    /// Idempotent. [`suspend_gift`](Self::suspend_gift) is the reversible way.
+    pub(crate) fn cancel_gift(&self, id: &str, request: &Evidence) -> Result<GiftRecord, ApiError> {
         let now = self.now();
-        let (record, newly, files) = self
+        let (record, newly) = self
             .db
             .update(|db| {
                 let gift = db.gifts.get_mut(id)?;
@@ -465,71 +766,155 @@ impl AppState {
                 gift.status = GiftStatus::Cancelled;
                 gift.ended_at.get_or_insert(now);
                 gift.forget_personal_data();
+                let files = gift.take_files();
                 let record = gift.clone();
-                let mut files: Vec<String> = record
-                    .card_pdf
-                    .iter()
-                    .chain(record.cover.iter())
-                    .map(|b| b.sha256.clone())
-                    .collect();
-                db.sessions.retain(|_, session| {
-                    let keep = session.gift_id != id;
-                    if !keep && session.licence {
-                        files.push(session.sha256.clone());
-                    }
-                    keep
-                });
-                db.pairs.retain(|_, pair| pair.gift_id != id);
-                if let Some(gift) = db.gifts.get_mut(id) {
-                    gift.card_pdf = None;
-                    gift.cover = None;
+                db.released.extend(files);
+                db.end_sessions(id);
+                if newly {
+                    db.log(AuditEvent {
+                        request: Some(request.clone()),
+                        detail: Some(format!("{} claims", record.total_claims)),
+                        ..AuditEvent::of_gift("gift.cancelled", now, &record)
+                    });
                 }
-                Some((record, newly, files))
+                Some((record, newly))
             })?
             .ok_or_else(|| ApiError::not_found("no such gift"))?;
-        self.db.delete_unused_blobs(&files);
         if newly {
             self.emit(&record, "gift.cancelled");
         }
         Ok(record)
     }
 
-    /// Voids the code of a gift and issues a new one (lost card).
-    pub(crate) fn reissue_gift(&self, id: &str) -> Result<(GiftRecord, GiftCode), ApiError> {
+    /// Suspends a gift, or lets it work again. Its page then says that the book cannot be
+    /// handed over at the moment; open sessions end. Idempotent, and nothing is lost.
+    pub(crate) fn suspend_gift(
+        &self,
+        id: &str,
+        suspend: bool,
+        request: &Evidence,
+    ) -> Result<GiftRecord, ApiError> {
         let now = self.now();
-        let current = self.gift(id).ok_or_else(|| ApiError::not_found("no such gift"))?;
-        if !current.status_at(now).allows_claim() {
+        self.db.update(|db| {
+            let gift = db.gifts.get_mut(id).ok_or_else(|| ApiError::not_found("no such gift"))?;
+            if gift.status_at(now).is_gone() {
+                return Err(ApiError::conflict("gift_gone", "the gift is cancelled or expired"));
+            }
+            if gift.suspended_at.is_some() == suspend {
+                return Ok(gift.clone());
+            }
+            gift.suspended_at = suspend.then_some(now);
+            let record = gift.clone();
+            if suspend {
+                db.end_sessions(id);
+            }
+            let event = if suspend { "gift.suspended" } else { "gift.resumed" };
+            db.log(AuditEvent {
+                request: Some(request.clone()),
+                ..AuditEvent::of_gift(event, now, &record)
+            });
+            Ok(record)
+        })?
+    }
+
+    /// Deletes the giver's and recipient's names and the message, and the uploaded card
+    /// that shows them, at once (GDPR art. 17 and 21). The gift keeps working. Idempotent.
+    pub(crate) fn forget_people(
+        &self,
+        id: &str,
+        request: &Evidence,
+    ) -> Result<GiftRecord, ApiError> {
+        let now = self.now();
+        self.db.update(|db| {
+            let gift = db.gifts.get_mut(id).ok_or_else(|| ApiError::not_found("no such gift"))?;
+            if gift.personal_data_deleted_at.is_some() {
+                return Ok(gift.clone());
+            }
+            (gift.giver_name, gift.recipient_name, gift.message) = (None, None, None);
+            gift.personal_data_deleted_at = Some(now);
+            gift.card_pdf_at = None;
+            let card = gift.card_pdf.take();
+            let record = gift.clone();
+            db.released.extend(card.map(|blob| blob.sha256));
+            db.log(AuditEvent {
+                request: Some(request.clone()),
+                ..AuditEvent::of_gift("gift.forgotten", now, &record)
+            });
+            Ok(record)
+        })?
+    }
+
+    /// Whether the code of `gift` may be replaced: also when its claims are used up.
+    fn check_reissuable(&self, gift: &GiftRecord) -> Result<(), ApiError> {
+        let status = gift.status_at(self.now());
+        if !status.allows_claim() && status != GiftStatus::Exhausted {
             return Err(ApiError::conflict(
                 "not_reissuable",
-                "only a gift that can still be claimed gets a new code",
+                "a cancelled, expired or fulfilled gift gets no new code",
             ));
         }
+        if gift.reissues >= self.config.max_reissues {
+            return Err(ApiError::conflict(
+                "reissue_limit",
+                format!(
+                    "the code of a gift is replaced at most {} times",
+                    self.config.max_reissues
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Voids the code of a gift and issues a new one (lost card, or a code used up by
+    /// strangers). Every session, link and pair code of the old code ends; the new code has
+    /// all its claims.
+    pub(crate) fn reissue_gift(
+        &self,
+        id: &str,
+        request: &Evidence,
+    ) -> Result<(GiftRecord, GiftCode), ApiError> {
+        let now = self.now();
+        let current = self.gift(id).ok_or_else(|| ApiError::not_found("no such gift"))?;
+        self.check_reissuable(&current)?;
         for _ in 0..8 {
+            let secret = self.config.code_keys.current();
             let nonce = codes::random_hex(self.entropy.as_ref(), 16)?;
-            let (code, counter) = codes::derive_gift_code(&self.config.code_secret, &nonce, 0)
+            let (code, counter) = codes::derive_gift_code(secret.as_bytes(), &nonce, 0)
                 .ok_or_else(|| ApiError::internal("no gift code could be derived"))?;
-            let hash = codes::gift_code_hash(&self.config.code_secret, &code);
+            let hash = codes::gift_code_hash(secret.as_bytes(), &code);
             let updated = self.db.update(|db| -> Result<Option<GiftRecord>, ApiError> {
                 if db.codes.contains_key(&hash) || db.voided.contains_key(&hash) {
                     return Ok(None);
                 }
                 let gift =
                     db.gifts.get_mut(id).ok_or_else(|| ApiError::not_found("no such gift"))?;
-                if !gift.status_at(now).allows_claim() {
-                    return Err(ApiError::conflict(
-                        "not_reissuable",
-                        "the gift can no longer be claimed",
-                    ));
-                }
+                self.check_reissuable(gift)?;
                 let old = std::mem::replace(&mut gift.code_hash, hash.clone());
                 gift.code_nonce = Some(nonce);
                 gift.code_counter = counter;
+                gift.code_key_id = secret.key_id();
+                gift.reissues += 1;
+                gift.claims = 0;
+                gift.status = if gift.redeemed_at.is_some() {
+                    GiftStatus::Redeemed
+                } else {
+                    GiftStatus::Created
+                };
+                // An uploaded card carries the voided code.
+                gift.card_pdf_at = None;
+                let card = gift.card_pdf.take();
                 let record = gift.clone();
-                db.codes.remove(&old);
-                db.voided.insert(old, now);
+                db.released.extend(card.map(|blob| blob.sha256));
+                if !old.is_empty() {
+                    db.codes.remove(&old);
+                    db.voided.insert(old, now);
+                }
                 db.codes.insert(hash, record.id.clone());
-                // A pair code obtained with the old card must not outlive it.
-                db.pairs.retain(|_, pair| pair.gift_id != id);
+                db.end_sessions(id);
+                db.log(AuditEvent {
+                    request: Some(request.clone()),
+                    ..AuditEvent::of_gift("gift.reissued", now, &record)
+                });
                 Ok(Some(record))
             })??;
             if let Some(record) = updated {
@@ -539,14 +924,27 @@ impl AppState {
         Err(ApiError::internal("could not draw an unused gift code"))
     }
 
-    /// Looks a well-formed code up.
+    /// Looks a well-formed code up, under the current code secret and the previous one.
     pub(crate) fn lookup_code(&self, code: &GiftCode) -> CodeLookup {
-        let hash = codes::gift_code_hash(&self.config.code_secret, code);
-        self.db.view(|db| match db.codes.get(&hash).and_then(|id| db.gifts.get(id)) {
-            Some(gift) => CodeLookup::Gift(Box::new(gift.clone())),
-            None if db.voided.contains_key(&hash) => CodeLookup::Voided,
-            None => CodeLookup::Unknown,
-        })
+        let hashes: Vec<String> = self
+            .config
+            .code_keys
+            .iter()
+            .map(|secret| codes::gift_code_hash(secret.as_bytes(), code))
+            .collect();
+        self.db
+            .view(|db| {
+                hashes.iter().find_map(|hash| {
+                    match db.codes.get(hash).and_then(|id| db.gifts.get(id)) {
+                        Some(gift) => Some(CodeLookup::Gift(Box::new(gift.clone()))),
+                        None => db.voided.contains_key(hash).then_some(CodeLookup::Voided),
+                    }
+                })
+            })
+            .map_or(CodeLookup::Unknown, |found| match found {
+                CodeLookup::Gift(gift) => CodeLookup::Gift(Box::new(self.presentable(*gift))),
+                other => other,
+            })
     }
 
     /// Whether `gift` can be claimed now; the error says why not.
@@ -556,74 +954,152 @@ impl AppState {
             status if status.is_gone() => Err(ClaimError::Gone(status)),
             GiftStatus::Exhausted => Err(ClaimError::Exhausted),
             GiftStatus::Fulfilled => Err(ClaimError::NotAvailable),
+            _ if self.is_suspended(gift) => Err(ClaimError::Suspended),
             _ if !gift.is_revealed_at(now) => Err(ClaimError::NotRevealed),
+            _ if self.partner_of(gift).is_some_and(|p| p.policy.unavailable) => {
+                Err(ClaimError::PartnerUnavailable)
+            }
             _ => Ok(()),
         }
     }
 
-    /// Counts one claim on `gift_id` and applies `change` in the same transaction.
-    /// With `send`, the claim is also a sending to a device address: refused with
-    /// [`ClaimError::SendLimit`] when [`MAX_SENDS_PER_DAY`] are already recorded, and
-    /// recorded in the same transaction (so that concurrent requests cannot both pass).
-    /// Returns the updated gift and whether this was the first claim.
-    fn record_claim(
+    /// Reserves a claim of `gift` before the partner is asked: the gift must be claimable
+    /// and below its limit, claims being made at this moment included, and the partner
+    /// must not have refused this gift over and over. The number is not used twice.
+    pub(crate) fn begin_claim(&self, gift: &GiftRecord) -> Result<PendingClaim<'_>, ClaimError> {
+        self.check_claimable(gift)?;
+        if let Verdict::Blocked { retry_after_secs, .. } =
+            self.claim_failures.check(&gift.id, self.now())
+        {
+            return Err(ClaimError::TooManyFailures(retry_after_secs));
+        }
+        let mut pending =
+            self.pending_claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Read again under the lock: a claim may have completed since.
+        let gift = self
+            .db
+            .view(|db| db.gifts.get(&gift.id).cloned())
+            .ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
+        let (running, highest) = pending.get(&gift.id).copied().unwrap_or((0, 0));
+        let capped = !matches!(gift.delivery, Delivery::ResellerRedirect { .. });
+        if capped && gift.claims.saturating_add(running) >= gift.max_claims {
+            return Err(if gift.claims >= gift.max_claims {
+                ClaimError::Exhausted
+            } else {
+                ClaimError::Busy
+            });
+        }
+        let number = gift.last_claim.max(highest).saturating_add(1);
+        pending.insert(gift.id.clone(), (running + 1, number));
+        Ok(PendingClaim { state: self, gift_id: gift.id, number, held: true })
+    }
+
+    /// Counts a reserved claim and applies `change` in the same transaction; the status is
+    /// checked again. Emits the webhooks.
+    pub(crate) fn complete_claim(
         &self,
-        gift_id: &str,
-        capped: bool,
-        send: bool,
-        change: impl FnOnce(&mut crate::store::Db, &GiftRecord),
-    ) -> Result<(GiftRecord, bool, Vec<String>), ClaimError> {
+        mut claim: PendingClaim<'_>,
+        kind: ClaimKind,
+        device: DeviceClass,
+        change: impl FnOnce(&mut Db),
+    ) -> Result<GiftRecord, ClaimError> {
         let now = self.now();
-        let cap = self.config.max_download_sessions;
-        self.db
-            .update(|db| -> Result<(GiftRecord, bool, Vec<String>), ClaimError> {
-                let stale = db.purge(now, &self.config.purge_policy());
-                let gift =
-                    db.gifts.get_mut(gift_id).ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
-                match gift.status_at(now) {
-                    status if status.is_gone() => return Err(ClaimError::Gone(status)),
-                    GiftStatus::Exhausted => return Err(ClaimError::Exhausted),
-                    GiftStatus::Fulfilled => return Err(ClaimError::NotAvailable),
-                    _ if !gift.is_revealed_at(now) => return Err(ClaimError::NotRevealed),
-                    _ => {}
-                }
-                if capped && cap > 0 && gift.claims >= cap {
-                    gift.status = GiftStatus::Exhausted;
-                    return Err(ClaimError::Exhausted);
-                }
-                if send {
-                    gift.sends.retain(|at| now.saturating_sub(*at) < 86_400);
-                    if gift.sends.len() >= MAX_SENDS_PER_DAY {
-                        return Err(ClaimError::SendLimit);
-                    }
-                    gift.sends.push(now);
-                }
-                let first = gift.redeemed_at.is_none();
-                gift.claims = gift.claims.saturating_add(1);
-                gift.last_claim_at = Some(now);
-                if first {
-                    gift.redeemed_at = Some(now);
-                    gift.status = GiftStatus::Redeemed;
-                }
-                if capped && cap > 0 && gift.claims >= cap {
-                    gift.status = GiftStatus::Exhausted;
-                }
-                let record = gift.clone();
-                change(db, &record);
-                Ok((record, first, stale))
-            })
-            .map_err(ClaimError::internal)?
+        let mut pending =
+            self.pending_claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let outcome = self.db.update(|db| -> Result<(GiftRecord, bool), ClaimError> {
+            let gift =
+                db.gifts.get(&claim.gift_id).ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
+            match gift.status_at(now) {
+                status if status.is_gone() => return Err(ClaimError::Gone(status)),
+                GiftStatus::Exhausted => return Err(ClaimError::Exhausted),
+                GiftStatus::Fulfilled => return Err(ClaimError::NotAvailable),
+                _ if self.suspended_in(db, gift) => return Err(ClaimError::Suspended),
+                _ => {}
+            }
+            let gift =
+                db.gifts.get_mut(&claim.gift_id).ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
+            let first = gift.redeemed_at.is_none();
+            gift.count_claim(claim.number, now);
+            if kind == ClaimKind::Send {
+                gift.sends.push(now);
+            }
+            let record = gift.clone();
+            change(db);
+            db.log(AuditEvent {
+                claim: Some(claim.number),
+                device: Some(device.as_str().to_owned()),
+                detail: Some(record.delivery.type_name().to_owned()),
+                ..AuditEvent::of_gift(kind.event(), now, &record)
+            });
+            Ok((record, first))
+        });
+        claim.release(&mut pending);
+        drop(pending);
+        let (record, first) = outcome??;
+        if first {
+            self.emit(&record, "gift.redeemed");
+        }
+        if kind != ClaimKind::Redirect {
+            self.emit(&record, "gift.downloaded");
+        }
+        Ok(record)
+    }
+
+    /// Notes how the endpoint of the partner of `gift` answered. Only the partner's own
+    /// failures count against the gift and the partner.
+    fn note_partner_answer(&self, gift: &GiftRecord, delivered: bool) {
+        let now = self.now();
+        if !delivered {
+            let _ = self.claim_failures.record_failure(&gift.id, now);
+        }
+        let Some(partner) = gift.partner.clone() else { return };
+        let mut failures =
+            self.partner_failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if delivered {
+            failures.remove(&partner);
+        } else {
+            let entry = failures.entry(partner).or_insert((0, now));
+            *entry = (entry.0.saturating_add(1), now);
+        }
+    }
+
+    /// Whether the partner of `gift` is known not to deliver: marked so, or its endpoint
+    /// failed several times in a row within the hour.
+    pub(crate) fn partner_is_failing(&self, gift: &GiftRecord) -> bool {
+        let Some(partner) = self.partner_of(gift) else { return true };
+        partner.policy.unavailable
+            || self
+                .partner_failures
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&partner.id)
+                .is_some_and(|(count, last)| {
+                    *count >= FAILURES_BEFORE_NOTICE
+                        && self.now().saturating_sub(*last) < FAILURE_MEMORY_SECS
+                })
+    }
+
+    /// Where the card of `gift` leads when its partner serves its cards itself: the
+    /// partner's `successor_url` with the code.
+    pub(crate) fn successor_of(&self, gift: &GiftRecord, code: &GiftCode) -> Option<reqwest::Url> {
+        let partner = self.partner_of(gift)?;
+        let url = partner.successor_url.as_deref()?;
+        if !partner.allows_url(url, self.config.dev_mode) {
+            return None;
+        }
+        let mut target = reqwest::Url::parse(url).ok()?;
+        target.query_pairs_mut().append_pair("ebc_code", &code.compact());
+        Some(target)
     }
 
     /// The file a session for `gift` serves: a download link obtained from the partner
     /// right now, or a licence fetched from the store right now.
-    async fn payload(&self, gift: &GiftRecord) -> Result<Payload, ClaimError> {
+    async fn payload(&self, gift: &GiftRecord, claim: u32) -> Result<Payload, ClaimError> {
         match &gift.delivery {
             Delivery::PartnerFile { format, url } => {
-                let resolved = self.request_partner_link(gift, url, *format).await?;
+                let resolved = self.request_partner_link(gift, url, *format, claim).await?;
                 let extension = format.as_str();
                 Ok(Payload {
-                    sha256: String::new(),
                     size_bytes: resolved.link.size_bytes.unwrap_or(0),
                     media_type: format.media_type().to_owned(),
                     file_name: ascii_file_name(&gift.book.title, extension),
@@ -632,28 +1108,22 @@ impl AppState {
                         .file_name
                         .clone()
                         .unwrap_or_else(|| display_file_name(&gift.book.title, extension)),
-                    licence: false,
-                    bytes: None,
+                    licence: None,
                     link: Some(resolved),
                 })
             }
             Delivery::ResellerLicence { format, url } => {
-                let bytes = self.fetch_licence(gift, url).await?;
-                let sha256 = codes::sha256_hex(&bytes);
-                let size_bytes = bytes.len() as u64;
-                self.put_blob(&sha256, bytes.clone()).await.map_err(|_| ClaimError::Internal)?;
+                let licence = self.fetch_licence(gift, url, format, claim).await?;
                 let extension = format.as_str();
                 Ok(Payload {
-                    sha256,
-                    size_bytes,
+                    size_bytes: licence.len() as u64,
                     media_type: format
                         .media_type()
                         .unwrap_or("application/octet-stream")
                         .to_owned(),
                     file_name: ascii_file_name(&gift.book.title, extension),
                     display_name: display_file_name(&gift.book.title, extension),
-                    licence: true,
-                    bytes: Some(bytes),
+                    licence: Some(licence),
                     link: None,
                 })
             }
@@ -661,83 +1131,131 @@ impl AppState {
         }
     }
 
-    /// The store URL of a reseller gift with the signed parameters of `docs/api.md` §4.3.
-    /// `None` when the partner is gone or no longer allows the stored URL: the target
-    /// always comes from the gift and is re-checked against the allow-list.
-    pub(crate) fn signed_store_url(&self, gift: &GiftRecord, url: &str) -> Option<reqwest::Url> {
+    /// The activation page of a `reseller_redirect` gift with the signed parameters of
+    /// `docs/api.md` §4.3. `None` when the partner is gone or no longer allows the stored
+    /// URL: the target always comes from the gift and is checked again.
+    pub(crate) fn activation_url(&self, gift: &GiftRecord, url: &str) -> Option<reqwest::Url> {
         let partner = self.partner_of(gift)?;
-        if !partner.allows_url(url) {
+        if !partner.allows_url(url, self.config.dev_mode) {
             return None;
         }
-        let mut target = reqwest::Url::parse(url).ok()?;
-        let ts = self.now();
-        let order_ref = gift.order_ref.as_deref().unwrap_or("");
-        let signature = codes::redirect_signature(&partner.secret, &gift.id, order_ref, ts);
-        target
-            .query_pairs_mut()
-            .append_pair("ebc_gift", &gift.id)
-            .append_pair("ebc_order", order_ref)
-            .append_pair("ebc_ts", &ts.to_string())
-            .append_pair("ebc_sig", &signature);
-        Some(target)
+        let redirect = Redirect {
+            gift_id: gift.id.clone(),
+            order_ref: gift.order_ref.clone().unwrap_or_default(),
+            timestamp: self.now(),
+        };
+        redirect
+            .signed_url(partner.keys.current(), &partner.id, &reqwest::Url::parse(url).ok()?)
+            .ok()
     }
 
-    /// Fetches the licence of a `reseller_licence` gift from the store (signed like a
-    /// redemption redirect; no redirects followed; at most 1 MiB).
-    async fn fetch_licence(&self, gift: &GiftRecord, url: &str) -> Result<Bytes, ClaimError> {
-        let target = self.signed_store_url(gift, url).ok_or(ClaimError::StoreUnavailable)?;
-        let mut response = self.http.get(target).send().await.map_err(|error| {
-            // The URL carries `ebc_sig`, a valid store signature: never log it.
-            let error = error.without_url();
-            tracing::warn!(gift = %gift.id, %error, "licence request failed");
-            ClaimError::StoreUnavailable
-        })?;
-        if !response.status().is_success() {
-            tracing::warn!(gift = %gift.id, status = %response.status(), "the store refused the licence");
+    /// Asks the partner's endpoint of `gift` for a link or a licence (`docs/api.md` §4.5):
+    /// a `GET` with `ebc_gift`, `ebc_order` and `ebc_claim`, signed in its headers for this
+    /// purpose, this host and this moment. Nothing about it is logged but the gift.
+    async fn ask_partner(
+        &self,
+        gift: &GiftRecord,
+        url: &str,
+        purpose: Purpose,
+        claim: u32,
+    ) -> Result<reqwest::Response, ClaimError> {
+        let partner = self.partner_of(gift).ok_or(ClaimError::StoreUnavailable)?;
+        if !partner.allows_url(url, self.config.dev_mode) {
             return Err(ClaimError::StoreUnavailable);
         }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| ClaimError::StoreUnavailable)? {
-            if body.len() + chunk.len() > MAX_LICENCE_BYTES {
+        let mut target = reqwest::Url::parse(url).map_err(|_| ClaimError::StoreUnavailable)?;
+        LinkRequest {
+            gift_id: gift.id.clone(),
+            order_ref: gift.order_ref.clone().unwrap_or_default(),
+            claim,
+        }
+        .append_to(&mut target);
+        let mut nonce = [0u8; 16];
+        self.entropy.fill(&mut nonce).map_err(ClaimError::internal)?;
+        let signed_for = Request::target_of(&target);
+        let request =
+            Request::new(purpose, &partner.id, &signed_for, "GET", b"", self.now(), &nonce);
+        let headers = Signer::Shared(partner.keys.current().clone())
+            .sign(&request)
+            .map_err(ClaimError::internal)?;
+        let failed = |error: OutboundError| {
+            tracing::warn!(gift = %gift.id, partner = %partner.id, %error, "the partner did not answer");
+            ClaimError::StoreUnavailable
+        };
+        let mut request = self
+            .outbound
+            .request(reqwest::Method::GET, target.as_str())
+            .map_err(|error| failed(error.into()))?
+            .header(
+                reqwest::header::ACCEPT,
+                if purpose == Purpose::LinkRequest { "application/json" } else { "*/*" },
+            );
+        for (name, value) in headers.pairs() {
+            request = request.header(name, value);
+        }
+        request.send().await.map_err(|error| failed(error.into()))
+    }
+
+    /// Fetches the licence of a `reseller_licence` gift from the store. Only a licence
+    /// document of the declared type, of at most 64 KiB, is accepted; it is held in memory
+    /// for its session and never written to the disk.
+    async fn fetch_licence(
+        &self,
+        gift: &GiftRecord,
+        url: &str,
+        format: &LicenceFormat,
+        claim: u32,
+    ) -> Result<Bytes, ClaimError> {
+        let outcome = async {
+            let mut response = self.ask_partner(gift, url, Purpose::LicenceRequest, claim).await?;
+            if response.status() != reqwest::StatusCode::OK {
+                tracing::warn!(gift = %gift.id, status = %response.status(), "the store refused the licence");
                 return Err(ClaimError::StoreUnavailable);
             }
-            body.extend_from_slice(&chunk);
+            let body = read_capped(&mut response, MAX_LICENCE_BYTES).await.map_err(|error| {
+                tracing::warn!(gift = %gift.id, %error, "no licence from the store");
+                ClaimError::StoreUnavailable
+            })?;
+            if !is_licence(format, &body) {
+                tracing::warn!(gift = %gift.id, "the store's answer is not a licence document");
+                return Err(ClaimError::StoreUnavailable);
+            }
+            Ok(Bytes::from(body))
         }
-        if body.is_empty() {
-            return Err(ClaimError::StoreUnavailable);
-        }
-        Ok(Bytes::from(body))
+        .await;
+        self.note_partner_answer(gift, outcome.is_ok());
+        outcome
     }
 
     /// Asks the partner of a `partner_file` gift for a download link (`docs/api.md`
-    /// §4.5): a signed `GET` of `url` with the parameters of a redemption redirect. The
-    /// partner answers `200` with a [`PartnerFileLink`] as JSON, or `303` with the link
-    /// in `Location`. The link must be valid and on one of the partner's
-    /// `redirect_hosts`. No redirect is followed; neither URL is ever logged (both carry
-    /// signatures).
+    /// §4.5). The partner answers `200` with a [`PartnerFileLink`] as JSON, or `303` with
+    /// the link in `Location`. The link must be valid and on one of the partner's
+    /// `redirect_hosts`. No redirect is followed.
     async fn request_partner_link(
         &self,
         gift: &GiftRecord,
         url: &str,
         format: FileFormat,
+        claim: u32,
+    ) -> Result<ResolvedLink, ClaimError> {
+        let outcome = self.resolve_partner_link(gift, url, format, claim).await;
+        self.note_partner_answer(gift, outcome.is_ok());
+        outcome
+    }
+
+    async fn resolve_partner_link(
+        &self,
+        gift: &GiftRecord,
+        url: &str,
+        format: FileFormat,
+        claim: u32,
     ) -> Result<ResolvedLink, ClaimError> {
         let partner = self.partner_of(gift).ok_or(ClaimError::StoreUnavailable)?;
-        let target = self.signed_store_url(gift, url).ok_or(ClaimError::StoreUnavailable)?;
         let unavailable = |reason: &str| {
             tracing::warn!(gift = %gift.id, partner = %partner.id, reason, "no download link from the partner");
             ClaimError::StoreUnavailable
         };
-        let mut response = self
-            .http
-            .get(target)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| {
-                let error = error.without_url();
-                tracing::warn!(gift = %gift.id, %error, "partner file request failed");
-                ClaimError::StoreUnavailable
-            })?;
+        let mut response = self.ask_partner(gift, url, Purpose::LinkRequest, claim).await?;
         let link = match response.status() {
             reqwest::StatusCode::SEE_OTHER => {
                 let location = response
@@ -755,15 +1273,9 @@ impl AppState {
                 }
             }
             status if status.is_success() => {
-                let mut body = Vec::new();
-                while let Some(chunk) =
-                    response.chunk().await.map_err(|_| unavailable("unreadable answer"))?
-                {
-                    if body.len() + chunk.len() > MAX_LINK_ANSWER_BYTES {
-                        return Err(unavailable("answer too large"));
-                    }
-                    body.extend_from_slice(&chunk);
-                }
+                let body = read_capped(&mut response, MAX_LINK_ANSWER_BYTES)
+                    .await
+                    .map_err(|_| unavailable("unreadable or too large an answer"))?;
                 serde_json::from_slice::<PartnerFileLink>(&body)
                     .map_err(|_| unavailable("answer is not a download link"))?
             }
@@ -776,7 +1288,7 @@ impl AppState {
             tracing::warn!(gift = %gift.id, %error, "unusable download link from the partner");
             return Err(ClaimError::StoreUnavailable);
         }
-        if !partner.allows_url(&link.download_url) {
+        if !partner.allows_url(&link.download_url, self.config.dev_mode) {
             return Err(unavailable("download link outside the partner's redirect_hosts"));
         }
         let url = reqwest::Url::parse(&link.download_url)
@@ -818,12 +1330,39 @@ impl AppState {
         if gift.status_at(now).is_gone() {
             return Err(ClaimError::Gone(gift.status_at(now)));
         }
+        if self.is_suspended(&gift) {
+            return Err(ClaimError::Suspended);
+        }
         let Delivery::PartnerFile { format, url } = &gift.delivery else {
             return Err(ClaimError::NotAvailable);
         };
-        let resolved = self.request_partner_link(&gift, url, *format).await?;
-        self.cache_link(key, &resolved);
-        Ok(resolved.url)
+        if let Verdict::Blocked { retry_after_secs, .. } = self.claim_failures.check(&gift.id, now)
+        {
+            return Err(ClaimError::TooManyFailures(retry_after_secs));
+        }
+        // The link is counted before it is asked for, so that simultaneous requests cannot
+        // get more than the session allows, and handed back when none came.
+        let counted = self.db.update(|db| {
+            let session = db.sessions.get_mut(key)?;
+            (session.links < self.config.max_links_per_session).then(|| session.links += 1)
+        })?;
+        if counted.is_none() {
+            return Err(ClaimError::LinksSpent);
+        }
+        match self.request_partner_link(&gift, url, *format, session.claim).await {
+            Ok(resolved) => {
+                self.cache_link(key, &resolved);
+                Ok(resolved.url)
+            }
+            Err(error) => {
+                self.db.update(|db| {
+                    if let Some(session) = db.sessions.get_mut(key) {
+                        session.links = session.links.saturating_sub(1);
+                    }
+                })?;
+                Err(error)
+            }
+        }
     }
 
     /// The bytes of a `partner_file` gift, for a send-to-device e-mail: a fresh download
@@ -832,11 +1371,12 @@ impl AppState {
     pub(crate) async fn partner_file_bytes(
         &self,
         gift: &GiftRecord,
-    ) -> Result<(Bytes, FileFormat), ClaimError> {
+        claim: u32,
+    ) -> Result<(Vec<u8>, FileFormat), ClaimError> {
         let Delivery::PartnerFile { format, url } = &gift.delivery else {
             return Err(ClaimError::NotAvailable);
         };
-        let resolved = self.request_partner_link(gift, url, *format).await?;
+        let resolved = self.request_partner_link(gift, url, *format, claim).await?;
         let limit = self.config.max_send_bytes;
         if resolved.link.size_bytes.is_some_and(|size| size > limit) {
             return Err(ClaimError::TooLargeToSend);
@@ -845,24 +1385,24 @@ impl AppState {
             tracing::warn!(gift = %gift.id, reason, "the partner's file could not be fetched");
             ClaimError::StoreUnavailable
         };
-        let mut response = self.http.get(resolved.url).send().await.map_err(|error| {
-            let error = error.without_url();
-            tracing::warn!(gift = %gift.id, %error, "partner file download failed");
-            ClaimError::StoreUnavailable
-        })?;
+        let mut response = match self
+            .outbound
+            .request(reqwest::Method::GET, resolved.url.as_str())
+            .map_err(|_| failed("the link may not be fetched"))?
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => return Err(failed(&OutboundError::from(error).to_string())),
+        };
         if response.status() != reqwest::StatusCode::OK {
             return Err(failed("the download link did not answer 200"));
         }
-        if response.content_length().is_some_and(|length| length > limit) {
-            return Err(ClaimError::TooLargeToSend);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| failed("download cut off"))? {
-            if (body.len() + chunk.len()) as u64 > limit {
-                return Err(ClaimError::TooLargeToSend);
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        let body = read_capped(&mut response, limit).await.map_err(|error| match error {
+            OutboundError::TooLarge => ClaimError::TooLargeToSend,
+            _ => failed("download cut off"),
+        })?;
         if body.is_empty() {
             return Err(failed("empty file"));
         }
@@ -877,7 +1417,7 @@ impl AppState {
         {
             return Err(failed("SHA-256 differs from the announced one"));
         }
-        Ok((Bytes::from(body), *format))
+        Ok((body, *format))
     }
 
     /// Mints a download session for a `partner_file` or `reseller_licence` gift.
@@ -887,63 +1427,63 @@ impl AppState {
         device: DeviceClass,
     ) -> Result<Ticket, ClaimError> {
         let gift = self.gift(gift_id).ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
-        self.check_claimable(&gift)?;
-        let payload = self.payload(&gift).await?;
+        let claim = self.begin_claim(&gift)?;
+        let payload = self.payload(&gift, claim.number).await?;
         let token = codes::random_hex(self.entropy.as_ref(), 16).map_err(ClaimError::internal)?;
+        let expires_at = self.now().saturating_add(self.config.session_ttl_secs);
         let session = SessionRecord {
             gift_id: gift.id.clone(),
+            claim: claim.number,
+            links: 1,
             file_name: payload.file_name.clone(),
             display_name: payload.display_name,
             media_type: payload.media_type,
-            sha256: payload.sha256.clone(),
+            sha256: payload.licence.as_deref().map(codes::sha256_hex).unwrap_or_default(),
             size_bytes: payload.size_bytes,
-            expires_at: self.now().saturating_add(self.config.session_ttl_secs),
+            expires_at,
             device: device.as_str().to_owned(),
-            licence: payload.licence,
             partner_file: payload.link.is_some(),
         };
         let key = codes::token_hash(&token);
-        let session_key = key.clone();
-        let outcome = self.record_claim(gift_id, true, false, |db, _| {
-            db.sessions.insert(session_key, session);
-        });
-        let (record, first, stale) = match outcome {
-            Ok(done) => done,
-            Err(error) => {
-                if payload.licence {
-                    self.db.delete_unused_blobs(&[payload.sha256]);
-                }
-                return Err(error);
-            }
-        };
-        if let Some(bytes) = payload.bytes {
-            // Again, now that the session protects the licence (see `delete_unused_blobs`).
-            self.put_blob(&payload.sha256, bytes).await.map_err(|_| ClaimError::Internal)?;
+        // In memory before the session exists, so that the session never lacks them.
+        if let Some(licence) = payload.licence {
+            let mut licences =
+                self.licences.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = self.now();
+            licences.retain(|_, (_, until)| *until > now);
+            licences.insert(key.clone(), (licence, expires_at));
         }
         if let Some(resolved) = &payload.link {
             self.cache_link(&key, resolved);
         }
-        self.db.delete_unused_blobs(&stale);
-        if first {
-            self.emit(&record, "gift.redeemed");
-        }
-        self.emit(&record, "gift.downloaded");
+        self.complete_claim(claim, ClaimKind::Session, device, |db| {
+            db.sessions.insert(key, session);
+        })?;
         Ok(Ticket { token, file_name: payload.file_name })
+    }
+
+    /// The licence of the session `key`, if the process still holds it.
+    pub(crate) fn licence_of(&self, key: &str) -> Option<Bytes> {
+        self.licences
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(key)
+            .map(|(bytes, _)| bytes.clone())
     }
 
     /// Counts the press of `redeem` on a `reseller_redirect` gift and returns where to
     /// send the browser.
-    pub(crate) fn redeem_redirect(&self, gift: &GiftRecord) -> Result<reqwest::Url, ClaimError> {
+    pub(crate) fn redeem_redirect(
+        &self,
+        gift: &GiftRecord,
+        device: DeviceClass,
+    ) -> Result<reqwest::Url, ClaimError> {
         let Delivery::ResellerRedirect { url } = &gift.delivery else {
             return Err(ClaimError::NotAvailable);
         };
-        self.check_claimable(gift)?;
-        let target = self.signed_store_url(gift, url).ok_or(ClaimError::StoreUnavailable)?;
-        let (record, first, stale) = self.record_claim(&gift.id, false, false, |_, _| {})?;
-        self.db.delete_unused_blobs(&stale);
-        if first {
-            self.emit(&record, "gift.redeemed");
-        }
+        let claim = self.begin_claim(gift)?;
+        let target = self.activation_url(gift, url).ok_or(ClaimError::StoreUnavailable)?;
+        self.complete_claim(claim, ClaimKind::Redirect, device, |_| {})?;
         Ok(target)
     }
 
@@ -957,19 +1497,16 @@ impl AppState {
         for _ in 0..8 {
             let code =
                 codes::random_pair_code(self.entropy.as_ref()).map_err(ClaimError::internal)?;
-            let hash = codes::pair_code_hash(&self.config.code_secret, &code);
+            let hash = codes::pair_code_hash(self.config.code_keys.current().as_bytes(), &code);
             let now = self.now();
-            let inserted = self
-                .db
-                .update(|db| {
-                    db.pairs.retain(|_, pair| pair.expires_at > now && pair.gift_id != gift.id);
-                    if db.pairs.contains_key(&hash) {
-                        return false;
-                    }
-                    db.pairs.insert(hash, PairRecord { gift_id: gift.id.clone(), expires_at });
-                    true
-                })
-                .map_err(ClaimError::internal)?;
+            let inserted = self.db.update(|db| {
+                db.pairs.retain(|_, pair| pair.expires_at > now && pair.gift_id != gift.id);
+                if db.pairs.contains_key(&hash) {
+                    return false;
+                }
+                db.pairs.insert(hash, PairRecord { gift_id: gift.id.clone(), expires_at });
+                true
+            })?;
             if inserted {
                 return Ok((code, expires_at));
             }
@@ -979,7 +1516,9 @@ impl AppState {
 
     /// Consumes a pair code: the gift it stood for, once, if it is still valid.
     pub(crate) fn take_pair(&self, code: &PairCode) -> Result<Option<String>, StoreError> {
-        let hash = codes::pair_code_hash(&self.config.code_secret, code);
+        // A pair code lives 15 minutes: one issued just before a rotation of the code
+        // secret is simply asked for again.
+        let hash = codes::pair_code_hash(self.config.code_keys.current().as_bytes(), code);
         let now = self.now();
         if !self.db.view(|db| db.pairs.contains_key(&hash)) {
             return Ok(None);
@@ -989,90 +1528,63 @@ impl AppState {
         })
     }
 
-    /// Reserves one sending of the partner file of `gift_id` to a device address: the gift
-    /// must be claimable, below its claim limit and sent fewer than [`MAX_SENDS_PER_DAY`]
-    /// times in the last 24 hours. The claim and the sending are counted **now**, in one
-    /// transaction, before any mail is sent; a failed delivery hands them back with
-    /// [`release_send`](Self::release_send), a successful one is announced with
-    /// [`confirm_send`](Self::confirm_send). The address itself is never kept.
-    pub(crate) fn reserve_send(&self, gift_id: &str) -> Result<SendReservation, ClaimError> {
-        let before = self.gift(gift_id).ok_or(ClaimError::Gone(GiftStatus::Cancelled))?;
-        if !matches!(before.delivery, Delivery::PartnerFile { .. }) {
-            return Err(ClaimError::NotAvailable);
-        }
-        let (record, first, stale) = self.record_claim(gift_id, true, true, |_, _| {})?;
-        self.db.delete_unused_blobs(&stale);
-        Ok(SendReservation {
-            at: record.last_claim_at.unwrap_or_else(|| self.now()),
-            first,
-            record,
-        })
-    }
-
-    /// Hands back a reservation whose mail could not be sent: the claim and the sending
-    /// no longer count.
-    pub(crate) fn release_send(&self, reservation: SendReservation) {
-        let cap = self.config.max_download_sessions;
-        let outcome = self.db.update(|db| {
-            let Some(gift) = db.gifts.get_mut(&reservation.record.id) else { return };
-            if let Some(index) = gift.sends.iter().rposition(|at| *at == reservation.at) {
-                gift.sends.remove(index);
-            }
-            gift.claims = gift.claims.saturating_sub(1);
-            match gift.status {
-                GiftStatus::Redeemed | GiftStatus::Exhausted
-                    if reservation.first && gift.claims == 0 =>
-                {
-                    gift.status = GiftStatus::Created;
-                    gift.redeemed_at = None;
-                    gift.last_claim_at = None;
-                }
-                GiftStatus::Exhausted if cap == 0 || gift.claims < cap => {
-                    gift.status = GiftStatus::Redeemed;
-                }
-                _ => {}
-            }
-        });
-        if let Err(error) = outcome {
-            tracing::warn!(gift = %reservation.record.id, %error, "a failed sending could not be handed back");
-        }
-    }
-
-    /// Announces a sending that was delivered to the mail server (webhooks).
-    pub(crate) fn confirm_send(&self, reservation: &SendReservation) {
-        if reservation.first {
-            self.emit(&reservation.record, "gift.redeemed");
-        }
-        self.emit(&reservation.record, "gift.downloaded");
-    }
-
     /// Attaches a stored file (cover, card PDF) to a gift; the previous one is deleted.
-    /// `cover_rights`, when given with a cover, replaces the rights basis declared for it.
+    /// `declared`, when given with a cover, replaces the rights basis and the credit
+    /// declared for it. Refused over the partner's storage quota, and for a cover it has
+    /// withdrawn.
     pub(crate) async fn attach_blob(
         &self,
         gift_id: &str,
         blob: BlobRef,
         bytes: Bytes,
         cover: bool,
-        cover_rights: Option<crate::card::CoverRights>,
+        declared: (Option<crate::card::CoverRights>, Option<String>),
     ) -> Result<(), ApiError> {
         let sha256 = blob.sha256.clone();
+        let now = self.now();
         self.put_blob(&sha256, bytes.clone()).await?;
-        let previous = self.db.update(|db| {
-            let gift = db.gifts.get_mut(gift_id)?;
-            if let (true, Some(rights)) = (cover, cover_rights) {
-                gift.cover_rights = rights;
+        let outcome = self.db.update(|db| -> Result<(), ApiError> {
+            let missing = || ApiError::not_found("no such gift");
+            let gift = db.gifts.get(gift_id).ok_or_else(missing)?;
+            let partner = gift.partner.clone().unwrap_or_default();
+            let isbn = gift.book.isbn13.as_ref().map(ebc_isbn::Isbn13::to_plain);
+            if cover && isbn.is_some_and(|isbn| db.cover_withdrawn(&partner, &isbn)) {
+                return Err(ApiError::conflict(
+                    "cover_withdrawn",
+                    "the cover of this ISBN was withdrawn: the card stays typographic",
+                ));
+            }
+            let replaced = if cover { &gift.cover } else { &gift.card_pdf };
+            let held: u64 = db
+                .gifts
+                .values()
+                .filter(|g| g.partner.as_deref() == Some(partner.as_str()))
+                .flat_map(|g| g.cover.iter().chain(g.card_pdf.iter()))
+                .map(|b| b.size_bytes)
+                .sum::<u64>()
+                .saturating_sub(replaced.as_ref().map_or(0, |b| b.size_bytes));
+            let quota_bytes = self.config.partner(&partner).map_or(0, |p| p.policy.storage_bytes);
+            if held.saturating_add(blob.size_bytes) > quota_bytes {
+                return Err(quota("storage_mb"));
+            }
+            let gift = db.gifts.get_mut(gift_id).ok_or_else(missing)?;
+            if cover {
+                let (rights, credit) = declared;
+                gift.cover_rights = rights.unwrap_or(gift.cover_rights);
+                gift.cover_credit = credit.or(gift.cover_credit.take());
+            } else {
+                gift.card_pdf_at = Some(now);
             }
             let slot = if cover { &mut gift.cover } else { &mut gift.card_pdf };
-            Some(slot.replace(blob))
-        })?;
-        let Some(previous) = previous else {
+            let previous = slot.replace(blob).map(|blob| blob.sha256);
+            db.released.extend(previous);
+            Ok(())
+        });
+        if !matches!(outcome, Ok(Ok(()))) {
             self.db.delete_unused_blobs(&[sha256]);
-            return Err(ApiError::not_found("no such gift"));
-        };
+            return outcome?;
+        }
         // Again, now that the gift protects the file (see `delete_unused_blobs`).
-        self.put_blob(&sha256, bytes).await?;
-        self.db.delete_unused_blobs(&previous.into_iter().map(|b| b.sha256).collect::<Vec<_>>());
-        Ok(())
+        self.put_blob(&sha256, bytes).await
     }
 }

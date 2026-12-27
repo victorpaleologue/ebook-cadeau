@@ -23,7 +23,7 @@ h3{font-size:1em;margin:1em 0 .2em}\n\
 p{margin:.5em 0}\n\
 a{color:#000}\n\
 label{display:block;margin-top:.6em}\n\
-input[type=text],input[type=email]{font-size:1.2em;padding:8px;border:2px solid #000;width:90%;max-width:20em;display:block;margin:6px 0 10px}\n\
+input[type=text],input[type=email],textarea{font-size:1.2em;padding:8px;border:2px solid #000;width:90%;max-width:20em;display:block;margin:6px 0 10px}\n\
 button{font-size:1.1em;font-weight:bold;padding:12px 16px;min-height:48px;border:2px solid #000;background:#000;color:#fff;margin:6px 0}\n\
 .eink button{min-height:56px}\n\
 .alt button{background:#fff;color:#000}\n\
@@ -77,7 +77,7 @@ impl Chrome<'_> {
 }
 
 /// The page skeleton.
-fn layout(chrome: Chrome<'_>, title: &str, body: Markup) -> String {
+pub(crate) fn layout(chrome: Chrome<'_>, title: &str, body: Markup) -> String {
     let locale = chrome.locale;
     html! {
         (DOCTYPE)
@@ -94,6 +94,12 @@ fn layout(chrome: Chrome<'_>, title: &str, body: Markup) -> String {
                 footer {
                     a href=(chrome.link("/")) { (s(locale, S::EnterCode)) }
                     a href=(chrome.link("/aide")) { (s(locale, S::Help)) }
+                    a id="legal" href=(format!("/conditions?lang={}", locale.code())) {
+                        (crate::legal::l(locale, crate::legal::L::TermsTitle))
+                    }
+                    a id="report" href=(format!("/signaler?lang={}", locale.code())) {
+                        (crate::legal::l(locale, crate::legal::L::NoticeTitle))
+                    }
                     @if let Some(email) = chrome.contact {
                         a id="contact" href=(format!("mailto:{email}")) { (s(locale, S::Contact)) }
                     }
@@ -119,7 +125,7 @@ fn code_form(chrome: Chrome<'_>, prefill: Option<&str>) -> Markup {
     }
 }
 
-fn error_box(messages: &[String]) -> Markup {
+pub(crate) fn error_box(messages: &[String]) -> Markup {
     html! {
         @if !messages.is_empty() {
             div.err id="error" role="alert" {
@@ -214,7 +220,17 @@ pub(crate) struct GiftView<'a> {
     pub(crate) store_name: &'a str,
     /// Origin of the store (`https://store.example/`), for the link shown once fulfilled.
     pub(crate) store_home: Option<String>,
-    /// `Some` when send-to-device is configured.
+    /// The gift is suspended: nothing is offered, and nobody is blamed.
+    pub(crate) suspended: bool,
+    /// The partner is marked as unavailable: nothing is offered, its contact is given.
+    pub(crate) unavailable: bool,
+    /// The partner's endpoint has been failing: said before anybody tries.
+    pub(crate) failing: bool,
+    /// The partner's customer service.
+    pub(crate) contact: Option<&'a str>,
+    /// The partner's id, for the link to the privacy notice.
+    pub(crate) partner_id: Option<&'a str>,
+    /// `Some` when send-to-device is possible for this gift.
     pub(crate) send: Option<SendView<'a>>,
     /// Messages to show above the actions (a failed action).
     pub(crate) notices: &'a [String],
@@ -303,6 +319,20 @@ fn file_actions(view: &GiftView<'_>, media_type: &str) -> (Markup, Markup) {
     (primary, others)
 }
 
+/// "{store} cannot deliver this book at the moment. Its customer service: …"
+pub(crate) fn partner_unavailable(locale: Locale, store: &str, contact: Option<&str>) -> String {
+    let mut text = if store.is_empty() {
+        s(locale, S::StoreUnavailable).to_owned()
+    } else {
+        sf(locale, S::PartnerUnavailable, &[("store", store)])
+    };
+    if let Some(contact) = contact {
+        text.push(' ');
+        text.push_str(&sf(locale, S::PartnerContact, &[("contact", contact)]));
+    }
+    text
+}
+
 /// `GET /k/{code}`: the gift page.
 pub(crate) fn gift(view: &GiftView<'_>) -> String {
     let chrome = view.chrome;
@@ -331,6 +361,18 @@ pub(crate) fn gift(view: &GiftView<'_>) -> String {
     let (primary, others) = match &gift.delivery {
         _ if view.status == GiftStatus::Exhausted => {
             (html! { p { (s(locale, S::Exhausted)) } }, html! {})
+        }
+        _ if view.suspended => {
+            let mut text = s(locale, S::Suspended).to_owned();
+            if let Some(contact) = view.contact {
+                text.push(' ');
+                text.push_str(&sf(locale, S::PartnerContact, &[("contact", contact)]));
+            }
+            (html! { p id="suspended" { (text) } }, html! {})
+        }
+        _ if view.unavailable && view.status != GiftStatus::Fulfilled => {
+            let text = partner_unavailable(locale, store, view.contact);
+            (html! { p id="partner-unavailable" { (text) } }, html! {})
         }
         Delivery::PartnerFile { format, .. } => file_actions(view, format.media_type()),
         Delivery::ResellerRedirect { .. } if view.status == GiftStatus::Fulfilled => (
@@ -397,6 +439,10 @@ pub(crate) fn gift(view: &GiftView<'_>) -> String {
                 }
             }
             (error_box(view.notices))
+            @if view.failing && !view.unavailable && !view.suspended && view.notices.is_empty()
+                && view.status != GiftStatus::Fulfilled {
+                p.err id="partner-failing" { (partner_unavailable(locale, store, view.contact)) }
+            }
             div id="primary-action" { (primary) }
             div id="other-ways" {
                 h2 { (s(locale, S::OtherWays)) }
@@ -412,8 +458,29 @@ pub(crate) fn gift(view: &GiftView<'_>) -> String {
                 }
             }
             p.note id="claim-count" { (claims) }
+            @if let Some(at) = gift.expires_at {
+                p.note id="valid-until" {
+                    (sf(locale, S::ValidUntil, &[("date", &format_unix_date(locale, at))]))
+                }
+            }
+            p.note {
+                a id="privacy-link" href=(privacy_href(locale, view.partner_id)) {
+                    (crate::legal::l(locale, crate::legal::L::PrivacyTitle))
+                }
+            }
         },
     )
+}
+
+/// The privacy notice, in the language of the gift, naming its partner.
+fn privacy_href(locale: Locale, partner: Option<&str>) -> String {
+    let mut href = format!("/confidentialite?lang={}", locale.code());
+    if let Some(partner) = partner {
+        // Partner ids are letters, digits, `-` and `_`.
+        href.push_str("&p=");
+        href.push_str(partner);
+    }
+    href
 }
 
 /// `HH:MM` (UTC) of a Unix time.

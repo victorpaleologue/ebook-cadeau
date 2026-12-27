@@ -50,6 +50,7 @@ where
     let header_timeout = Duration::from_secs(state.config.header_read_timeout_secs.max(1));
     let connections =
         Arc::new(Semaphore::new(usize::try_from(state.config.max_connections.max(1)).unwrap_or(1)));
+    let maintenance = tokio::spawn(maintain_forever(state.clone()));
     let router = app(state);
     let graceful = GracefulShutdown::new();
     let mut shutdown = std::pin::pin!(shutdown);
@@ -93,6 +94,7 @@ where
     }
 
     drop(listener);
+    maintenance.abort();
     tokio::select! {
         () = graceful.shutdown() => {}
         () = tokio::time::sleep(SHUTDOWN_GRACE) => {
@@ -100,6 +102,20 @@ where
         }
     }
     Ok(())
+}
+
+/// Time between two rounds of [`AppState::maintain`].
+const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Runs the maintenance at once and then every minute, whether anybody visits or not.
+async fn maintain_forever(state: AppState) {
+    let mut interval = tokio::time::interval(MAINTENANCE_INTERVAL);
+    loop {
+        interval.tick().await;
+        if let Err(error) = state.maintain() {
+            tracing::error!(%error, "maintenance failed; trying again in a minute");
+        }
+    }
 }
 
 /// Errors that concern one incoming connection, not the listener.

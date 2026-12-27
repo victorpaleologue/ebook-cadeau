@@ -441,9 +441,9 @@ fn link_requests(shop: &crate::common::Receiver) -> usize {
 
 #[tokio::test]
 async fn downloading_counts_claims_shows_them_and_stops_at_the_session_limit() {
-    let h = Harness::with(|c| c.max_download_sessions = 2);
+    let h = Harness::new();
     let shop = start_shop().await;
-    let gift = h.file_gift_at(&shop, "/ebc/file", json!({})).await;
+    let gift = h.file_gift_at(&shop, "/ebc/file", json!({ "max_claims": 2 })).await;
     let code = code_of(&gift);
     let id = gift["id"].as_str().unwrap().to_owned();
     assert_eq!(status_of(&h, &id).await["status"], "created");
@@ -538,7 +538,8 @@ async fn partner_file_sessions_redirect_get_and_head_and_only_the_exact_url_work
     let query = crate::common::query_of(&asked[0].path_and_query);
     assert_eq!(query["ebc_gift"], gift["id"].as_str().unwrap());
     assert_eq!(query["ebc_order"], "SHELF-000123");
-    assert_eq!(query["ebc_ts"], T0.to_string());
+    assert_eq!(query["ebc_claim"], "1");
+    assert_eq!(query.len(), 3, "nothing in the URL is a credential");
     assert_eq!(asked[0].method, "GET");
     assert_eq!(asked[0].headers["accept"], "application/json");
 
@@ -604,7 +605,9 @@ async fn a_partner_that_gives_no_usable_link_costs_the_recipient_no_claim() {
         let reply: Reply = h.post_form(&format!("/k/{code}/download"), &[]).await;
         assert_page(&reply, StatusCode::BAD_GATEWAY, "fr", &["primary-action", "error"]);
         assert!(!reply.has_header("location"), "{why}");
-        assert!(reply.text_of("error").contains("boutique"), "{why}");
+        // The partner is named, with its customer service, and nothing was counted.
+        let text = reply.text_of("error");
+        assert!(text.contains("Étagère") && text.contains("aide@etagere.example"), "{text}");
         let doc = status_of(&h, gift["id"].as_str().unwrap()).await;
         assert_eq!(
             (doc["status"].as_str(), doc["downloads"].as_u64()),
@@ -701,20 +704,19 @@ async fn names_and_message_are_deleted_a_year_after_the_first_claim_and_the_gift
     let id = gift["id"].as_str().unwrap();
     let page = h.get(&format!("/k/{code}")).await;
     assert!(page.text_of("gift-from").contains("Camille"));
-    // Unclaimed for two years: nothing is deleted (the card may still be in a drawer).
-    h.clock.advance(2 * 365 * 86_400);
-    let _ = h.file_gift(json!({})).await; // a write runs the purge
+    // Unclaimed for less than two years: nothing is deleted.
+    h.live(700);
     assert!(h.get(&format!("/k/{code}")).await.text_of("gift-message").contains("anniversaire"));
 
     // First claim, then a year less a second: still there.
     let claimed_at = h.state.now();
     let _ = h.post_form(&format!("/k/{code}/download"), &[]).await.location();
-    h.clock.advance(365 * 86_400 - 1);
-    let _ = h.file_gift(json!({})).await;
+    h.live(364);
+    h.clock.advance(86_399);
     assert!(h.get(&format!("/k/{code}")).await.text_of("gift-from").contains("Camille"));
     // A year after the first claim: names and message are gone, the gift keeps working.
     h.clock.advance(1);
-    let _ = h.file_gift(json!({})).await;
+    h.state.maintain().unwrap();
     let page = h.get(&format!("/k/{code}")).await;
     assert_page(&page, StatusCode::OK, "fr", &GIFT_IDS);
     assert!(!page.text_of("gift-from").contains("Camille"), "{}", page.text_of("gift-from"));
@@ -786,7 +788,9 @@ async fn no_log_line_at_any_level_contains_a_code_or_a_token() {
         StatusCode::CONFLICT
     );
     assert_eq!(h.get(&format!("/k/{}", unknown_code(5))).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(h.get(&format!("/k/{}X", &code[..11])).await.status, StatusCode::BAD_REQUEST);
+    let wrong_check = if code.ends_with('X') { 'Z' } else { 'X' };
+    let typo = format!("/k/{}{wrong_check}", &code[..11]);
+    assert_eq!(h.get(&typo).await.status, StatusCode::BAD_REQUEST);
     let reissued = h
         .shelf(
             Method::POST,

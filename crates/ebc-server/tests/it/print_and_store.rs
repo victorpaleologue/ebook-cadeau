@@ -123,40 +123,6 @@ async fn print_orders_forward_the_uploaded_card_to_the_print_provider() {
     }
     assert!(printer.requests().is_empty(), "nothing reaches the printer before the checks pass");
 
-    let placed = fresh(&h, Method::POST, &orders, order("card-poche", &sha)).await;
-    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.text());
-    assert_eq!(
-        placed.json(),
-        json!({ "order_id": "po_17", "status": "accepted", "price_cents": 390, "currency": "EUR" })
-    );
-
-    // What the printer received: multipart/form-data with the parts `order` and `file` (§5).
-    let request = printer.requests().pop().unwrap();
-    assert_eq!((request.method.as_str(), request.path_and_query.as_str()), ("POST", "/v1/orders"));
-    let content_type = request.headers["content-type"].to_str().unwrap();
-    let boundary = content_type.strip_prefix("multipart/form-data; boundary=").unwrap();
-    let body = String::from_utf8_lossy(&request.body).into_owned();
-    let parts: Vec<&str> = body
-        .split(&format!("--{boundary}"))
-        .filter(|p| p.contains("Content-Disposition"))
-        .collect();
-    assert_eq!(parts.len(), 2, "{body}");
-    let part =
-        |name: &str| *parts.iter().find(|p| p.contains(&format!("name=\"{name}\""))).unwrap();
-    let order_json: serde_json::Value =
-        serde_json::from_str(part("order").split("\r\n\r\n").nth(1).unwrap().trim()).unwrap();
-    assert_eq!(
-        order_json,
-        json!({ "product": "card-poche", "quantity": 1, "address": address, "reference": id })
-    );
-    assert!(
-        part("file").contains("filename=\"card.pdf\"") && part("file").contains("application/pdf")
-    );
-    assert_eq!(
-        part("file").split("\r\n\r\n").nth(1).unwrap().trim_end_matches("\r\n"),
-        String::from_utf8(pdf).unwrap()
-    );
-
     // The printer's preflight refuses: its findings are passed on.
     let refused = fresh(&h, Method::POST, &orders, order("card-a5", &sha)).await;
     assert_eq!(
@@ -193,6 +159,48 @@ async fn print_orders_forward_the_uploaded_card_to_the_print_provider() {
     assert_eq!(
         (down.status, error_code(&down).as_str()),
         (StatusCode::BAD_GATEWAY, "printer_unavailable")
+    );
+
+    let placed = fresh(&h, Method::POST, &orders, order("card-poche", &sha)).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.text());
+    assert_eq!(
+        placed.json(),
+        json!({ "order_id": "po_17", "status": "accepted", "price_cents": 390, "currency": "EUR" })
+    );
+
+    // What the printer received: multipart/form-data with the parts `order` and `file` (§5).
+    let request = printer.requests().pop().unwrap();
+    assert_eq!((request.method.as_str(), request.path_and_query.as_str()), ("POST", "/v1/orders"));
+    let content_type = request.headers["content-type"].to_str().unwrap();
+    let boundary = content_type.strip_prefix("multipart/form-data; boundary=").unwrap();
+    let body = String::from_utf8_lossy(&request.body).into_owned();
+    let parts: Vec<&str> = body
+        .split(&format!("--{boundary}"))
+        .filter(|p| p.contains("Content-Disposition"))
+        .collect();
+    assert_eq!(parts.len(), 2, "{body}");
+    let part =
+        |name: &str| *parts.iter().find(|p| p.contains(&format!("name=\"{name}\""))).unwrap();
+    let order_json: serde_json::Value =
+        serde_json::from_str(part("order").split("\r\n\r\n").nth(1).unwrap().trim()).unwrap();
+    assert_eq!(
+        order_json,
+        json!({ "product": "card-poche", "quantity": 1, "address": address, "reference": id })
+    );
+    assert!(
+        part("file").contains("filename=\"card.pdf\"") && part("file").contains("application/pdf")
+    );
+    assert_eq!(
+        part("file").split("\r\n\r\n").nth(1).unwrap().trim_end_matches("\r\n"),
+        String::from_utf8(pdf).unwrap()
+    );
+
+    // Accepted: the card, which shows the code and the names, is deleted. Another order
+    // needs it again.
+    let again = fresh(&h, Method::POST, &orders, order("card-poche", &sha)).await;
+    assert_eq!(
+        (again.status, error_code(&again).as_str()),
+        (StatusCode::CONFLICT, "card_pdf_missing")
     );
 
     // No print provider configured.
@@ -234,26 +242,6 @@ async fn print_orders_reach_the_reference_printer() {
         json!({ "product": product, "pdf_sha256": sha, "address": address }).to_string()
     };
 
-    // What the web designer sends: no country (France by default), an empty second line.
-    let address = json!({ "name": " Sacha Martin ", "line1": "12 rue des Lilas", "line2": "", "postal_code": "69003", "city": "Lyon" });
-    let placed = fresh(&h, Method::POST, &orders, order("card-poche", address)).await;
-    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.text());
-    let receipt = placed.json();
-    assert_eq!(receipt["status"], "accepted");
-    assert!(receipt["price_cents"].as_u64().is_some_and(|p| p > 0), "{receipt}");
-    let at_printer = printer.order(receipt["order_id"].as_str().unwrap()).unwrap();
-    assert_eq!(at_printer.reference, id);
-    assert_eq!(at_printer.pdf_sha256, sha);
-    assert_eq!(
-        (at_printer.address.name.as_str(), at_printer.address.line2.as_deref()),
-        ("Sacha Martin", None)
-    );
-    assert_eq!(
-        (at_printer.address.postal_code.as_str(), at_printer.address.city.as_str()),
-        ("69003", "Lyon")
-    );
-    assert_eq!(at_printer.address.country, "FR");
-
     // A country the printer does not post to: its own code comes back, not a 502.
     let abroad = json!({ "name": "Sam", "line1": "1 Main Street", "postal_code": "10001", "city": "New York", "country": "us" });
     let refused = fresh(&h, Method::POST, &orders, order("card-poche", abroad)).await;
@@ -283,7 +271,29 @@ async fn print_orders_reach_the_reference_printer() {
     );
     let findings = wrong_format.json()["error"]["findings"].as_array().cloned().unwrap();
     assert!(findings.iter().any(|f| f["severity"] == "error"), "{findings:#?}");
-    assert_eq!(printer.orders().len(), 1, "only the good order was registered");
+    assert!(printer.orders().is_empty(), "nothing was registered");
+
+    // What the web designer sends: no country (France by default), an empty second line.
+    let address = json!({ "name": " Sacha Martin ", "line1": "12 rue des Lilas", "line2": "", "postal_code": "69003", "city": "Lyon" });
+    let placed = fresh(&h, Method::POST, &orders, order("card-poche", address)).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.text());
+    let receipt = placed.json();
+    assert_eq!(receipt["status"], "accepted");
+    assert!(receipt["price_cents"].as_u64().is_some_and(|p| p > 0), "{receipt}");
+    let at_printer = printer.order(receipt["order_id"].as_str().unwrap()).unwrap();
+    assert_eq!(at_printer.reference, id);
+    assert_eq!(at_printer.pdf_sha256, sha);
+    assert_eq!(
+        (at_printer.address.name.as_str(), at_printer.address.line2.as_deref()),
+        ("Sacha Martin", None)
+    );
+    assert_eq!(
+        (at_printer.address.postal_code.as_str(), at_printer.address.city.as_str()),
+        ("69003", "Lyon")
+    );
+    assert_eq!(at_printer.address.country, "FR");
+
+    assert_eq!(printer.orders().len(), 1);
 }
 
 #[tokio::test]
@@ -333,12 +343,11 @@ async fn expired_gifts_are_anonymised_and_their_files_deleted_after_the_retentio
     // Expired, within the retention period: kept as it is.
     h.clock.advance(3_601);
     assert_eq!(h.get(&format!("/k/{code}")).await.status, StatusCode::GONE);
-    let _ = h.file_gift(json!({})).await; // a write runs the purge
+    h.state.maintain().unwrap();
     assert_eq!(gift(&h).giver_name.as_deref(), Some("Camille"));
     assert!(store.open_blob(&sha256).unwrap().is_some());
     // 30 days after the expiry: anonymised, cover gone, the code still 410.
-    h.clock.advance(30 * 86_400);
-    let _ = h.file_gift(json!({})).await;
+    h.live(30);
     let record = gift(&h);
     assert!(record.anonymised_at.is_some());
     assert!(
@@ -417,13 +426,21 @@ async fn request_bodies_share_an_in_flight_budget_and_stalled_bodies_time_out() 
     let (mut tx, rx) = tokio::io::duplex(128 * 1024);
     tx.write_all(&vec![b'x'; 80_000]).await.unwrap();
     // Well-formed partner headers: the body is read before the MAC can be checked.
-    let signature = format!("v1={}", "0".repeat(64));
+    let signature = format!("hmac-sha256={}", "0".repeat(64));
     let t0 = T0.to_string();
+    let key_id = ebc_partner::Secret::key_id(&crate::common::secret(crate::common::PARTNER_SECRET));
     let signed = [
         ("x-ebc-partner", crate::common::PARTNER_ID),
+        ("x-ebc-key", key_id.as_str()),
         ("x-ebc-timestamp", t0.as_str()),
+        ("x-ebc-nonce", "0123456789abcdef"),
         ("x-ebc-signature", signature.as_str()),
     ];
+    let from = |client: &'static str| {
+        let mut headers = signed.to_vec();
+        headers.push(("x-forwarded-for", client));
+        headers
+    };
     let mut stalled = axum::http::Request::builder()
         .method(Method::PUT)
         .uri(COVER)
@@ -439,14 +456,7 @@ async fn request_bodies_share_an_in_flight_budget_and_stalled_bodies_time_out() 
     });
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     // Its bytes are held: another body that does not fit is refused at once.
-    let busy = h
-        .call(
-            Method::PUT,
-            COVER,
-            &[signed[0], signed[1], signed[2], ("x-forwarded-for", "192.0.2.2")],
-            vec![b'y'; 30_000],
-        )
-        .await;
+    let busy = h.call(Method::PUT, COVER, &from("192.0.2.2"), vec![b'y'; 30_000]).await;
     assert_eq!(
         (busy.status, error_code(&busy).as_str()),
         (StatusCode::SERVICE_UNAVAILABLE, "server_busy")
@@ -456,14 +466,7 @@ async fn request_bodies_share_an_in_flight_budget_and_stalled_bodies_time_out() 
     let first = first.await.unwrap();
     assert_eq!(first.status(), StatusCode::REQUEST_TIMEOUT);
     drop(tx);
-    let read = h
-        .call(
-            Method::PUT,
-            COVER,
-            &[signed[0], signed[1], signed[2], ("x-forwarded-for", "192.0.2.3")],
-            vec![b'y'; 30_000],
-        )
-        .await;
+    let read = h.call(Method::PUT, COVER, &from("192.0.2.3"), vec![b'y'; 30_000]).await;
     assert_eq!(
         (read.status, error_code(&read).as_str()),
         (StatusCode::UNAUTHORIZED, "bad_signature"),

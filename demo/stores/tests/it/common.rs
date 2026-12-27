@@ -1,4 +1,4 @@
-//! Test harness: a mock eBook Cadeau partner API that implements `docs/api.md` §4 (v0.2)
+//! Test harness: a mock eBook Cadeau partner API that implements `docs/api.md` §4 (v0.4)
 //! strictly (signatures, timestamps, idempotency, 12-letter codes, reissue), the real demo
 //! printer in manual mode, the stores
 //! on ephemeral ports, and a tiny cookie-keeping "browser". Everything runs in-process on
@@ -60,10 +60,10 @@ fn hex(bytes: &[u8]) -> String {
 /// HMAC-SHA-256 written against the `hmac` crate directly, on purpose independent of the
 /// helper the stores use, so that both sides of each signature are computed by different
 /// code.
-fn hmac_hex(secret: &str, message: &str) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+fn hmac(key: &[u8], message: &str) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
     mac.update(message.as_bytes());
-    hex(&mac.finalize().into_bytes())
+    mac.finalize().into_bytes().to_vec()
 }
 
 // ----- mock eBook Cadeau partner API ------------------------------------------------------
@@ -134,6 +134,7 @@ struct EbcInner {
     /// Codes issued so far (creations and reissues).
     codes_issued: usize,
     idempotency: HashMap<(String, String), (String, u16, Value)>,
+    nonces: std::collections::HashSet<(String, String)>,
     log: Vec<Recorded>,
     card_mode: Option<CardMode>,
     fail: Vec<FailRule>,
@@ -215,9 +216,19 @@ impl MockEbc {
     /// What eBook Cadeau does when the recipient claims a `partner_file` gift: a signed
     /// `GET` of the delivery URL (§4.5). Returns the status and the JSON answer.
     pub(crate) async fn ask_file_link(&self, gift_id: &str) -> (StatusCode, Value) {
-        let response = plain_client().get(self.redirect_url(gift_id)).send().await.unwrap();
-        let status = response.status();
-        (status, response.json().await.unwrap_or(Value::Null))
+        let (url, headers) = self.link_request_at(gift_id, self.now());
+        send_link_request(&url, &headers).await
+    }
+
+    /// The URL and the signed headers of a link request.
+    pub(crate) fn link_request_at(&self, gift_id: &str, ts: i64) -> (String, Headers) {
+        let gift = self.gift(gift_id);
+        let secret = self.inner.lock().unwrap().partners[&gift.partner].clone();
+        let url = gift.request["delivery"]["url"].as_str().unwrap();
+        let url = format!("{url}?ebc_gift={}&ebc_order={}&ebc_claim=1", gift.id, gift.order_ref);
+        let (host, path) = split_url(&url);
+        let headers = sign(&secret, "link-request", &gift.partner, &host, "GET", &path, b"", ts);
+        (url, headers)
     }
 
     /// Simulates what happens on the eBook Cadeau side when the recipient uses the card.
@@ -241,8 +252,7 @@ impl MockEbc {
         let gift = self.gift(gift_id);
         let secret = self.inner.lock().unwrap().partners[&gift.partner].clone();
         let url = gift.request["delivery"]["url"].as_str().unwrap().to_owned();
-        let sig = hmac_hex(&secret, &format!("{}.{}.{ts}", gift.id, gift.order_ref));
-        format!("{url}?ebc_gift={}&ebc_order={}&ebc_ts={ts}&ebc_sig={sig}", gift.id, gift.order_ref)
+        redirect_url(&secret, &gift.partner, &url, &gift.id, &gift.order_ref, ts)
     }
 
     /// Sends a signed webhook to a store (§4.4) and returns the store's answer.
@@ -254,39 +264,111 @@ impl MockEbc {
     ) -> (StatusCode, Value) {
         let secret = self.inner.lock().unwrap().partners[partner].clone();
         let body = serde_json::to_vec(event).unwrap();
-        let ts = self.now();
-        let signature = sign_request(&secret, ts, "POST", "/webhooks/ebc", &body);
-        post_webhook(store_base, Some(&ts.to_string()), Some(&signature), body).await
+        let (host, _) = split_url(store_base);
+        let headers =
+            sign(&secret, "webhook", partner, &host, "POST", "/webhooks/ebc", &body, self.now());
+        post_webhook(store_base, &headers, body).await
     }
 }
 
-/// `X-EBC-Signature` per §4.1.
-pub(crate) fn sign_request(
+/// Signed headers, name and value.
+pub(crate) type Headers = Vec<(&'static str, String)>;
+
+/// Host (with its port) and path of a URL.
+pub(crate) fn split_url(url: &str) -> (String, String) {
+    let rest = url.split_once("://").unwrap().1;
+    let at = rest.find('/').unwrap_or(rest.len());
+    (rest[..at].to_owned(), rest[at..].to_owned())
+}
+
+/// The key id and the key of a purpose (§4.1).
+fn keys(secret: &str, purpose: &str) -> (String, Vec<u8>) {
+    let id = hex(&hmac(secret.as_bytes(), "ebc-key-id-v2")[..8]);
+    (id, hmac(secret.as_bytes(), &format!("ebc-key-v2:{purpose}")))
+}
+
+/// The five signed headers of §4.1, written from the document.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sign(
     secret: &str,
-    ts: i64,
+    purpose: &str,
+    partner: &str,
+    audience: &str,
     method: &str,
     path_and_query: &str,
     body: &[u8],
+    ts: i64,
+) -> Headers {
+    static NONCES: AtomicI64 = AtomicI64::new(1);
+    let nonce = format!("mock-nonce-{:08}", NONCES.fetch_add(1, Ordering::SeqCst));
+    let signature =
+        signature(secret, purpose, partner, audience, method, path_and_query, body, ts, &nonce);
+    vec![
+        ("x-ebc-partner", partner.to_owned()),
+        ("x-ebc-key", keys(secret, purpose).0),
+        ("x-ebc-timestamp", ts.to_string()),
+        ("x-ebc-nonce", nonce),
+        ("x-ebc-signature", signature),
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn signature(
+    secret: &str,
+    purpose: &str,
+    partner: &str,
+    audience: &str,
+    method: &str,
+    path_and_query: &str,
+    body: &[u8],
+    ts: i64,
+    nonce: &str,
 ) -> String {
-    let message = format!("{ts}.{method}.{path_and_query}.{}", hex(&Sha256::digest(body)));
-    format!("v1={}", hmac_hex(secret, &message))
+    let (id, key) = keys(secret, purpose);
+    let body = hex(&Sha256::digest(body));
+    let text = format!(
+        "ebc-sign-v2\n{purpose}\n{id}\n{partner}\n{audience}\n{method}\n{path_and_query}\n{body}\n{ts}\n{nonce}"
+    );
+    format!("hmac-sha256={}", hex(&hmac(&key, &text)))
+}
+
+/// The activation URL of §4.3, written from the document.
+pub(crate) fn redirect_url(
+    secret: &str,
+    partner: &str,
+    url: &str,
+    gift: &str,
+    order: &str,
+    ts: i64,
+) -> String {
+    let (id, key) = keys(secret, "redirect");
+    let host = split_url(url).0;
+    let text = format!("ebc-sign-v2\nredirect\n{id}\n{partner}\n{host}\n{gift}\n{order}\n{ts}");
+    let sig = hex(&hmac(&key, &text));
+    format!("{url}?ebc_gift={gift}&ebc_order={order}&ebc_ts={ts}&ebc_key={id}&ebc_sig={sig}")
+}
+
+pub(crate) async fn send_link_request(url: &str, headers: &Headers) -> (StatusCode, Value) {
+    let mut request = plain_client().get(url);
+    for (name, value) in headers {
+        request = request.header(*name, value);
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status();
+    (status, response.json().await.unwrap_or(Value::Null))
 }
 
 pub(crate) async fn post_webhook(
     store_base: &str,
-    timestamp: Option<&str>,
-    signature: Option<&str>,
+    headers: &Headers,
     body: Vec<u8>,
 ) -> (StatusCode, Value) {
     let mut request = plain_client()
         .post(format!("{store_base}/webhooks/ebc"))
         .header("content-type", "application/json")
         .body(body);
-    if let Some(timestamp) = timestamp {
-        request = request.header("X-EBC-Timestamp", timestamp);
-    }
-    if let Some(signature) = signature {
-        request = request.header("X-EBC-Signature", signature);
+    for (name, value) in headers {
+        request = request.header(*name, value);
     }
     let response = request.send().await.unwrap();
     let status = response.status();
@@ -339,7 +421,24 @@ fn respond(
         return error(StatusCode::UNAUTHORIZED, "stale_timestamp", "timestamp outside ±300 s");
     }
     let path_and_query = uri.path_and_query().map_or_else(|| uri.path(), |pq| pq.as_str());
-    let expected = sign_request(&secret, timestamp, method.as_str(), path_and_query, body);
+    let Some(nonce) = header("x-ebc-nonce").filter(|n| n.len() >= 16).map(str::to_owned) else {
+        return error(StatusCode::UNAUTHORIZED, "malformed_signature", "missing nonce");
+    };
+    if !inner.nonces.insert((partner.clone(), nonce.clone())) {
+        return error(StatusCode::UNAUTHORIZED, "replayed", "nonce already used");
+    }
+    let audience = split_url(&mock.base).0;
+    let expected = signature(
+        &secret,
+        "partner-request",
+        &partner,
+        &audience,
+        method.as_str(),
+        path_and_query,
+        body,
+        timestamp,
+        &nonce,
+    );
     if header("x-ebc-signature") != Some(expected.as_str()) {
         return error(StatusCode::UNAUTHORIZED, "bad_signature", "signature mismatch");
     }

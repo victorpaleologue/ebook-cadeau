@@ -5,7 +5,12 @@
 #![allow(clippy::unwrap_used, missing_docs, dead_code, unreachable_pub)]
 
 mod common;
+mod control;
 mod delivery;
+mod durability;
+mod legal;
+mod limits;
 mod partner_api;
 mod print_and_store;
 mod redemption;
+mod security;

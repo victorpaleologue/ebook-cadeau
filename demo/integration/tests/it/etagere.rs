@@ -6,7 +6,7 @@
 //!   the code on a Kobo, or pairs a PocketBook from a phone, and gets the file the shelf
 //!   hosts, byte for byte;
 //! * a DRM-protected EPUB is refused; a notice is upheld: the file is deleted, the gift's
-//!   code answers `410` at the server, the hash is blocklisted and a re-upload refused;
+//!   code delivers nothing any more, the hash is blocklisted and a re-upload refused;
 //! * two upheld notices suspend an account;
 //! * a single-author shelf (`own` mode) refuses a second account;
 //! * the §4.5 endpoint refuses forged, stale and foreign link requests.
@@ -14,10 +14,13 @@
 use ebc_demo_ereaders::fixtures::{self, EpubBuilder};
 use ebc_demo_ereaders::{DeviceProfile, EinkBrowser};
 use ebc_demo_integration::partner::{plain_client, read_reply};
-use ebc_demo_integration::{SHELF_OPERATOR, SHELF_PARTNER_SECRET, World};
+use ebc_demo_integration::{SHELF_OPERATOR, SHELF_PARTNER_ID, SHELF_PARTNER_SECRET, World};
 use ebc_model::{GiftCode, PairCode};
+use ebc_partner::Purpose;
 
-use crate::support::{assert_lint_clean, browser, http_get, sha256_hex};
+use crate::support::{
+    assert_lint_clean, browser, http_get, http_get_with, http_post_form, sha256_hex,
+};
 
 /// Signs in at the shelf with the link from the mail sink and fills the identification.
 async fn author(world: &World, email: &str) -> EinkBrowser {
@@ -96,7 +99,7 @@ async fn gift(world: &World, author: &mut EinkBrowser, book: &str) -> (String, G
     let page = author.page().unwrap();
     let shown = page
         .text_of(&format!("code-{}", gift.id))
-        .expect("the code is on the book page")
+        .expect("the code is on the page that answers the creation")
         .to_owned();
     (gift.id, GiftCode::parse(&shown).unwrap())
 }
@@ -187,6 +190,10 @@ async fn drm_is_refused_and_an_upheld_notice_turns_the_code_off_and_keeps_the_fi
         .await
         .book
         .unwrap();
+    // A trade ISBN: nobody gets a card before the operator has looked at the declaration.
+    let mut operator = author(&world, SHELF_OPERATOR).await;
+    operator.open(&world.shelf.url(&format!("/livres/{book}"))).await.unwrap();
+    operator.click("review-approve").await.unwrap();
     let (_, code) = gift(&world, &mut jeanne, &book).await;
     let claim = world.server.url(&format!("/k/{}", code.compact()));
     assert_eq!(http_get(&claim, "Mozilla/5.0").await.status, 200);
@@ -210,7 +217,6 @@ async fn drm_is_refused_and_an_upheld_notice_turns_the_code_off_and_keeps_the_fi
     );
 
     // The operator upholds it.
-    let mut operator = author(&world, SHELF_OPERATOR).await;
     operator.open(&world.shelf.url(&format!("/moderation/signalements/{notice}"))).await.unwrap();
     assert!(operator.page().unwrap().has("resolved"));
     operator.check("decision-uphold").unwrap();
@@ -218,13 +224,18 @@ async fn drm_is_refused_and_an_upheld_notice_turns_the_code_off_and_keeps_the_fi
     operator.submit("decision-form").await.unwrap();
     assert_eq!(operator.page().unwrap().text_of("decision").map(|_| ()), Some(()));
 
-    // The code now answers 410 at the server; nothing is left on the shelf.
-    assert_eq!(http_get(&claim, "Mozilla/5.0").await.status, 410);
+    // The code delivers nothing any more. The decision can still be contested, so the
+    // gift is suspended, not cancelled: the page says so without giving a reason.
+    let page = http_get(&claim, "Mozilla/5.0").await;
+    assert!(page.status == 200 && page.text().contains("id=\"suspended\""), "{}", page.text());
+    assert!(!page.text().contains("id=\"download\"") && !page.text().contains("contrat"));
+    let pressed = http_post_form(&format!("{claim}/download"), "Mozilla/5.0", &[]).await;
+    assert_eq!(pressed.status, 403);
     let db = world.shelf.state.snapshot();
     assert!(db.books.iter().all(|b| !b.is_live()));
     assert_eq!(world.shelf.state.live_links(), 0);
     let sor = world.inbox("jeanne@exemple.fr").into_iter().last().unwrap();
-    assert!(sor.text.contains("art. 17") && sor.text.contains("art. 21"), "{}", sor.text);
+    assert!(sor.text.contains("art. 17") && !sor.text.contains("art. 21"), "{}", sor.text);
     // Re-upload: refused by hash, and by ISBN with another file.
     let again = upload(&world, &mut jeanne, "Le Roman d’un autre", "", &epub).await;
     assert_eq!(again.refusal.as_deref(), Some("blocked_file"));
@@ -312,18 +323,21 @@ async fn the_link_endpoint_answers_only_the_servers_fresh_signature() {
         .unwrap();
     let now = world.clock.now();
     let ask = |secret: &str, gift: &str, order: &str, ts: i64| {
-        let sig = ebc_shelf::crypto::link_request_signature(secret, gift, order, ts);
-        world.shelf.url(&format!(
-            "/api/ebc/link?ebc_gift={gift}&ebc_order={order}&ebc_ts={ts}&ebc_sig={sig}"
-        ))
+        let url = world
+            .shelf
+            .url(&format!("/api/ebc/link?ebc_gift={gift}&ebc_order={order}&ebc_claim=1"));
+        let core = world.partner_api_as(SHELF_PARTNER_ID, secret);
+        let headers = core.headers_from_core(Purpose::LinkRequest, "GET", &url, b"", ts).unwrap();
+        async move { http_get_with(&url, &headers).await }
     };
-    let status = |url: String| async move { http_get(&url, "ebc-test").await.status };
-    assert_eq!(status(ask("not-the-secret-0123456789", &core_id, &gift_id, now)).await, 403);
-    assert_eq!(status(ask(SHELF_PARTNER_SECRET, &core_id, &gift_id, now - 901)).await, 401);
-    assert_eq!(status(ask(SHELF_PARTNER_SECRET, &core_id, "c_0000000000000000", now)).await, 404);
-    assert_eq!(status(world.shelf.url(&format!("/api/ebc/link?ebc_gift={core_id}"))).await, 400);
+    let (secret, id) = (SHELF_PARTNER_SECRET, core_id.as_str());
+    assert_eq!(ask("not-the-secret-0123456789", id, &gift_id, now).await.status, 403);
+    assert_eq!(ask(secret, id, &gift_id, now - 61).await.status, 401);
+    assert_eq!(ask(secret, id, "c_0000000000000000", now).await.status, 404);
+    let unsigned = world.shelf.url(&format!("/api/ebc/link?ebc_gift={id}"));
+    assert_eq!(http_get(&unsigned, "ebc-test").await.status, 400);
     // The genuine request (what the server sends on a claim) gets a link on the shelf's host.
-    let answer = http_get(&ask(SHELF_PARTNER_SECRET, &core_id, &gift_id, now), "ebc-test").await;
+    let answer = ask(secret, id, &gift_id, now).await;
     assert_eq!(answer.status, 200, "{}", answer.text());
     let url = answer.json()["download_url"].as_str().unwrap().to_owned();
     assert!(url.starts_with(&world.shelf.url("/f/")));

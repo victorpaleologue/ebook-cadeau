@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::catalogue::{self, Book};
 use crate::checkout;
 use crate::config::{GiftDelivery, StoreKind};
-use crate::crypto::{self, SignatureError};
+use crate::crypto;
 use crate::epub::{self, Watermark};
 use crate::gift::{self, CancelError, ReissueError};
 use crate::state::{
@@ -25,6 +25,7 @@ use crate::state::{
     SessionView, WebhookEvent,
 };
 use crate::views::{self, CheckoutForm, CheckoutOffer, Chrome};
+use ebc_partner::ProtocolError;
 
 type Shared = Arc<AppState>;
 
@@ -761,44 +762,39 @@ async fn library_download(
 
 // ----- gift files (partner_file, docs/api.md §4.5) ----------------------------------------
 
-/// `GET /cadeau/fichier?ebc_gift=…&ebc_order=…&ebc_ts=…&ebc_sig=…`: eBook Cadeau asks for
-/// the file of a claimed gift. The signature and its timestamp (at most 900 s old) are
-/// verified like an activation link; the gift must belong to this store and still be
-/// claimable. A copy watermarked for the recipient with the order reference is stamped
-/// **now** (claim time) and kept in memory behind a random token for
-/// [`gift::FILE_LINK_TTL_SECS`]; the answer is the JSON download link of `docs/api.md`
-/// §4.5. Nothing is ever sent to eBook Cadeau but this link.
-async fn gift_file(State(state): State<Shared>, Query(query): Query<ActivationQuery>) -> Response {
-    let (Some(partner), GiftDelivery::PartnerFile) =
-        (state.config.partner.as_ref(), state.config.gift_delivery)
+/// `GET /cadeau/fichier?ebc_gift=…&ebc_order=…&ebc_claim=…`: eBook Cadeau asks for the file
+/// of a claimed gift. The request is signed in its headers, for this purpose only, for a
+/// minute and for one use (`ebc_partner::CoreInbox`); the parameters of an activation
+/// link open nothing here. The gift must belong to this store and still be claimable. A
+/// copy watermarked for the recipient with the order reference is stamped **now** (claim
+/// time) and kept in memory behind a random token for [`gift::FILE_LINK_TTL_SECS`]; the
+/// answer is the JSON download link of `docs/api.md` §4.5. Nothing is ever sent to eBook
+/// Cadeau but this link.
+async fn gift_file(
+    State(state): State<Shared>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    let (Some(inbox), GiftDelivery::PartnerFile) =
+        (state.inbox.as_ref(), state.config.gift_delivery)
     else {
         return json_error(StatusCode::NOT_FOUND, "not_found", "no such endpoint");
     };
-    let (Some(gift_id), Some(order_ref), Some(ts), Some(sig)) = (
-        query.ebc_gift.as_deref(),
-        query.ebc_order.as_deref(),
-        query.ebc_ts.as_deref(),
-        query.ebc_sig.as_deref(),
-    ) else {
-        return json_error(StatusCode::BAD_REQUEST, "malformed", "signed parameters missing");
-    };
     let now = state.config.clock.now();
-    match crypto::verify_redirect(&partner.secret, gift_id, order_ref, ts, sig, now) {
-        Ok(()) => {}
-        Err(SignatureError::Stale) => {
-            return json_error(
-                StatusCode::UNAUTHORIZED,
-                "stale_timestamp",
-                "the request is too old",
-            );
+    let path = uri.path_and_query().map_or_else(|| uri.path(), |pq| pq.as_str());
+    let header = |name: &'static str| headers.get(name).and_then(|v| v.to_str().ok());
+    let request = match inbox.link_request(path, header, now) {
+        Ok(request) => request,
+        Err(error) => {
+            let status = match error {
+                ProtocolError::Malformed => StatusCode::BAD_REQUEST,
+                ProtocolError::Stale | ProtocolError::Replayed => StatusCode::UNAUTHORIZED,
+                _ => StatusCode::FORBIDDEN,
+            };
+            return json_error(status, error.code(), &error.to_string());
         }
-        Err(SignatureError::Mismatch) => {
-            return json_error(StatusCode::FORBIDDEN, "bad_signature", "the signature is wrong");
-        }
-        Err(_) => {
-            return json_error(StatusCode::BAD_REQUEST, "malformed", "signed parameters malformed");
-        }
-    }
+    };
+    let (gift_id, order_ref) = (request.gift_id.as_str(), request.order_ref.as_str());
     let claim = match state.claim_gift_file(gift_id, order_ref) {
         Ok(claim) => claim,
         Err(Activation::Void) => {
@@ -868,7 +864,17 @@ struct ActivationQuery {
     #[serde(default)]
     ebc_ts: Option<String>,
     #[serde(default)]
+    ebc_key: Option<String>,
+    #[serde(default)]
     ebc_sig: Option<String>,
+}
+
+impl ActivationQuery {
+    fn is_signed(&self) -> bool {
+        [&self.ebc_gift, &self.ebc_order, &self.ebc_ts, &self.ebc_key, &self.ebc_sig]
+            .iter()
+            .any(|member| member.is_some())
+    }
 }
 
 fn activation_problem(
@@ -910,16 +916,13 @@ fn activation_refusal(state: &AppState, view: &SessionView, outcome: &Activation
 
 async fn activation_page(
     State(state): State<Shared>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Query(query): Query<ActivationQuery>,
 ) -> Response {
     let (sid, view) = visitor(&state, &headers);
-    let signed = query.ebc_gift.is_some()
-        || query.ebc_order.is_some()
-        || query.ebc_ts.is_some()
-        || query.ebc_sig.is_some();
-    if signed {
-        return verify_activation_link(&state, sid.as_deref(), &view, &query);
+    if query.is_signed() {
+        return verify_activation_link(&state, sid.as_deref(), &view, uri.query().unwrap_or(""));
     }
 
     // No parameters: continue an activation verified earlier in this session.
@@ -961,29 +964,15 @@ fn verify_activation_link(
     state: &AppState,
     sid: Option<&str>,
     view: &SessionView,
-    query: &ActivationQuery,
+    query: &str,
 ) -> Response {
-    let Some(partner) = state.config.partner.as_ref() else {
+    let Some(inbox) = state.inbox.as_ref() else {
         return activation_refusal(state, view, &Activation::Unknown);
     };
-    let (Some(gift_id), Some(order_ref), Some(ts), Some(sig)) = (
-        query.ebc_gift.as_deref(),
-        query.ebc_order.as_deref(),
-        query.ebc_ts.as_deref(),
-        query.ebc_sig.as_deref(),
-    ) else {
-        return activation_problem(
-            state,
-            view,
-            StatusCode::BAD_REQUEST,
-            "malformed",
-            "Ce lien d'activation est incomplet.",
-        );
-    };
     let now = state.config.clock.now();
-    match crypto::verify_redirect(&partner.secret, gift_id, order_ref, ts, sig, now) {
-        Ok(()) => {}
-        Err(SignatureError::Stale) => {
+    let redirect = match inbox.redirect(query, now) {
+        Ok(redirect) => redirect,
+        Err(ProtocolError::Stale) => {
             return activation_problem(
                 state,
                 view,
@@ -992,7 +981,7 @@ fn verify_activation_link(
                 "Ce lien d'activation a expiré. Retournez sur la page de votre cadeau et appuyez de nouveau sur le bouton.",
             );
         }
-        Err(SignatureError::Mismatch) => {
+        Err(ProtocolError::BadSignature | ProtocolError::UnknownKey) => {
             return activation_problem(
                 state,
                 view,
@@ -1010,7 +999,8 @@ fn verify_activation_link(
                 "Ce lien d'activation est incomplet.",
             );
         }
-    }
+    };
+    let (gift_id, order_ref) = (redirect.gift_id.as_str(), redirect.order_ref.as_str());
     match state.check_activation(gift_id, order_ref, view.account.as_deref()) {
         Activation::Ok { .. } => {}
         Activation::AlreadyYours { book } => {
@@ -1081,39 +1071,13 @@ async fn webhook_ebc(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Some(partner) = state.config.partner.as_ref() else {
+    let Some(inbox) = state.inbox.as_ref() else {
         return json_error(StatusCode::NOT_FOUND, "not_configured", "no partner API configured");
     };
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let header = |name: &'static str| headers.get(name).and_then(|v| v.to_str().ok());
     let path = uri.path_and_query().map_or_else(|| uri.path(), |pq| pq.as_str());
-    let verdict = crypto::verify_request_signature(
-        &partner.secret,
-        header("x-ebc-timestamp"),
-        header("x-ebc-signature"),
-        "POST",
-        path,
-        &body,
-        state.config.clock.now(),
-    );
-    match verdict {
-        Ok(()) => {}
-        Err(SignatureError::Stale) => {
-            return json_error(
-                StatusCode::UNAUTHORIZED,
-                "stale_timestamp",
-                "timestamp too old or too new",
-            );
-        }
-        Err(SignatureError::Mismatch) => {
-            return json_error(StatusCode::UNAUTHORIZED, "bad_signature", "signature mismatch");
-        }
-        Err(_) => {
-            return json_error(
-                StatusCode::UNAUTHORIZED,
-                "missing_signature",
-                "X-EBC-Timestamp and X-EBC-Signature are required",
-            );
-        }
+    if let Err(error) = inbox.webhook(path, header, &body, state.config.clock.now()) {
+        return json_error(StatusCode::UNAUTHORIZED, error.code(), &error.to_string());
     }
     let Ok(event) = serde_json::from_slice::<WebhookEvent>(&body) else {
         return json_error(StatusCode::BAD_REQUEST, "invalid_payload", "expected a webhook event");

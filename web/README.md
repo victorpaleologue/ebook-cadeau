@@ -25,7 +25,7 @@ Serve the directory with any static server that sends `.wasm` as `application/wa
 `.js` as JavaScript — normally `ebc-server` with `EBC_WEB_DIR=web`, at `/app/`:
 
 ```sh
-EBC_WEB_DIR=web cargo run -p ebc-server     # then open http://127.0.0.1:8080/app/
+EBC_DEV_MODE=1 EBC_WEB_DIR=web cargo run -p ebc-server     # then open http://127.0.0.1:8080/app/
 ```
 
 From `file://` the page does not work in most browsers (module workers need an origin).
@@ -48,7 +48,7 @@ From `file://` the page does not work in most browsers (module workers need an o
 4. **The message** — giver, recipient, text, language of the card.
 5. **The eBook** — enter an existing code (from a store, or from a shelf service) and
    the address of the site where it is redeemed, or take a demonstration code. The core
-   service never hosts book files (`docs/api.md` v0.3): a file is only ever served by a
+   service never hosts book files (`docs/api.md`): a file is only ever served by a
    registered partner. When `config.json` names a **shelf** (`shelf_url`), a third choice
    "Host your own book on ‹shelf›" links to it: the shelf owns uploads, rights
    declarations and moderation (`crates/ebc-shelf`), creates the gift with the core and

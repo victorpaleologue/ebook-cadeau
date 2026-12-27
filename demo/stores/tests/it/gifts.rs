@@ -2,8 +2,8 @@
 //! every signature (§4.1) and against the real demo printer.
 
 use crate::common::{
-    CardMode, World, code, code_display, gift_home, gift_post, open_epub, plain_client, sha256_hex,
-    text_of,
+    CardMode, World, code, code_display, gift_home, gift_post, open_epub, plain_client,
+    send_link_request, sha256_hex, text_of,
 };
 use axum::http::StatusCode;
 use ebc_demo_stores::{GiftDelivery, StoreKind};
@@ -71,7 +71,7 @@ async fn septante_gift_printed_at_home_is_a_partner_file_the_store_serves_itself
     assert!(world.ebc.requests().iter().all(|r| r.status < 400), "{calls:?}");
     for request in world.ebc.requests() {
         assert_eq!(request.header("x-ebc-partner"), Some("septante"));
-        assert!(request.header("x-ebc-signature").unwrap().starts_with("v1="));
+        assert!(request.header("x-ebc-signature").unwrap().starts_with("hmac-sha256="));
     }
 
     let creation = &world.ebc.requests_to("POST", "/gifts")[0];
@@ -126,13 +126,17 @@ async fn septante_gift_printed_at_home_is_a_partner_file_the_store_serves_itself
     world.clock.fetch_add(301, std::sync::atomic::Ordering::SeqCst);
     let expired = plain_client().get(&download_url).send().await.unwrap();
     assert_eq!(expired.status(), StatusCode::NOT_FOUND);
-    // A forged or stale request gets nothing.
-    let forged = world.ebc.redirect_url("g_0001").replace("ebc_sig=", "ebc_sig=zz");
-    assert_eq!(plain_client().get(&forged).send().await.unwrap().status(), StatusCode::BAD_REQUEST);
-    let tampered = world.ebc.redirect_url("g_0001").replace("ebc_gift=g_0001", "ebc_gift=g_0002");
-    assert_eq!(plain_client().get(&tampered).send().await.unwrap().status(), StatusCode::FORBIDDEN);
-    let stale = world.ebc.redirect_url_at("g_0001", world.ebc.now() - 901);
-    assert_eq!(plain_client().get(&stale).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    // A forged, stale or repeated request gets nothing.
+    let now = world.ebc.now();
+    let (url, headers) = world.ebc.link_request_at("g_0001", now);
+    let other = url.replace("ebc_gift=g_0001", "ebc_gift=g_0002");
+    assert_eq!(send_link_request(&other, &headers).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send_link_request(&url, &Vec::new()).await.0, StatusCode::BAD_REQUEST);
+    let (_, stale) = world.ebc.link_request_at("g_0001", now - 61);
+    assert_eq!(send_link_request(&url, &stale).await.0, StatusCode::UNAUTHORIZED);
+    // Neither do the parameters a recipient's browser gets for the activation page.
+    let browser = world.ebc.redirect_url("g_0001") + "&ebc_claim=1";
+    assert_eq!(send_link_request(&browser, &Vec::new()).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(store.snapshot()["gifts"][0]["file_links"], 2, "refused requests got no link");
 
     let cover_upload = &world.ebc.requests_to("PUT", "/g_0001/cover")[0];
@@ -508,7 +512,7 @@ async fn an_unreachable_partner_api_leaves_a_paid_order_that_can_be_retried() {
     let world = World::new().await;
     let store = world
         .store_with(StoreKind::GrandeEnseigne, |c| {
-            c.with_partner("http://127.0.0.1:9", "grande-enseigne", "x")
+            c.with_partner("http://127.0.0.1:9", "grande-enseigne", crate::common::GRANDE_SECRET)
         })
         .await;
     let browser = store.browser();

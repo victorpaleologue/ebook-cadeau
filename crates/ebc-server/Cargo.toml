@@ -3,7 +3,8 @@ name = "ebc-server"
 description = "eBook Cadeau web service: gifts, redemption, e-reader friendly delivery, partner API."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# `std::fs::File::try_lock` (the lock on the data directory).
+rust-version = "1.89"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -22,7 +23,7 @@ ebc-layout = { workspace = true, optional = true }
 ebc-i18n.workspace = true
 ebc-isbn.workspace = true
 ebc-model.workspace = true
-hmac = "0.13.0"
+ebc-partner.workspace = true
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "ring", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots"] }
 maud = "0.27.0"
 percent-encoding = "2.3.2"
@@ -32,7 +33,6 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.1"
-subtle = "2.6.1"
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs", "io-util"] }
 tokio-util = { version = "0.7.20", features = ["io"] }

@@ -8,6 +8,8 @@ use std::time::Duration;
 use ebc_demo_ereaders::{DeviceProfile, EinkBrowser, ImportSource, SyncDevice};
 use ebc_demo_integration::{World, shop};
 
+use ebc_partner::{Redirect, Secret, SecretPolicy};
+
 use crate::support::{
     assert_gift_headers, assert_lint_clean, browser, buy_candide, gift_id, plain_epub,
     printed_code, sha256_hex,
@@ -84,36 +86,24 @@ async fn a_gift_is_activated_in_one_store_account_and_syncs_to_its_e_reader() {
     assert_eq!(parameter("ebc_order").as_deref(), Some(receipt.order_ref.as_str()));
     let ts: i64 = parameter("ebc_ts").unwrap().parse().unwrap();
     assert_eq!(ts, world.clock.now());
-    assert_eq!(
-        parameter("ebc_sig").unwrap(),
-        ebc_server::codes::redirect_signature(
-            &store.partner_secret,
-            &gift_id,
-            &receipt.order_ref,
-            ts
-        )
-    );
+    let inbox = crate::support::inbox(&store.partner_id, &store.partner_secret, &store.base);
+    let signed = inbox.redirect(landing.query().unwrap(), ts).unwrap();
+    assert_eq!((signed.gift_id, signed.order_ref), (gift_id.clone(), receipt.order_ref.clone()));
     assert!(sacha.cross_origin_referers().is_empty(), "the gift URL leaked to the store");
 
     // A link whose signature covers another gift, or one that is too old, is refused.
     let mut forger = browser(&world, DeviceProfile::phone());
     forger.open(&landing.as_str().replace(&gift_id, "g_0000000000000000")).await.unwrap();
     assert_eq!(forger.page().unwrap().status(), 403);
-    let stale = ebc_server::codes::redirect_signature(
-        &store.partner_secret,
-        &gift_id,
-        &receipt.order_ref,
-        ts - 901,
-    );
-    forger
-        .open(&format!(
-            "{}/cadeau/activer?ebc_gift={gift_id}&ebc_order={}&ebc_ts={}&ebc_sig={stale}",
-            store.base,
-            receipt.order_ref,
-            ts - 901
-        ))
-        .await
-        .unwrap();
+    let secret = Secret::parse(&store.partner_secret, SecretPolicy::Development).unwrap();
+    let stale = Redirect {
+        gift_id: gift_id.clone(),
+        order_ref: receipt.order_ref.clone(),
+        timestamp: ts - 901,
+    };
+    let page = format!("{}/cadeau/activer", store.base).parse().unwrap();
+    let stale = stale.signed_url(&secret, &store.partner_id, &page).unwrap();
+    forger.open(stale.as_str()).await.unwrap();
     assert_eq!(forger.page().unwrap().status(), 410);
 
     // --- Sacha creates an account and accepts the gift ---

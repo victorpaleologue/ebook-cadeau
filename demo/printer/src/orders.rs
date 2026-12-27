@@ -293,6 +293,9 @@ impl PrinterState {
     pub fn new(config: PrinterConfig) -> Arc<Self> {
         // reqwest is built without a bundled TLS provider; install ring once per process.
         // An error only means another component already installed one.
+        // rustls prefers its other provider for post-quantum key exchange; that one needs a C
+        // toolchain, which this project does not allow (CLAUDE.md, rule 3).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .timeout(config.callback_timeout)

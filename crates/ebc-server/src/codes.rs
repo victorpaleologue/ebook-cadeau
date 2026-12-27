@@ -1,65 +1,11 @@
 //! Secrets the server mints and how they are stored: gift codes and pair codes (kept only
-//! as HMAC-SHA-256 under the server secret), bearer tokens (kept as SHA-256), random
-//! identifiers, and the signatures of the partner protocol (`docs/api.md` §4).
+//! as HMAC-SHA-256 under the server secret), bearer tokens (kept as SHA-256) and random
+//! identifiers. The signatures of the partner protocol are in `ebc-partner`.
 
 use ebc_model::code::{GiftCode, PairCode};
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
+pub use ebc_partner::{ct_eq, hex, hmac_sha256, sha256_hex, unhex};
 
 use crate::clock::{Entropy, EntropyError};
-
-type HmacSha256 = Hmac<Sha256>;
-
-/// Lower-case hexadecimal encoding.
-#[must_use]
-pub fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
-    }
-    out
-}
-
-/// Decodes hexadecimal (either case); `None` for odd lengths or other characters.
-#[must_use]
-pub fn unhex(text: &str) -> Option<Vec<u8>> {
-    let bytes = text.as_bytes();
-    if !bytes.len().is_multiple_of(2) {
-        return None;
-    }
-    let nibble = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    };
-    bytes.chunks_exact(2).map(|pair| Some((nibble(pair[0])? << 4) | nibble(pair[1])?)).collect()
-}
-
-/// SHA-256 of `data` as lower-case hexadecimal.
-#[must_use]
-pub fn sha256_hex(data: &[u8]) -> String {
-    hex(&Sha256::digest(data))
-}
-
-/// HMAC-SHA-256 of `message` under `key`.
-#[must_use]
-pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    // HMAC accepts keys of any length, so `new_from_slice` cannot fail; the fallback keeps
-    // this function total without a panic path.
-    let Ok(mut mac) = HmacSha256::new_from_slice(key) else { return [0u8; 32] };
-    mac.update(message);
-    mac.finalize().into_bytes().into()
-}
-
-/// Constant-time equality of two byte strings (length is not secret).
-#[must_use]
-pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && bool::from(a.ct_eq(b))
-}
 
 /// The stored form of a gift code: hex HMAC-SHA-256 of its compact form under the server
 /// secret. The clear code exists only in the creation response and on the card.
@@ -144,80 +90,40 @@ pub fn random_pair_code(entropy: &dyn Entropy) -> Result<PairCode, EntropyError>
     PairCode::from_random_bytes(&bytes).map_err(|e| EntropyError(e.to_string()))
 }
 
-/// The string a partner signs for an API request, and the server for a webhook (§4.1):
-/// `"{timestamp}.{METHOD}.{path-with-query}.{hex sha256(body)}"`.
+/// Replaces every gift code in a free text — twelve symbols of the code alphabet, in
+/// either case, with or without separators, right or mistyped — by `[code]`. No word is
+/// made of twelve consonants, so ordinary text is left alone.
 #[must_use]
-pub fn request_signing_string(
-    timestamp: i64,
-    method: &str,
-    path_and_query: &str,
-    body: &[u8],
-) -> String {
-    format!("{timestamp}.{}.{path_and_query}.{}", method.to_ascii_uppercase(), sha256_hex(body))
-}
-
-/// The `X-EBC-Signature` header value for a request: `v1=<hex>`.
-#[must_use]
-pub fn request_signature(
-    secret: &str,
-    timestamp: i64,
-    method: &str,
-    path_and_query: &str,
-    body: &[u8],
-) -> String {
-    let message = request_signing_string(timestamp, method, path_and_query, body);
-    format!("v1={}", hex(&hmac_sha256(secret.as_bytes(), message.as_bytes())))
-}
-
-/// The MAC carried by an `X-EBC-Signature` header value (`v1=<64 hex digits>`, either
-/// case), decoded: its canonical form. `None` for anything else, so that a request whose
-/// signature cannot possibly be right is refused before its body is read.
-///
-/// Replay protection keys on these bytes, never on the header text: `v1=AB…` and
-/// `v1=ab…` are the same signature.
-#[must_use]
-pub fn parse_request_signature(header_value: &str) -> Option<[u8; 32]> {
-    let bytes = header_value.trim().strip_prefix("v1=").and_then(unhex)?;
-    <[u8; 32]>::try_from(bytes.as_slice()).ok()
-}
-
-/// Verifies a decoded request MAC (see [`parse_request_signature`]) in constant time,
-/// given the hexadecimal SHA-256 of the body (computed while the body was read).
-#[must_use]
-pub fn verify_request_mac(
-    secret: &str,
-    timestamp: i64,
-    method: &str,
-    path_and_query: &str,
-    body_sha256_hex: &str,
-    mac: &[u8; 32],
-) -> bool {
-    let message =
-        format!("{timestamp}.{}.{path_and_query}.{body_sha256_hex}", method.to_ascii_uppercase());
-    ct_eq(&hmac_sha256(secret.as_bytes(), message.as_bytes()), mac)
-}
-
-/// Verifies an `X-EBC-Signature` header value in constant time.
-#[must_use]
-pub fn verify_request_signature(
-    secret: &str,
-    timestamp: i64,
-    method: &str,
-    path_and_query: &str,
-    body: &[u8],
-    header_value: &str,
-) -> bool {
-    let Some(provided) = parse_request_signature(header_value) else {
-        return false;
-    };
-    verify_request_mac(secret, timestamp, method, path_and_query, &sha256_hex(body), &provided)
-}
-
-/// The `ebc_sig` parameter of a redemption redirect (§4.3): hex HMAC-SHA-256 of
-/// `"{gift_id}.{order_ref}.{ts}"` under the partner secret.
-#[must_use]
-pub fn redirect_signature(secret: &str, gift_id: &str, order_ref: &str, ts: i64) -> String {
-    hex(&hmac_sha256(secret.as_bytes(), format!("{gift_id}.{order_ref}.{ts}").as_bytes()))
+pub fn mask_codes(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let symbol = |c: char| "BCDFGHJKLMNPQRSTVWXZ".contains(c.to_ascii_uppercase());
+    let separator =
+        |c: char| matches!(c, ' ' | '-' | '.' | '_' | '\u{a0}' | '\u{2011}' | '\u{2013}');
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    'text: while at < chars.len() {
+        if symbol(chars[at]) {
+            let (mut end, mut symbols, mut gap) = (at, 0, 0);
+            while end < chars.len() && symbols < GiftCode::LEN {
+                if symbol(chars[end]) {
+                    (symbols, gap) = (symbols + 1, 0);
+                } else if separator(chars[end]) && gap < 3 {
+                    gap += 1;
+                } else {
+                    break;
+                }
+                end += 1;
+            }
+            if symbols == GiftCode::LEN {
+                out.push_str("[code]");
+                at = end;
+                continue 'text;
+            }
+        }
+        out.push(chars[at]);
+        at += 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -225,26 +131,6 @@ pub fn redirect_signature(secret: &str, gift_id: &str, order_ref: &str, ts: i64)
 mod tests {
     use super::*;
     use crate::clock::OsEntropy;
-
-    #[test]
-    fn hex_round_trips_and_rejects_garbage() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
-        assert_eq!(unhex("000FA5ff"), Some(vec![0x00, 0x0f, 0xa5, 0xff]));
-        assert_eq!(unhex(""), Some(Vec::new()));
-        for bad in ["0", "0g", "é0", " 00", "0x00"] {
-            assert_eq!(unhex(bad), None, "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn hmac_matches_rfc_4231_test_case_2() {
-        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        assert_eq!(hex(&mac), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
-        assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
 
     #[test]
     fn code_hashes_depend_on_secret_code_and_kind() {
@@ -308,118 +194,30 @@ mod tests {
     }
 
     #[test]
-    fn request_signatures_follow_the_contract() {
-        let body = br#"{"order_ref":"ORD-1"}"#;
-        let signing =
-            request_signing_string(1_800_000_000, "post", "/api/partner/v1/gifts?x=1", body);
-        assert_eq!(
-            signing,
-            format!("1800000000.POST./api/partner/v1/gifts?x=1.{}", sha256_hex(body))
-        );
-        let header =
-            request_signature("s3cret", 1_800_000_000, "POST", "/api/partner/v1/gifts?x=1", body);
-        assert!(header.starts_with("v1=") && header.len() == 3 + 64);
-        let verify = |secret: &str, ts: i64, method: &str, path: &str, body: &[u8], value: &str| {
-            verify_request_signature(secret, ts, method, path, body, value)
-        };
-        assert!(verify(
-            "s3cret",
-            1_800_000_000,
-            "POST",
-            "/api/partner/v1/gifts?x=1",
-            body,
-            &header
-        ));
-        assert!(verify(
-            "s3cret",
-            1_800_000_000,
-            "post",
-            "/api/partner/v1/gifts?x=1",
-            body,
-            &header.to_uppercase().replacen("V1=", "v1=", 1)
-        ));
-        assert!(!verify(
-            "other",
-            1_800_000_000,
-            "POST",
-            "/api/partner/v1/gifts?x=1",
-            body,
-            &header
-        ));
-        assert!(!verify(
-            "s3cret",
-            1_800_000_001,
-            "POST",
-            "/api/partner/v1/gifts?x=1",
-            body,
-            &header
-        ));
-        assert!(!verify(
-            "s3cret",
-            1_800_000_000,
-            "PUT",
-            "/api/partner/v1/gifts?x=1",
-            body,
-            &header
-        ));
-        assert!(!verify("s3cret", 1_800_000_000, "POST", "/api/partner/v1/gifts", body, &header));
-        assert!(!verify(
-            "s3cret",
-            1_800_000_000,
-            "POST",
-            "/api/partner/v1/gifts?x=1",
-            b"{}",
-            &header
-        ));
-        for malformed in ["", "v1=", "v2=00", &header[3..], "v1=zz", "v1=00"] {
-            assert!(
-                !verify(
-                    "s3cret",
-                    1_800_000_000,
-                    "POST",
-                    "/api/partner/v1/gifts?x=1",
-                    body,
-                    malformed
-                ),
-                "{malformed:?}"
-            );
+    fn codes_are_masked_in_free_text_and_words_are_not() {
+        let code = GiftCode::from_payload(987_654_321).unwrap();
+        for written in [
+            code.grouped(),
+            code.compact(),
+            code.compact().to_lowercase(),
+            code.grouped().replace('-', " "),
+            code.grouped().replace('-', " - "),
+            code.grouped().replace('-', "."),
+        ] {
+            let masked = mask_codes(&format!("Carte {written}, reçue hier"));
+            assert_eq!(masked, "Carte [code], reçue hier", "{written}");
         }
-    }
-
-    #[test]
-    fn request_macs_have_one_canonical_form() {
-        let header = request_signature("s3cret", 1_800_000_000, "POST", "/x", b"");
-        let lower = parse_request_signature(&header).unwrap();
-        let upper = parse_request_signature(&format!("v1={}", header[3..].to_uppercase()));
-        assert_eq!(Some(lower), upper);
-        assert_eq!(parse_request_signature(&format!(" {header} ")), Some(lower));
-        for bad in ["v1=00", "v1=", "", "v2=00", &header[3..], &format!("{header}00")] {
-            assert_eq!(parse_request_signature(bad), None, "{bad:?}");
+        let url = format!("https://ebk.example/k/{}?device=kobo", code.compact());
+        assert_eq!(mask_codes(&url), "https://ebk.example/k/[code]?device=kobo");
+        let encoded = mask_codes(&format!("k%2F{}", code.compact()));
+        assert!(!encoded.contains(&code.compact()[..11]), "{encoded}");
+        for plain in [
+            "",
+            "Le Horla, de Guy de Maupassant, ISBN 978-2-07-036002-4",
+            "Schtroumpf rythmes « à l’étranger » BCDF-GHJK",
+            "g_0123456789abcdef0123456789abcdef",
+        ] {
+            assert_eq!(mask_codes(plain), plain);
         }
-        assert!(verify_request_mac(
-            "s3cret",
-            1_800_000_000,
-            "POST",
-            "/x",
-            &sha256_hex(b""),
-            &lower
-        ));
-        assert!(!verify_request_mac(
-            "s3cret",
-            1_800_000_000,
-            "POST",
-            "/y",
-            &sha256_hex(b""),
-            &lower
-        ));
-    }
-
-    #[test]
-    fn redirect_signature_signs_id_order_and_time() {
-        let sig = redirect_signature("s3cret", "g_1", "ORD-1", 1_800_000_000);
-        assert_eq!(sig, hex(&hmac_sha256(b"s3cret", b"g_1.ORD-1.1800000000")));
-        assert_ne!(sig, redirect_signature("s3cret", "g_1", "ORD-1", 1_800_000_001));
-        assert_ne!(sig, redirect_signature("s3cret", "g_2", "ORD-1", 1_800_000_000));
-        assert_ne!(sig, redirect_signature("other", "g_1", "ORD-1", 1_800_000_000));
     }
 }

@@ -41,8 +41,8 @@ Two modes:
   statements of reasons, repeat-infringer policy. The shelf registers with the core exactly
   like a store (`EBC_PARTNERS`, same signed API) and creates `partner_file` gifts for its
   users.
-- `partner_file` delivery: on each claim the core sends the partner a signed request (the
-  parameters of the redemption redirect), gets back a short-lived download link on one of
+- `partner_file` delivery (enabled partner by partner): on each claim the core sends the partner
+  a request signed in its headers, single use (`crates/ebc-partner`), gets back a short-lived download link on one of
   the partner's `redirect_hosts`, and redirects the device to it; Send to Kindle fetches
   the link into memory only. OPDS acquisition links are the core's session URLs.
 - Why: a service storing users' book files is a hosting provider whose liability exemption
@@ -91,15 +91,16 @@ ebc-spine      adapt or synthesise the 10 mm spine                -> scene, text
 ebc-card       compose the whole card                             -> all of the above print crates
 ebc-wasm       wasm-bindgen facade                                -> card, catalog, covers, fontid, qr, isbn
 ebc-cli        `ebc` command line                                 -> everything
-ebc-server     the core: axum service, no file hosting            -> model, i18n, isbn (+ card for server-side render)
-ebc-shelf      the shelf: hosts rights holders' files, a partner  -> epub, isbn, model (HTTP to the core's partner API)
+ebc-partner    the partner protocol: signing, verifying, keys     (independent; no I/O)
+ebc-server     the core: axum service, no file hosting            -> model, i18n, isbn, partner (+ card for server-side render)
+ebc-shelf      the shelf: hosts rights holders' files, a partner  -> epub, isbn, model, partner (HTTP to the core's partner API)
 demo/stores    two fictional eBook stores                         -> server's partner API (HTTP)
 demo/printer   fictional print-on-demand API                      -> ebc-preflight
 demo/ereaders  simulated e-readers                                (HTTP clients)
 ```
 
-All library crates except `ebc-server`, `ebc-shelf`, `ebc-cli` and the demos must build for
-`wasm32-unknown-unknown`.
+All library crates except `ebc-server`, `ebc-shelf`, `ebc-partner` (`ring`), `ebc-cli` and the demos
+must build for `wasm32-unknown-unknown`.
 
 ## 4. Shared conventions
 
@@ -441,7 +442,7 @@ image is allowed or available.
 
 Specified in their own briefs once the libraries exist. The server's redemption and
 delivery design follows `docs/research/05-ereader-distribution-ux.md`; its HTTP contract
-is `docs/api.md` (v0.3: the two-service model of §1.1).
+is `docs/api.md` (v0.4), on the partner protocol of `crates/ebc-partner`.
 
 ## 6. Testing strategy
 

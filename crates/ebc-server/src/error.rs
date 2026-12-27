@@ -83,6 +83,19 @@ impl ApiError {
         error
     }
 
+    /// `503 storage_unavailable`: the change did not happen; try again.
+    #[must_use]
+    pub fn storage(detail: impl std::fmt::Display) -> Self {
+        tracing::error!(%detail, "storage failure");
+        let mut error = Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unavailable",
+            "the service cannot store data at the moment; nothing was changed",
+        );
+        error.retry_after = Some(30);
+        error
+    }
+
     /// `500 Internal Server Error`. The detail is logged, not sent.
     #[must_use]
     pub fn internal(detail: impl std::fmt::Display) -> Self {

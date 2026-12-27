@@ -7,23 +7,23 @@
 //! partner API (what the creator API used to do), and a partner whose link points to a
 //! host outside its `redirect_hosts`: refused, no claim counted, nothing downloaded.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
-use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{OriginalUri, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use ebc_demo_ereaders::fixtures;
 use ebc_demo_ereaders::{DeviceProfile, FileFormat};
 use ebc_demo_integration::{T0, World};
 use ebc_model::GiftCode;
-use ebc_server::Partner;
 use serde_json::json;
 
-use crate::support::{assert_lint_clean, browser, http_post_form, sha256_hex};
+use crate::support::{
+    assert_lint_clean, browser, http_post_form, inbox, sha256_hex, third_partner,
+};
 
 const PARTNER_ID: &str = "etagere-demo";
 const PARTNER_SECRET: &str = "in-test-secret-etagere-0123456789";
@@ -36,25 +36,20 @@ struct Shelf {
     base: String,
     epub: Arc<Vec<u8>>,
     links: Arc<AtomicUsize>,
+    inbox: Arc<ebc_partner::CoreInbox>,
 }
 
 async fn link(
     State(shelf): State<Shelf>,
     Path(kind): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
 ) -> Response {
-    let field = |name: &str| query.get(name).map(String::as_str).unwrap_or("");
-    let Ok(ts) = field("ebc_ts").parse::<i64>() else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let genuine = field("ebc_sig")
-        == ebc_server::codes::redirect_signature(
-            PARTNER_SECRET,
-            field("ebc_gift"),
-            field("ebc_order"),
-            ts,
-        );
-    if !genuine {
+    let header = |name: &'static str| headers.get(name).and_then(|v| v.to_str().ok());
+    let path = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or_default();
+    // This stand-in shares the core's clock; a real partner uses its own.
+    let ts: i64 = header("x-ebc-timestamp").and_then(|t| t.parse().ok()).unwrap_or(0);
+    if shelf.inbox.link_request(path, header, ts).is_err() {
         return StatusCode::FORBIDDEN.into_response();
     }
     let n = shelf.links.fetch_add(1, Ordering::SeqCst) + 1;
@@ -80,8 +75,10 @@ async fn file(State(shelf): State<Shelf>) -> Response {
 
 async fn start_shelf() -> Shelf {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
     let shelf = Shelf {
-        base: format!("http://{}", listener.local_addr().unwrap()),
+        inbox: Arc::new(inbox(PARTNER_ID, PARTNER_SECRET, &base)),
+        base,
         epub: Arc::new(fixtures::epub("Le Horla", "Guy de Maupassant")),
         links: Arc::new(AtomicUsize::new(0)),
     };
@@ -95,13 +92,7 @@ async fn start_shelf() -> Shelf {
 
 async fn world_with(shelf: &Shelf) -> World {
     World::builder()
-        .partner(Partner {
-            id: PARTNER_ID.to_owned(),
-            name: "Étagère (démo)".to_owned(),
-            secret: PARTNER_SECRET.to_owned(),
-            webhook_url: None,
-            redirect_hosts: vec![shelf.base.trim_start_matches("http://").to_owned()],
-        })
+        .partner(third_partner(PARTNER_ID, "Étagère (démo)", PARTNER_SECRET, &shelf.base))
         .start()
         .await
         .unwrap()

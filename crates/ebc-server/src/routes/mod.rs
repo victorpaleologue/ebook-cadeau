@@ -25,9 +25,11 @@ use crate::state::AppState;
 use crate::text::{S, s};
 
 mod files;
+mod legal;
 mod partner;
 mod print;
 mod recipient;
+mod statement;
 
 /// Largest JSON body accepted by the APIs.
 pub(crate) const MAX_JSON_BYTES: usize = 64 * 1024;
@@ -52,7 +54,10 @@ const CSP_APP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
 pub fn app(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/", get(recipient::home))
-        .route("/healthz", get(|| async { "ok" }))
+        .route("/healthz", get(health))
+        .route("/confidentialite", get(legal::privacy))
+        .route("/conditions", get(legal::terms))
+        .route("/signaler", get(legal::notice_form).post(legal::notice_submit))
         .route("/aide", get(recipient::help))
         .route("/static/eink.css", get(files::style))
         .route("/e", get(recipient::pair_form).post(recipient::pair_submit))
@@ -61,7 +66,12 @@ pub fn app(state: AppState) -> Router {
         .route("/o/{session}/catalog.xml", get(files::opds_atom))
         .route("/o/{session}/catalog.json", get(files::opds_json))
         .route("/o/{session}/cover", get(files::opds_cover))
-        .route("/api/partner/v1/gifts", post(partner::create))
+        .route("/api/partner/v1/gifts", get(statement::list).post(partner::create))
+        .route("/api/partner/v1/gifts.csv", get(statement::csv))
+        .route("/api/partner/v1/lookup", post(partner::lookup))
+        .route("/api/partner/v1/blocks", get(partner::list_blocks).post(partner::add_block))
+        .route("/api/partner/v1/blocks/{id}/remove", post(partner::remove_block))
+        .route("/api/partner/v1/cover-withdrawals", post(partner::withdraw_cover))
         .route("/api/partner/v1/gifts/{id}", get(partner::status))
         .route("/api/partner/v1/gifts/{id}/cover", put(partner::put_cover))
         .route(
@@ -71,7 +81,9 @@ pub fn app(state: AppState) -> Router {
         .route("/api/partner/v1/gifts/{id}/print-orders", post(partner::print_order))
         .route("/api/partner/v1/gifts/{id}/cancel", post(partner::cancel))
         .route("/api/partner/v1/gifts/{id}/reissue", post(partner::reissue))
-        .route("/api/partner/v1/gifts/{id}/fulfilled", post(partner::fulfilled));
+        .route("/api/partner/v1/gifts/{id}/fulfilled", post(partner::fulfilled))
+        .route("/api/partner/v1/gifts/{id}/code", get(partner::code))
+        .route("/api/partner/v1/gifts/{id}/{action}", post(partner::suspend));
     // The QR code carries the URL in upper case: `/K/` is `/k/`.
     for prefix in ["/k", "/K"] {
         router = router
@@ -96,7 +108,7 @@ pub fn app(state: AppState) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             request_timeout,
         ))
-        .layer(axum::middleware::from_fn(security_headers))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), security_headers))
         .layer(tower_http::trace::TraceLayer::new_for_http().make_span_with(
             |request: &axum::http::Request<Body>| {
                 // Codes and download tokens are bearer secrets: they never reach the logs,
@@ -133,7 +145,7 @@ pub(crate) fn redact_path(path: &str) -> String {
 }
 
 /// Adds the headers of `docs/api.md` §2 to every response that does not set them itself.
-async fn security_headers(request: Request, next: Next) -> Response {
+async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let is_app = path == "/app" || path.starts_with("/app/");
     let mut response = next.run(request).await;
@@ -144,6 +156,9 @@ async fn security_headers(request: Request, next: Next) -> Response {
     default(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     default(header::REFERRER_POLICY, "no-referrer");
     default(header::X_FRAME_OPTIONS, "DENY");
+    if state.config.public_url.starts_with("https://") {
+        default(header::STRICT_TRANSPORT_SECURITY, "max-age=31536000");
+    }
     if is_app {
         default(header::CONTENT_SECURITY_POLICY, CSP_APP);
     } else {
@@ -152,6 +167,31 @@ async fn security_headers(request: Request, next: Next) -> Response {
         default(header::CONTENT_SECURITY_POLICY, CSP_NOTHING);
     }
     response
+}
+
+/// `GET /healthz`: `200 ok`, or `503` while the data cannot be stored.
+async fn health(State(state): State<AppState>) -> Response {
+    if state.db.is_healthy() {
+        "ok".into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "storage unavailable").into_response()
+    }
+}
+
+/// Says once, in the log, that visitors look like one client: the service is behind a
+/// reverse proxy and was not told so.
+pub(crate) fn warn_about_proxy(state: &AppState, headers: &HeaderMap, peer: Option<IpAddr>) {
+    if state.config.trust_proxy || state.config.dev_mode {
+        return;
+    }
+    let behind = headers.contains_key("x-forwarded-for")
+        || peer.is_some_and(|ip| !ebc_partner::is_public_ip(ip));
+    if behind && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::error!(
+            "requests come through a reverse proxy but EBC_TRUST_PROXY is not 1: all visitors \
+             share one rate limit, and ten wrong codes lock everybody out"
+        );
+    }
 }
 
 /// Anything that is not a route: `GET /{CODE}` is a shortcut to the gift page; the rest
@@ -223,6 +263,7 @@ impl FromRequestParts<AppState> for Visitor {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Infallible> {
         let text = |name: HeaderName| parts.headers.get(name).and_then(|v| v.to_str().ok());
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+        warn_about_proxy(state, &parts.headers, peer);
         Ok(Self {
             client: client_key(state.config.trust_proxy, &parts.headers, peer),
             detected: device::classify(text(header::USER_AGENT).unwrap_or("")),
@@ -443,17 +484,38 @@ pub(crate) fn code_members(
     members
 }
 
-/// The status document of a gift (`docs/api.md` §4.2).
+/// The status document of a gift (`docs/api.md` §4.2): everything the partner may know
+/// about its gift — the line of its lists — and no name, message or code.
 pub(crate) fn status_json(state: &AppState, gift: &crate::store::GiftRecord) -> serde_json::Value {
+    let status = gift.status_at(state.now());
     let mut value = serde_json::json!({
         "id": gift.id,
-        "status": gift.status_at(state.now()).as_str(),
+        "order_ref": gift.order_ref,
+        "isbn13": gift.book.isbn13.as_ref().map(ebc_isbn::Isbn13::to_plain),
+        "publisher": gift.book.publisher,
+        "delivery": gift.delivery.type_name(),
+        "status": status.as_str(),
+        "suspended": state.is_suspended(gift),
         "created_at": gift.created_at,
+        "expires_at": gift.expires_at,
         "redeemed_at": gift.redeemed_at,
-        "downloads": gift.claims,
+        "last_claim_at": gift.last_claim_at,
+        "downloads": gift.total_claims,
+        "claims_left": if status.allows_claim() {
+            gift.max_claims.saturating_sub(gift.claims)
+        } else {
+            0
+        },
+        "max_claims": gift.max_claims,
+        "reissues": gift.reissues,
+        "cancelled_at": gift.ended_at,
+        "personal_data_deleted_at": gift.personal_data_deleted_at.or(gift.ended_at),
+        "cover_credit": gift.cover_credit,
     });
-    if let (Some(order_ref), Some(object)) = (&gift.order_ref, value.as_object_mut()) {
-        object.insert("order_ref".to_owned(), order_ref.clone().into());
+    if let (Ok(serde_json::Value::Object(sale)), Some(object)) =
+        (serde_json::to_value(&gift.sale), value.as_object_mut())
+    {
+        object.extend(sale);
     }
     value
 }
@@ -528,5 +590,24 @@ mod tests {
         assert_eq!(client_key(true, &forwarded("not-an-address"), peer), "10.0.0.0/24");
         assert_eq!(client_key(true, &forwarded("1.2.3.4, <script>"), peer), "10.0.0.0/24");
         assert_eq!(client_key(true, &HeaderMap::new(), peer), "10.0.0.0/24");
+    }
+
+    #[test]
+    fn a_reverse_proxy_that_was_not_declared_is_noticed() {
+        let noticed = |configure: fn(&mut crate::Config), headers: HeaderMap, peer: &str| {
+            let mut config = crate::Config::for_tests();
+            config.dev_mode = false;
+            configure(&mut config);
+            let state = AppState::builder(config).build().expect("in memory");
+            warn_about_proxy(&state, &headers, peer.parse().ok());
+            state.proxy_warned.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let plain = HeaderMap::new;
+        assert!(noticed(|_| {}, plain(), "127.0.0.1"));
+        assert!(noticed(|_| {}, plain(), "10.0.0.7"));
+        assert!(noticed(|_| {}, forwarded("198.51.100.9"), "8.8.8.8"));
+        assert!(!noticed(|_| {}, plain(), "8.8.8.8"), "a visitor");
+        assert!(!noticed(|c| c.trust_proxy = true, forwarded("198.51.100.9"), "127.0.0.1"));
+        assert!(!noticed(|c| c.dev_mode = true, plain(), "127.0.0.1"));
     }
 }

@@ -12,7 +12,10 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::IntoResponse;
-use ebc_server::{AppState, Config, ManualClock, MemoryStore, Partner, Store, app};
+use ebc_partner::{
+    Evidence, LinkRequest, Purpose, Request as Signed, Secret, SecretPolicy, Signer, Verifier,
+};
+use ebc_server::{AppState, Config, Keyring, ManualClock, MemoryStore, Partner, Store, app};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -108,25 +111,58 @@ pub fn test_config() -> Config {
     config
 }
 
-/// The shelf partner of [`test_config`].
+pub fn secret(text: &str) -> Secret {
+    Secret::parse(text, SecretPolicy::Development).unwrap()
+}
+
+/// The shelf partner of [`test_config`]: file delivery and Send to Kindle enabled.
 pub fn shelf() -> Partner {
-    Partner {
-        id: SHELF_ID.to_owned(),
-        name: "Étagère (démo)".to_owned(),
-        secret: SHELF_SECRET.to_owned(),
-        webhook_url: None,
-        redirect_hosts: vec!["127.0.0.1".to_owned()],
-    }
+    let mut shelf = Partner::new(SHELF_ID, "Étagère (démo)", secret(SHELF_SECRET));
+    shelf.redirect_hosts = vec!["127.0.0.1".to_owned()];
+    shelf.customer_contact = Some("aide@etagere.example".to_owned());
+    shelf.policy.partner_file = true;
+    shelf.policy.send_to_device = true;
+    shelf
 }
 
 pub fn partner(redirect_hosts: &[&str], webhook_url: Option<String>) -> Partner {
-    Partner {
-        id: PARTNER_ID.to_owned(),
-        name: "Septante (démo)".to_owned(),
-        secret: PARTNER_SECRET.to_owned(),
-        webhook_url,
-        redirect_hosts: redirect_hosts.iter().map(|h| (*h).to_owned()).collect(),
-    }
+    let mut partner = Partner::new(PARTNER_ID, "Septante (démo)", secret(PARTNER_SECRET));
+    partner.webhook_url = webhook_url;
+    partner.redirect_hosts = redirect_hosts.iter().map(|h| (*h).to_owned()).collect();
+    partner.policy.partner_file = true;
+    partner
+}
+
+static NONCES: AtomicUsize = AtomicUsize::new(1);
+
+/// A nonce no other request of this process has.
+pub fn fresh_nonce() -> [u8; 16] {
+    (NONCES.fetch_add(1, Ordering::SeqCst) as u128).to_be_bytes()
+}
+
+#[allow(clippy::too_many_arguments)]
+/// The headers of a partner's request to `audience`.
+pub fn signed_headers(
+    signer: &Signer,
+    partner: &str,
+    audience: &str,
+    method: &Method,
+    path: &str,
+    body: &[u8],
+    timestamp: i64,
+    nonce: &[u8; 16],
+) -> Vec<(&'static str, String)> {
+    let target = (audience.to_owned(), path.to_owned());
+    let request = Signed::new(
+        Purpose::PartnerRequest,
+        partner,
+        &target,
+        method.as_str(),
+        body,
+        timestamp,
+        nonce,
+    );
+    signer.sign(&request).unwrap().pairs().to_vec()
 }
 
 impl Harness {
@@ -230,16 +266,43 @@ impl Harness {
         timestamp: i64,
         secret: &str,
     ) -> Reply {
-        let signature =
-            ebc_server::codes::request_signature(secret, timestamp, method.as_str(), path, &body);
-        let timestamp = timestamp.to_string();
-        let mut all = vec![
-            ("x-ebc-partner", PARTNER_ID),
-            ("x-ebc-timestamp", timestamp.as_str()),
-            ("x-ebc-signature", signature.as_str()),
-        ];
+        let nonce = fresh_nonce();
+        self.signed_with(
+            &Signer::Shared(self::secret(secret)),
+            (PARTNER_ID, timestamp, &nonce),
+            method,
+            path,
+            body,
+            headers,
+        )
+        .await
+    }
+
+    /// A signed request with every part of the signature chosen by the test.
+    pub async fn signed_with(
+        &self,
+        signer: &Signer,
+        (partner, timestamp, nonce): (&str, i64, &[u8; 16]),
+        method: Method,
+        path: &str,
+        body: Bytes,
+        headers: &[(&str, &str)],
+    ) -> Reply {
+        let audience = self.state.config.audience();
+        let signed =
+            signed_headers(signer, partner, &audience, &method, path, &body, timestamp, nonce);
+        let mut all: Vec<(&str, &str)> = signed.iter().map(|(k, v)| (*k, v.as_str())).collect();
         all.extend_from_slice(headers);
         self.call(method, path, &all, Body::from(body)).await
+    }
+
+    /// Lets `days` go by with the maintenance running, as on a service that is up.
+    pub fn live(&self, days: i64) {
+        self.state.maintain().unwrap();
+        for _ in 0..days {
+            self.clock.advance(86_400);
+            self.state.maintain().unwrap();
+        }
     }
 
     pub async fn partner_json(
@@ -255,21 +318,16 @@ impl Harness {
     /// A request signed by the shelf partner.
     pub async fn shelf(&self, method: Method, path: &str, body: impl Into<Bytes>) -> Reply {
         let body: Bytes = body.into();
-        let timestamp = self.state.now();
-        let signature = ebc_server::codes::request_signature(
-            SHELF_SECRET,
-            timestamp,
-            method.as_str(),
+        let nonce = fresh_nonce();
+        self.signed_with(
+            &Signer::Shared(secret(SHELF_SECRET)),
+            (SHELF_ID, self.state.now(), &nonce),
+            method,
             path,
-            &body,
-        );
-        let timestamp = timestamp.to_string();
-        let headers = [
-            ("x-ebc-partner", SHELF_ID),
-            ("x-ebc-timestamp", timestamp.as_str()),
-            ("x-ebc-signature", signature.as_str()),
-        ];
-        self.call(method, path, &headers, Body::from(body)).await
+            body,
+            &[],
+        )
+        .await
     }
 
     /// Creates a `partner_file` gift of the shelf, served by a fresh in-test shop
@@ -541,9 +599,26 @@ pub fn query_of(path_and_query: &str) -> std::collections::HashMap<String, Strin
         .collect()
 }
 
+/// Checks the signature of a request the core sent to an in-test shop, for one purpose, the
+/// way a partner does; `None` when it is not genuine.
+pub fn genuine(request: &Received, purpose: Purpose) -> Option<Evidence> {
+    let header = |name: &'static str| request.headers.get(name).and_then(|v| v.to_str().ok());
+    let received = ebc_partner::Received::from_lookup(header).ok()?;
+    let secret = secret(if received.partner == SHELF_ID { SHELF_SECRET } else { PARTNER_SECRET });
+    Verifier::Shared(&Keyring::new(secret))
+        .verify(
+            &received,
+            purpose,
+            header("host")?,
+            &request.method,
+            &request.path_and_query,
+            &ebc_partner::sha256_hex(&request.body),
+        )
+        .ok()
+}
+
 /// An in-test shelf: a file server answering the core's signed requests the way
-/// `docs/api.md` §4.5 says. The signature (by the shelf's or the store's secret) is
-/// checked: a wrong one is `403`.
+/// `docs/api.md` §4.5 says. The signature is checked: a wrong one is `403`.
 ///
 /// * `/ebc/file?…` → `200` JSON link to `/dl/le-horla.epub` (with name, type, size,
 ///   SHA-256 and expiry);
@@ -560,21 +635,14 @@ pub async fn start_shop() -> Receiver {
         if path.starts_with("/dl/") {
             return (StatusCode::OK, epub());
         }
-        let query = query_of(&request.path_and_query);
-        let field = |name: &str| query.get(name).cloned().unwrap_or_default();
-        let ts = field("ebc_ts").parse::<i64>().unwrap_or(0);
-        let signed_by = |secret: &str| {
-            field("ebc_sig")
-                == ebc_server::codes::redirect_signature(
-                    secret,
-                    &field("ebc_gift"),
-                    &field("ebc_order"),
-                    ts,
-                )
-        };
-        if !signed_by(SHELF_SECRET) && !signed_by(PARTNER_SECRET) {
+        let query = request.path_and_query.split_once('?').map_or("", |(_, q)| q);
+        let Some(evidence) = genuine(request, Purpose::LinkRequest) else {
             return (StatusCode::FORBIDDEN, b"bad signature".to_vec());
+        };
+        if LinkRequest::parse(query).is_err() {
+            return (StatusCode::BAD_REQUEST, b"no gift".to_vec());
         }
+        let ts = evidence.timestamp;
         let file = format!("http://{host}/dl/le-horla.epub?t={ts}");
         let link = |url: &str, media_type: &str, sha: String| {
             serde_json::json!({
@@ -585,7 +653,7 @@ pub async fn start_shop() -> Receiver {
             .to_string()
             .into_bytes()
         };
-        let sha = ebc_server::codes::sha256_hex(&epub());
+        let sha = ebc_partner::sha256_hex(&epub());
         match path.as_str() {
             "/ebc/file" => (StatusCode::OK, link(&file, "application/epub+zip", sha)),
             "/ebc/see-other" => (StatusCode::SEE_OTHER, file.into_bytes()),

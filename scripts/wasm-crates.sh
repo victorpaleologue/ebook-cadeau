@@ -22,6 +22,7 @@ NOT_WASM=(
     ebc-server        # crates/ebc-server  — axum service
     ebc-shelf         # crates/ebc-shelf   — the shelf: axum service, files on disk, SMTP
     ebc-cli           # crates/ebc-cli     — command line, file and network I/O
+    ebc-partner       # crates/ebc-partner — partner protocol (ring: assembly and C for Ed25519)
     ebc-demo-stores   # demo/stores        — fictional eBook stores (HTTP servers)
     ebc-demo-printer  # demo/printer       — fictional print-on-demand API (HTTP server)
     ebc-demo-ereaders # demo/ereaders      — simulated e-readers (HTTP clients)

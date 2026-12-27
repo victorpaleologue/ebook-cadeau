@@ -460,6 +460,48 @@ strings! {
         "Ecco il tuo libro: {title}. Buona lettura!", "Hier is je boek: {title}. Veel leesplezier!",
         "Aqui está o seu livro: {title}. Boa leitura!",
     ];
+    /// A suspended or blocked gift: no reason, nobody blamed.
+    Suspended => [
+        "Ce livre ne peut pas être remis pour le moment. Votre code n’est pas perdu\u{a0}: réessayez plus tard, ou adressez-vous à la personne qui vous l’a offert.",
+        "This book cannot be handed over at the moment. Your code is not lost: try again later, or ask the person who gave it to you.",
+        "Dieses Buch kann im Moment nicht übergeben werden. Ihr Code ist nicht verloren: später erneut versuchen oder die schenkende Person fragen.",
+        "Este libro no se puede entregar por el momento. Tu código no se ha perdido: vuelve a intentarlo más tarde o pregunta a quien te lo regaló.",
+        "Al momento questo libro non può essere consegnato. Il tuo codice non è perso: riprova più tardi o chiedi a chi te lo ha regalato.",
+        "Dit boek kan op dit moment niet worden overhandigd. Je code is niet verloren: probeer het later opnieuw of vraag het aan de gever.",
+        "De momento, este livro não pode ser entregue. O seu código não se perdeu: tente mais tarde ou fale com quem lho ofereceu.",
+    ];
+    /// The partner does not deliver. Placeholder: `store`.
+    PartnerUnavailable => [
+        "{store} ne peut pas remettre ce livre pour le moment. Votre code reste valable et rien n’a été décompté.",
+        "{store} cannot deliver this book at the moment. Your code stays valid and nothing was counted.",
+        "{store} kann dieses Buch im Moment nicht liefern. Ihr Code bleibt gültig, es wurde nichts gezählt.",
+        "{store} no puede entregar este libro por el momento. Tu código sigue siendo válido y no se ha descontado nada.",
+        "Al momento {store} non può consegnare questo libro. Il tuo codice resta valido e non è stato conteggiato nulla.",
+        "{store} kan dit boek op dit moment niet leveren. Je code blijft geldig en er is niets meegeteld.",
+        "De momento, {store} não pode entregar este livro. O seu código continua válido e nada foi descontado.",
+    ];
+    /// The partner's customer service. Placeholder: `contact`.
+    PartnerContact => [
+        "Service client\u{a0}: {contact}.", "Customer service: {contact}.", "Kundendienst: {contact}.",
+        "Atención al cliente: {contact}.", "Servizio clienti: {contact}.", "Klantenservice: {contact}.",
+        "Apoio ao cliente: {contact}.",
+    ];
+    /// A passing trouble of our own.
+    TryAgain => [
+        "Le service est momentanément occupé. Rien n’a été décompté\u{a0}: réessayez dans un instant.",
+        "The service is busy for a moment. Nothing was counted: try again shortly.",
+        "Der Dienst ist kurz ausgelastet. Es wurde nichts gezählt: gleich noch einmal versuchen.",
+        "El servicio está ocupado en este momento. No se ha descontado nada: vuelve a intentarlo enseguida.",
+        "Il servizio è momentaneamente occupato. Non è stato conteggiato nulla: riprova tra poco.",
+        "De dienst is even bezet. Er is niets meegeteld: probeer het zo opnieuw.",
+        "O serviço está momentaneamente ocupado. Nada foi descontado: tente de novo dentro de instantes.",
+    ];
+    /// Until when the gift can be used. Placeholder: `date`.
+    ValidUntil => [
+        "À utiliser avant le {date}.", "To be used before {date}.", "Einzulösen vor dem {date}.",
+        "Úsalo antes del {date}.", "Da usare prima del {date}.", "Te gebruiken vóór {date}.",
+        "A utilizar antes de {date}.",
+    ];
 }
 
 /// The text of `msg` in `locale`.

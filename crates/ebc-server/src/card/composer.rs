@@ -149,6 +149,9 @@ impl CardRenderer for ComposedCardRenderer {
             // No cover, or a cover nobody declared a right to print: the typographic card.
             _ => CoverInput::None,
         };
+        if !matches!(card.cover, CoverInput::None) {
+            card.cover_credit.clone_from(&request.cover_credit);
+        }
         let (pdf, warnings) =
             ebc_card::render_pdf(&card, &self.fonts).map_err(|error| render_error(&error))?;
         if !warnings.is_empty() {
@@ -195,6 +198,7 @@ mod tests {
             store_name: None,
             cover: None,
             cover_rights: CoverRights::None,
+            cover_credit: None,
             expires_unix: None,
             format,
             profile,

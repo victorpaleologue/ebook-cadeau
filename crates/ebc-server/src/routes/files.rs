@@ -3,11 +3,10 @@
 //!
 //! A `partner_file` session answers `303 See Other` to a short-lived download link of the
 //! partner (the service holds no book); a `reseller_licence` session serves the licence
-//! stored for it, with `Range`.
+//! held in memory for it, with `Range`.
 //!
 //! The session token is the only credential; it is looked up by its hash. Nothing in the
-//! path is ever used as a file-system name: the file served is the blob recorded in the
-//! session.
+//! path is ever used as a file-system name.
 
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -227,28 +226,40 @@ pub(crate) async fn download(
                 let chrome = visitor.chrome(&state, visitor.locale(), None);
                 let locale = chrome.locale;
                 let text = match error {
-                    ClaimError::Gone(GiftStatus::Expired) => t(locale, Msg::ErrorGiftExpired),
-                    ClaimError::Gone(_) => t(locale, Msg::ErrorGiftRevoked),
-                    _ => s(locale, S::StoreUnavailable),
+                    ClaimError::Gone(GiftStatus::Expired) => {
+                        t(locale, Msg::ErrorGiftExpired).to_owned()
+                    }
+                    ClaimError::Gone(_) => t(locale, Msg::ErrorGiftRevoked).to_owned(),
+                    ClaimError::Suspended => s(locale, S::Suspended).to_owned(),
+                    ClaimError::LinksSpent => s(locale, S::SessionExpired).to_owned(),
+                    _ => match state.gift(&session.gift_id) {
+                        Some(gift) => super::recipient::unavailable_text(&state, &gift, locale),
+                        None => s(locale, S::StoreUnavailable).to_owned(),
+                    },
                 };
                 let page = pages::message(
                     chrome,
                     t(locale, Msg::RedeemTitle),
-                    &[text.to_owned()],
+                    &[text],
                     Some(("/", s(locale, S::EnterCode))),
                 );
                 html(error.status(), page, None)
             }
         };
     }
-    let blob = match state.db.store().open_blob(&session.sha256) {
-        Ok(Some(blob)) => blob,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(%error, "a stored file cannot be opened");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
+    // A restart forgets licences: the session is over, the code opens a new one.
+    let Some(licence) = state.licence_of(&codes::token_hash(&token)) else {
+        let chrome = visitor.chrome(&state, visitor.locale(), None);
+        let locale = chrome.locale;
+        let page = pages::message(
+            chrome,
+            t(locale, Msg::RedeemTitle),
+            &[s(locale, S::SessionExpired).to_owned()],
+            Some(("/", s(locale, S::EnterCode))),
+        );
+        return html(StatusCode::GONE, page, None);
     };
+    let blob = Blob::Memory(licence);
     let chosen_eink =
         DeviceClass::ALL.iter().any(|class| class.is_eink() && class.as_str() == session.device);
     let display =

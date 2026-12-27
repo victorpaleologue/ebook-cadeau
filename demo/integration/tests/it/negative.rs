@@ -14,6 +14,8 @@ use ebc_demo_integration::{T0, World};
 use ebc_model::GiftCode;
 use serde_json::json;
 
+use ebc_partner::Purpose;
+
 use crate::support::{
     assert_lint_clean, browser, buy_candide, gift_id, http_get, http_post_form, printed_code,
     sha256_hex, stamped_epub, zip_text,
@@ -228,72 +230,83 @@ async fn tampered_signatures_are_refused_by_the_store_and_by_the_server() {
     let event = json!({ "id": "evt_test", "event": "gift.redeemed", "gift_id": gift_id, "order_ref": null, "at": now })
         .to_string()
         .into_bytes();
-    let deliver = |timestamp: Option<String>, signature: Option<String>, body: Vec<u8>| {
-        let url = store.url("/webhooks/ebc");
+    let hook = store.url("/webhooks/ebc");
+    let deliver = |headers: Vec<(&'static str, String)>, body: Vec<u8>| {
+        let hook = hook.clone();
         async move {
             let mut request = plain_client()
                 .unwrap()
-                .post(url)
+                .post(hook)
                 .header("content-type", "application/json")
                 .body(body);
-            if let Some(timestamp) = timestamp {
-                request = request.header("X-EBC-Timestamp", timestamp);
-            }
-            if let Some(signature) = signature {
-                request = request.header("X-EBC-Signature", signature);
+            for (name, value) in headers {
+                request = request.header(name, value);
             }
             read_reply(request.send().await.unwrap()).await.unwrap()
         }
     };
-    let genuine = signer.signature(now, "POST", "/webhooks/ebc", &event);
+    let sign = |url: &str, ts: i64| {
+        signer.headers_from_core(Purpose::Webhook, "POST", url, &event, ts).unwrap()
+    };
+    let genuine = sign(&hook, now);
     let gift_status = || store.snapshot()["gifts"][0]["status"].clone();
     assert_eq!(gift_status(), "created");
 
     // The body was altered after signing (another gift, another event).
     let altered =
         String::from_utf8(event.clone()).unwrap().replace("gift.redeemed", "gift.cancelled");
-    let reply = deliver(Some(now.to_string()), Some(genuine.clone()), altered.into_bytes()).await;
+    let reply = deliver(genuine.clone(), altered.into_bytes()).await;
     assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("bad_signature")));
-    // Signed with another partner's secret.
-    let wrong_key = foreign.signature(now, "POST", "/webhooks/ebc", &event);
-    let reply = deliver(Some(now.to_string()), Some(wrong_key), event.clone()).await;
-    assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("bad_signature")));
-    // Signed for another path, a flipped hex digit, a missing prefix.
-    let other_path = signer.signature(now, "POST", "/webhooks/other", &event);
-    let flipped = if genuine.ends_with('0') {
-        format!("{}1", &genuine[..genuine.len() - 1])
-    } else {
-        format!("{}0", &genuine[..genuine.len() - 1])
+    // Signed with another partner's secret, for another purpose, path or host; a flipped
+    // digit, a truncated or missing signature.
+    let wrong_key =
+        foreign.headers_from_core(Purpose::Webhook, "POST", &hook, &event, now).unwrap();
+    let wrong_purpose =
+        signer.headers_from_core(Purpose::LinkRequest, "POST", &hook, &event, now).unwrap();
+    let with_signature = |change: fn(&str) -> String| {
+        let mut headers = genuine.clone();
+        headers[4].1 = change(&headers[4].1);
+        headers
     };
-    for bad in [other_path, flipped, genuine.trim_start_matches("v1=").to_owned(), String::new()] {
-        let reply = deliver(Some(now.to_string()), Some(bad.clone()), event.clone()).await;
-        assert_eq!(reply.status, 401, "{bad:?}");
+    for bad in [
+        wrong_key,
+        wrong_purpose,
+        sign(&store.url("/webhooks/other"), now),
+        sign("http://127.0.0.1:9/webhooks/ebc", now),
+        with_signature(|s| {
+            let flipped = if s.ends_with('0') { '1' } else { '0' };
+            format!("{}{flipped}", &s[..s.len() - 1])
+        }),
+        with_signature(|s| s[..s.len() - 2].to_owned()),
+        with_signature(|_| String::new()),
+        Vec::new(),
+    ] {
+        assert_eq!(deliver(bad.clone(), event.clone()).await.status, 401, "{bad:?}");
     }
     // A captured delivery replayed after its time (or post-dated).
     for skew in [-301, 301] {
-        let stale = signer.signature(now + skew, "POST", "/webhooks/ebc", &event);
-        let reply = deliver(Some((now + skew).to_string()), Some(stale), event.clone()).await;
+        let reply = deliver(sign(&hook, now + skew), event.clone()).await;
         assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("stale_timestamp")));
     }
-    // No authentication at all.
-    assert_eq!(deliver(None, None, event.clone()).await.status, 401);
-    assert_eq!(deliver(Some(now.to_string()), None, event.clone()).await.status, 401);
     // Nothing of the above touched the gift…
     assert_eq!(gift_status(), "created");
     assert!(store.snapshot()["webhooks"].as_array().unwrap().is_empty());
     // …and the genuine delivery is accepted (so the refusals were about the signature).
-    let reply = deliver(Some(now.to_string()), Some(genuine), event.clone()).await;
+    let reply = deliver(genuine.clone(), event.clone()).await;
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(reply.json()["known"], true);
     assert_eq!(gift_status(), "redeemed");
+    // …once.
+    let reply = deliver(genuine, event.clone()).await;
+    assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("replayed")));
 
     // ---------- partner requests: store → server (docs/api.md §4.1) ----------
     let path = format!("/api/partner/v1/gifts/{gift_id}");
     let cancel = format!("{path}/cancel");
     assert_eq!(signer.get(&path).await.unwrap().status, 200);
     // A signature for one request does not authorise another one.
-    let read_only = signer.signature(now, "GET", &path, b"");
-    let reply = signer.send_raw("POST", &cancel, now, &read_only, Vec::new(), &[]).await.unwrap();
+    let read_only = signer.signed_headers(now, "GET", &path, b"").unwrap();
+    let reply = signer.send_raw("POST", &cancel, &read_only, Vec::new(), &[]).await.unwrap();
     assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("bad_signature")));
     // Another partner's signature, an unknown partner.
     let reply = foreign.send("POST", &cancel, Vec::new(), &[]).await.unwrap();
@@ -304,17 +317,15 @@ async fn tampered_signatures_are_refused_by_the_store_and_by_the_server() {
     let impostor = world.partner_api_as(&store.partner_id, "not-the-secret-0123456789");
     assert_eq!(impostor.get(&path).await.unwrap().status, 401);
     // A stale timestamp, correctly signed.
-    let stale = signer.signature(now - 301, "POST", &cancel, b"");
-    let reply = signer.send_raw("POST", &cancel, now - 301, &stale, Vec::new(), &[]).await.unwrap();
+    let stale = signer.signed_headers(now - 301, "POST", &cancel, b"").unwrap();
+    let reply = signer.send_raw("POST", &cancel, &stale, Vec::new(), &[]).await.unwrap();
     assert_eq!((reply.status, reply.error_code().as_deref()), (401, Some("stale_timestamp")));
     // A body swapped under a signature.
     let body = json!({ "account_ref": "acct_1" }).to_string().into_bytes();
-    let signed = signer.signature(now, "POST", &format!("{path}/fulfilled"), &body);
+    let signed = signer.signed_headers(now, "POST", &format!("{path}/fulfilled"), &body).unwrap();
     let swapped = json!({ "account_ref": "acct_2" }).to_string().into_bytes();
-    let reply = signer
-        .send_raw("POST", &format!("{path}/fulfilled"), now, &signed, swapped, &[])
-        .await
-        .unwrap();
+    let reply =
+        signer.send_raw("POST", &format!("{path}/fulfilled"), &signed, swapped, &[]).await.unwrap();
     assert_eq!(reply.status, 401);
     // An Idempotency-Key replayed with another body.
     let creation = |title: &str| {

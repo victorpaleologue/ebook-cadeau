@@ -117,6 +117,46 @@ pub(crate) async fn send(outgoing: Outgoing<'_>, timeout: Duration) -> Result<()
     transport.send(message).await.map(|_| ()).map_err(|e| MailError::Transport(e.to_string()))
 }
 
+/// A plain message of the service itself: the acknowledgement of a notice, or the word to
+/// the operator that one arrived. The text is ours; nothing a visitor typed is in it.
+pub(crate) struct Letter<'a> {
+    /// `EBC_SMTP_URL`.
+    pub(crate) smtp_url: &'a str,
+    /// `EBC_SEND_FROM`.
+    pub(crate) from: &'a str,
+    /// The recipient.
+    pub(crate) to: Address,
+    /// Subject line.
+    pub(crate) subject: String,
+    /// Plain-text body.
+    pub(crate) text: String,
+    /// `Date` header.
+    pub(crate) now_unix: i64,
+    /// Random token for the `Message-ID`.
+    pub(crate) message_token: String,
+}
+
+/// Sends a [`Letter`].
+pub(crate) async fn send_letter(letter: Letter<'_>, timeout: Duration) -> Result<(), MailError> {
+    let from: Mailbox =
+        letter.from.parse().map_err(|e| MailError::Config(format!("EBC_SEND_FROM: {e}")))?;
+    let date = UNIX_EPOCH + Duration::from_secs(u64::try_from(letter.now_unix).unwrap_or(0));
+    let message_id = format!("<{}@{}>", letter.message_token, from.email.domain());
+    let message = Message::builder()
+        .from(from)
+        .to(Mailbox::new(None, letter.to))
+        .subject(letter.subject)
+        .date(date)
+        .message_id(Some(message_id))
+        .singlepart(SinglePart::plain(letter.text))
+        .map_err(|e| MailError::Message(e.to_string()))?;
+    let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(letter.smtp_url)
+        .map_err(|e| MailError::Config(format!("EBC_SMTP_URL: {e}")))?
+        .timeout(Some(timeout))
+        .build::<Tokio1Executor>();
+    transport.send(message).await.map(|_| ()).map_err(|e| MailError::Transport(e.to_string()))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

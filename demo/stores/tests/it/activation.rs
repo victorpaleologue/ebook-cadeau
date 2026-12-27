@@ -2,7 +2,8 @@
 //! confirmation §4.4), and the webhooks the stores receive from eBook Cadeau.
 
 use crate::common::{
-    GRANDE_SECRET, Store, T0, World, gift_home, plain_client, post_webhook, sign_request,
+    GRANDE_SECRET, Store, T0, World, gift_home, plain_client, post_webhook, redirect_url, sign,
+    split_url,
 };
 use axum::http::StatusCode;
 use ebc_demo_stores::StoreKind;
@@ -184,18 +185,11 @@ async fn the_redirect_signature_is_verified() {
     }
 
     // A signature made with another partner's secret is worthless here.
-    let foreign = {
-        let sig = ebc_demo_stores::crypto::redirect_signature(
-            crate::common::SEPTANTE_SECRET,
-            &gift_id,
-            "GE-2026-000001",
-            T0,
-        );
-        format!(
-            "{}/cadeau/activer?ebc_gift={gift_id}&ebc_order=GE-2026-000001&ebc_ts={T0}&ebc_sig={sig}",
-            store.base
-        )
+    let page_url = format!("{}/cadeau/activer", store.base);
+    let link = |secret: &str, partner: &str, gift: &str| {
+        redirect_url(secret, partner, &page_url, gift, "GE-2026-000001", T0)
     };
+    let foreign = link(crate::common::SEPTANTE_SECRET, "septante", &gift_id);
     assert_eq!(visit(foreign).await.status, StatusCode::FORBIDDEN);
 
     // Missing or malformed parameters.
@@ -218,12 +212,7 @@ async fn the_redirect_signature_is_verified() {
     assert_eq!(problem(&bare).as_deref(), Some("no_activation"));
 
     // A correctly signed link for a gift this store never sold.
-    let sig =
-        ebc_demo_stores::crypto::redirect_signature(GRANDE_SECRET, "g_9999", "GE-2026-000001", T0);
-    let unknown = format!(
-        "{}/cadeau/activer?ebc_gift=g_9999&ebc_order=GE-2026-000001&ebc_ts={T0}&ebc_sig={sig}",
-        store.base
-    );
+    let unknown = link(GRANDE_SECRET, "grande-enseigne", "g_9999");
     let page = visit(unknown).await;
     assert_eq!(page.status, StatusCode::NOT_FOUND);
     assert_eq!(problem(&page).as_deref(), Some("unknown_gift"));
@@ -452,46 +441,48 @@ async fn webhooks_with_a_bad_signature_are_rejected() {
     let body =
         serde_json::to_vec(&json!({"event": "gift.cancelled", "gift_id": gift_id, "at": T0}))
             .unwrap();
-    let ts = T0.to_string();
-    let good = sign_request(GRANDE_SECRET, T0, "POST", "/webhooks/ebc", &body);
+    let host = split_url(&store.base).0;
+    let headers = |secret: &str, purpose: &str, method: &str, path: &str, body: &[u8], ts: i64| {
+        sign(secret, purpose, "grande-enseigne", &host, method, path, body, ts)
+    };
+    let hook = "/webhooks/ebc";
+    let good = headers(GRANDE_SECRET, "webhook", "POST", hook, &body, T0);
     let code = |(status, body): (StatusCode, Value)| {
         (status, body["error"]["code"].as_str().unwrap_or("").to_owned())
     };
     let unauthorized = |c: &str| (StatusCode::UNAUTHORIZED, c.to_owned());
 
     // Missing pieces.
-    assert_eq!(
-        code(post_webhook(&store.base, None, Some(&good), body.clone()).await),
-        unauthorized("missing_signature")
-    );
-    assert_eq!(
-        code(post_webhook(&store.base, Some(&ts), None, body.clone()).await),
-        unauthorized("missing_signature")
-    );
-    assert_eq!(
-        code(post_webhook(&store.base, Some(&ts), Some(&good[3..]), body.clone()).await),
-        unauthorized("missing_signature"),
-        "the v1= scheme prefix is required"
-    );
-    // Wrong secret, wrong method, wrong path, wrong body.
+    for missing in 0..good.len() {
+        let mut headers = good.clone();
+        headers.remove(missing);
+        assert_eq!(
+            code(post_webhook(&store.base, &headers, body.clone()).await),
+            unauthorized("malformed_signature")
+        );
+    }
+    // Wrong secret, purpose, method, path, body, time or host.
+    let mut later = good.clone();
+    later[2].1 = (T0 + 1).to_string();
     for forged in [
-        sign_request(crate::common::SEPTANTE_SECRET, T0, "POST", "/webhooks/ebc", &body),
-        sign_request(GRANDE_SECRET, T0, "GET", "/webhooks/ebc", &body),
-        sign_request(GRANDE_SECRET, T0, "POST", "/webhooks/other", &body),
-        sign_request(GRANDE_SECRET, T0, "POST", "/webhooks/ebc", b"{}"),
-        sign_request(GRANDE_SECRET, T0 + 1, "POST", "/webhooks/ebc", &body),
+        headers(crate::common::SEPTANTE_SECRET, "webhook", "POST", hook, &body, T0),
+        headers(GRANDE_SECRET, "link-request", "POST", hook, &body, T0),
+        headers(GRANDE_SECRET, "webhook", "GET", hook, &body, T0),
+        headers(GRANDE_SECRET, "webhook", "POST", "/webhooks/other", &body, T0),
+        headers(GRANDE_SECRET, "webhook", "POST", hook, b"{}", T0),
+        sign(GRANDE_SECRET, "webhook", "grande-enseigne", "x.example", "POST", hook, &body, T0),
+        later,
     ] {
         assert_eq!(
-            code(post_webhook(&store.base, Some(&ts), Some(&forged), body.clone()).await),
+            code(post_webhook(&store.base, &forged, body.clone()).await),
             unauthorized("bad_signature")
         );
     }
-    // A replayed (old) delivery, even correctly signed.
+    // An old delivery, even correctly signed.
     for skew in [-301, 301] {
-        let old = (T0 + skew).to_string();
-        let signature = sign_request(GRANDE_SECRET, T0 + skew, "POST", "/webhooks/ebc", &body);
+        let old = headers(GRANDE_SECRET, "webhook", "POST", hook, &body, T0 + skew);
         assert_eq!(
-            code(post_webhook(&store.base, Some(&old), Some(&signature), body.clone()).await),
+            code(post_webhook(&store.base, &old, body.clone()).await),
             unauthorized("stale_timestamp")
         );
     }
@@ -501,16 +492,18 @@ async fn webhooks_with_a_bad_signature_are_rejected() {
 
     // Correctly signed but not an event: 400, still nothing recorded.
     for garbage in [b"pas du json".to_vec(), b"{}".to_vec(), b"[1,2]".to_vec()] {
-        let signature = sign_request(GRANDE_SECRET, T0, "POST", "/webhooks/ebc", &garbage);
-        let answer = post_webhook(&store.base, Some(&ts), Some(&signature), garbage).await;
+        let signed = headers(GRANDE_SECRET, "webhook", "POST", hook, &garbage, T0);
+        let answer = post_webhook(&store.base, &signed, garbage).await;
         assert_eq!(code(answer), (StatusCode::BAD_REQUEST, "invalid_payload".to_owned()));
     }
     assert_eq!(store.snapshot()["webhooks"], json!([]));
 
     // The genuine one, at the edge of the time window, goes through.
     world.advance(300);
-    let (status, _) = post_webhook(&store.base, Some(&ts), Some(&good), body).await;
+    let (status, _) = post_webhook(&store.base, &good, body.clone()).await;
     assert_eq!(status, StatusCode::OK);
+    // …once.
+    assert_eq!(code(post_webhook(&store.base, &good, body).await), unauthorized("replayed"));
     assert_eq!(store.snapshot()["gifts"][0]["status"], "cancelled");
 }
 
@@ -524,9 +517,9 @@ async fn webhooks_are_not_accepted_without_a_partner_secret() {
         })
         .await;
     let body = b"{}".to_vec();
-    let signature = sign_request("", T0, "POST", "/webhooks/ebc", &body);
-    let (status, _) =
-        post_webhook(&store.base, Some(&T0.to_string()), Some(&signature), body).await;
+    let host = split_url(&store.base).0;
+    let signed = sign("", "webhook", "septante", &host, "POST", "/webhooks/ebc", &body, T0);
+    let (status, _) = post_webhook(&store.base, &signed, body).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "an empty secret must not validate anything");
 }
 

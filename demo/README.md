@@ -18,15 +18,18 @@ the user interface):
 * **Septante** — an independent store selling DRM-free, watermarked EPUBs with direct
   downloads (the way stores of the 7switch kind work). Gifts are `partner_file`: the store
   serves the file itself. When the recipient claims the gift, eBook Cadeau asks the store's
-  signed endpoint `GET /cadeau/fichier?ebc_gift=…&ebc_order=…&ebc_ts=…&ebc_sig=…`; the store
-  verifies the signature and its timestamp (≤ 900 s), stamps a copy for the recipient
-  **at that moment** with the order reference, keeps it in memory behind a random token
+  endpoint `GET /cadeau/fichier?ebc_gift=…&ebc_order=…&ebc_claim=…`, signed in its headers for
+  this purpose only (`crates/ebc-partner`, ±60 s, single use); the store stamps a copy for the
+  recipient **at that moment** with the order reference, keeps it in memory behind a random token
   for five minutes and answers the JSON download link of `docs/api.md` §4.5
   (`/cadeau/telechargement/{token}/{file}`). The recipient needs no account and the book
-  never passes through eBook Cadeau.
+  passes through eBook Cadeau only for Send to Kindle. File delivery and Send to Kindle are
+  **off by default**: Septante's entry in the server's registry enables them
+  (`partner_file = true`, `send_to_device = true`, `max_claims = 10`).
 * **Grande Enseigne** — a large cultural retailer whose eBooks live in an e-reader
   ecosystem account (the way a Fnac/Kobo-like pairing works). Gifts are `reseller_redirect`:
-  the recipient adds the book to their store account and their e-reader syncs it.
+  the recipient adds the book to their store account and their e-reader syncs it. This is the
+  default lane: its registry entry enables nothing.
 
 The **shelf** "Étagère des autrices (démo)" is not a demo crate but the real `ebc-shelf`
 (`crates/ebc-shelf/README.md`) in `multi` mode: authors sign in by an e-mail link, upload
@@ -103,7 +106,8 @@ A walk-through:
 6. **Host your own book** at the shelf (`http://127.0.0.1:8104`): "Se connecter" with any
    `…@exemple.fr` address, open the link on the webmail (`http://127.0.0.1:8105`), fill in
    the identification, upload an EPUB **you wrote** with the rights declaration, then
-   "Créer" a gift: the book page shows the code, the card PDFs (rendered by the server)
+   "Créer" a gift: the answer shows the code (the shelf does not keep it; "Afficher le code" asks
+   the server again), the card PDFs (rendered by the server)
    and a link to the card designer with the code filled in. Redeem it as in step 3. To see
    notice and action: report it at "Signaler un contenu" (the code printed on the card is a
    valid location), sign in as `moderation@exemple.fr` and decide at "Modération".
@@ -115,17 +119,16 @@ needs JavaScript, and the test hooks above expose the state.
 ## Running the pieces separately
 
 ```sh
-EBC_PARTNERS=crates/ebc-server/partners.dev.toml EBC_PRINTER_URL=http://127.0.0.1:8103 cargo run -p ebc-server
-EBC_SHELF_MODE=multi EBC_SHELF_OPERATOR_EMAIL=moderation@exemple.fr EBC_SHELF_PARTNER_SECRET=dev-secret-etagere-0123456789 \
-  EBC_SMTP_URL=smtp://127.0.0.1:2525 cargo run -p ebc-shelf    # needs an SMTP sink of your own on :2525
+EBC_DEV_MODE=1 EBC_PARTNERS=crates/ebc-server/partners.dev.toml EBC_PRINTER_URL=http://127.0.0.1:8103 cargo run -p ebc-server
+# the shelf: crates/ebc-shelf/README.md, "Run it" (needs an SMTP sink of your own)
 DEMO_TEST_HOOKS=1 EBC_PRINTER_URL=http://127.0.0.1:8103 cargo run -p ebc-demo-stores    # both stores
 DEMO_TEST_HOOKS=1 cargo run -p ebc-demo-printer
 ```
 
 The stores' and the shelf's default partner identifiers and secrets (`septante` /
 `grande-enseigne` / `etagere`, `dev-secret-…`) are those of `crates/ebc-server/partners.dev.toml`, whose `redirect_hosts`
-and webhook URLs are the stores' default addresses — so the three commands above work
-together unchanged. The stores read `EBC_URL` (default `http://127.0.0.1:8080`),
+and webhook URLs are the stores' default addresses — so the commands above work
+together unchanged. The secrets are published: `EBC_DEV_MODE=1` is what makes the server accept them. The stores read `EBC_URL` (default `http://127.0.0.1:8080`),
 `EBC_PRINTER_URL`, `DEMO_{SEPTANTE,GRANDE_ENSEIGNE}_{BIND,PUBLIC_URL,PARTNER_ID,PARTNER_SECRET,DELIVERY}`
 (`DELIVERY`: `partner_file` or `reseller_redirect`)
 and `DEMO_TEST_HOOKS`; the printer reads `DEMO_PRINTER_BIND`, `DEMO_PRINTER_TICK_MS` and
@@ -153,7 +156,7 @@ none of our own components is mocked:
 | The printed card: the order page's PDF is rendered (`pdftoppm`), its QR code decoded (`zbarimg`) and compared with the upper-cased claim URL, the printed code and address read back (`pdftotext`) and used to redeem on a simulated Kobo; reissued card; reseller card; formats and profiles | `tests/it/card.rs` |
 | "Printed and posted": the store sends the server's card to the printer, which accepts it; status callbacks; printer verdicts on a card with and without bleed (via a store's client and via the server's partner print orders, `docs/api.md` §4.6); fallback of a server without card renderer | `tests/it/printing.rs` |
 | A non-store partner standing in for the shelf (`partner_file` from its own file server): reveal date, status, reissue, cancel through the partner API; a download link on an undeclared host is refused, no claim counted, the device sent nowhere | `tests/it/shelf.rs` |
-| The real shelf: an author signs in with the link from the mail sink, identifies herself, uploads her EPUB with a declaration, makes a gift (card PDF from the server); a Kobo types the code, a PocketBook takes a pair code, both get the file byte for byte; a DRM'd EPUB is refused; an upheld notice turns the code to `410` and keeps the hash and the ISBN out; two upheld notices suspend; `own` mode refuses a second account; the §4.5 endpoint refuses forged, stale and foreign requests | `tests/it/etagere.rs` |
+| The real shelf: an author signs in with the link from the mail sink, identifies herself, uploads her EPUB with a declaration, makes a gift (card PDF from the server); a Kobo types the code, a PocketBook takes a pair code, both get the file byte for byte; a DRM'd EPUB is refused; a book with a trade ISBN waits for the operator's review; an upheld notice suspends the gifts (the page says so without a reason) and keeps the hash and the ISBN out; two upheld notices suspend; `own` mode refuses a second account; the §4.5 endpoint refuses forged, stale and foreign requests | `tests/it/etagere.rs` |
 | Typos, unknown codes and the rate limit, cancelled and reissued codes, tampered signatures, hostile text, misleading `User-Agent` + device chooser | `tests/it/negative.rs` |
 
 Keystroke costs of the device journeys are written to `target/tmp/keystrokes-*.txt`.

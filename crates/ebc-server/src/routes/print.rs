@@ -6,7 +6,11 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use super::{MAX_JSON_BYTES, parse_json};
+use crate::audit::AuditEvent;
+use crate::config::Partner;
 use crate::error::ApiError;
+use crate::outbound::read_capped;
+use crate::service::quota;
 use crate::state::AppState;
 use crate::store::{GiftRecord, PrintOrderRecord};
 
@@ -194,8 +198,13 @@ fn printer_refusal(status: StatusCode, answer: &serde_json::Value) -> ApiError {
 /// The printer's `4xx` answers come back as `422 preflight_failed` / `422
 /// printer_rejected` with the printer's code ([`printer_refusal`]); no answer, a `5xx` or
 /// an unusable answer is `502 printer_unavailable`.
+///
+/// The order is counted against the partner's quotas before it is sent and handed back
+/// when the printer refused it. Once it is accepted the uploaded card, which shows the
+/// code, the names and the message, is deleted.
 pub(crate) async fn place_print_order(
     state: &AppState,
+    partner: &Partner,
     gift: &GiftRecord,
     body: &[u8],
 ) -> Result<serde_json::Value, ApiError> {
@@ -214,10 +223,11 @@ pub(crate) async fn place_print_order(
     }
     let address = PostalAddress::from_json(&order.address)?;
     let quantity = order.quantity.unwrap_or(1);
-    if !(1..=1000).contains(&quantity) {
+    let most = partner.policy.print_copies_per_order;
+    if !(1..=most).contains(&quantity) {
         return Err(ApiError::unprocessable(
             "invalid_request",
-            "quantity must be between 1 and 1000",
+            format!("quantity must be between 1 and {most}"),
         ));
     }
     let printer = state.config.printer_url.as_deref().ok_or_else(|| {
@@ -257,43 +267,117 @@ pub(crate) async fn place_print_order(
         .mime_str("application/json")
         .map_err(ApiError::internal)?;
     let form = reqwest::multipart::Form::new().part("order", order_part).part("file", file);
-    let response =
-        state.http.post(format!("{printer}/v1/orders")).multipart(form).send().await.map_err(
-            |e| unavailable(format!("the print provider did not answer: {}", e.without_url())),
-        )?;
-    let printer_status = response.status();
-    let answer: serde_json::Value = match response.bytes().await {
-        Ok(bytes) if bytes.len() <= MAX_PRINTER_ANSWER_BYTES => {
-            serde_json::from_slice(&bytes).unwrap_or_default()
-        }
-        _ => serde_json::Value::Null,
+    let now = state.now();
+    let mark = format!("pending-{}", crate::codes::random_hex(state.entropy.as_ref(), 8)?);
+    let record = PrintOrderRecord {
+        order_id: mark.clone(),
+        product: order.product,
+        quantity,
+        created_at: now,
     };
+    state.db.update(|db| reserve_order(db, partner, &id, record, state))??;
+    let hand_back = || {
+        state.db.update(|db| {
+            if let Some(gift) = db.gifts.get_mut(&id) {
+                gift.print_orders.retain(|order| order.order_id != mark);
+            }
+        })
+    };
+
+    let sent = match state
+        .outbound
+        .request(reqwest::Method::POST, &format!("{printer}/v1/orders"))
+        .map_err(|error| error.to_string())
+    {
+        Ok(request) => request
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|error| crate::outbound::OutboundError::from(error).to_string()),
+        Err(error) => Err(error),
+    };
+    let mut response = match sent {
+        Ok(response) => response,
+        Err(error) => {
+            hand_back()?;
+            return Err(unavailable(format!("the print provider did not answer: {error}")));
+        }
+    };
+    let printer_status = response.status();
+    let answer: serde_json::Value = read_capped(&mut response, MAX_PRINTER_ANSWER_BYTES)
+        .await
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
     if printer_status.is_client_error() {
+        hand_back()?;
         return Err(printer_refusal(printer_status, &answer));
     }
-    let order_id = answer
-        .get("order_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|_| printer_status.is_success());
+    let order_id =
+        printer_text(answer.get("order_id"), 128).filter(|_| printer_status.is_success());
     let Some(order_id) = order_id else {
+        hand_back()?;
         return Err(unavailable(format!("the print provider answered {printer_status}")));
     };
-    let record = PrintOrderRecord {
-        order_id: order_id.to_owned(),
-        product: order.product,
-        created_at: state.now(),
-    };
-    state.db.update(|db| {
-        if let Some(gift) = db.gifts.get_mut(&id) {
-            gift.print_orders.push(record);
+    let kept = state.db.update(|db| {
+        let Some(gift) = db.gifts.get_mut(&id) else { return };
+        if let Some(order) = gift.print_orders.iter_mut().find(|order| order.order_id == mark) {
+            order.order_id.clone_from(&order_id);
         }
-    })?;
+        gift.card_pdf_at = None;
+        let card = gift.card_pdf.take();
+        let event = AuditEvent {
+            detail: Some(format!("{quantity} copies")),
+            ..AuditEvent::of_gift("gift.printed", now, gift)
+        };
+        db.released.extend(card.map(|blob| blob.sha256));
+        db.log(event);
+    });
+    if let Err(error) = kept {
+        // The printer has the order: saying otherwise would have it placed twice. It stays
+        // counted under its provisional mark.
+        tracing::error!(gift = %id, order = %order_id, %error, "an accepted print order was not recorded");
+    }
     Ok(serde_json::json!({
         "order_id": order_id,
         "status": answer.get("status").cloned().unwrap_or_else(|| "accepted".into()),
         "price_cents": answer.get("price_cents").cloned().unwrap_or_default(),
         "currency": answer.get("currency").cloned().unwrap_or_else(|| "EUR".into()),
     }))
+}
+
+/// Counts a print order against the quotas of the gift and of the partner.
+fn reserve_order(
+    db: &mut crate::store::Db,
+    partner: &Partner,
+    gift_id: &str,
+    record: PrintOrderRecord,
+    state: &AppState,
+) -> Result<(), ApiError> {
+    let today: Vec<u32> = db
+        .gifts
+        .values()
+        .filter(|gift| gift.partner.as_deref() == Some(partner.id.as_str()))
+        .flat_map(|gift| &gift.print_orders)
+        .filter(|order| record.created_at.saturating_sub(order.created_at) < 86_400)
+        .map(|order| order.quantity)
+        .collect();
+    if today.len() >= partner.policy.print_orders_per_day as usize {
+        return Err(quota("print_orders_per_day"));
+    }
+    let copies = today.iter().fold(record.quantity, |sum, n| sum.saturating_add(*n));
+    if copies > partner.policy.print_copies_per_day {
+        return Err(quota("print_copies_per_day"));
+    }
+    let gift = db.gifts.get_mut(gift_id).ok_or_else(|| ApiError::not_found("no such gift"))?;
+    if gift.print_orders.len() >= state.config.max_print_orders_per_gift as usize {
+        return Err(ApiError::conflict(
+            "print_order_limit",
+            "this gift was printed as often as allowed",
+        ));
+    }
+    gift.print_orders.push(record);
+    Ok(())
 }
 
 #[cfg(test)]

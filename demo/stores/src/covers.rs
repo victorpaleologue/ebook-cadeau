@@ -347,7 +347,7 @@ mod tests {
     }
 
     fn parse_hex(color: &str) -> [u8; 3] {
-        let v = crate::crypto::unhex(color.trim_start_matches('#')).unwrap();
+        let v = ebc_partner::unhex(color.trim_start_matches('#')).unwrap();
         [v[0], v[1], v[2]]
     }
 

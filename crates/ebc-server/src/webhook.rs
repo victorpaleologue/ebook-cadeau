@@ -2,12 +2,14 @@
 //!
 //! An event is written to the outbox (so it survives a restart), then delivered by a
 //! background task: `POST {webhook_url}` with the JSON event, signed like a partner
-//! request (§4.1) with a fresh timestamp on every attempt. Anything but a `2xx` answer is
+//! request (§4.1) with a fresh timestamp and nonce on every attempt. Anything but a `2xx` answer is
 //! retried with exponential backoff ([`WebhookPolicy`](crate::config::WebhookPolicy));
 //! after the last attempt the event is dropped and logged. Events may arrive more than
 //! once and out of order: receivers must be idempotent (each event carries an `id`).
 
 use std::time::Duration;
+
+use ebc_partner::{Purpose, Request, Signer};
 
 use crate::codes;
 use crate::state::AppState;
@@ -34,9 +36,21 @@ impl AppState {
         })
         .to_string();
         let record = WebhookRecord { partner: partner.id.clone(), body, created_at: now };
-        if let Err(error) = self.db.update(|db| db.webhooks.insert(id.clone(), record)) {
-            tracing::error!(%error, "could not queue a webhook");
-            return;
+        let limit = partner.policy.pending_webhooks as usize;
+        let queued = self.db.update(|db| {
+            let waiting = db.webhooks.values().filter(|w| w.partner == partner.id).count();
+            (waiting < limit).then(|| db.webhooks.insert(id.clone(), record))
+        });
+        match queued {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                tracing::warn!(partner = %partner.id, "webhook dropped: too many are waiting");
+                return;
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not queue a webhook");
+                return;
+            }
         }
         self.spawn_delivery(id);
     }
@@ -82,29 +96,32 @@ async fn deliver(state: AppState, id: String) {
             state.forget_webhook(&id);
             return;
         };
-        let path_and_query = match url.query() {
-            Some(query) => format!("{}?{query}", url.path()),
-            None => url.path().to_owned(),
+        let target = Request::target_of(&url);
+        let mut nonce = [0u8; 16];
+        if state.entropy.fill(&mut nonce).is_err() {
+            return;
+        }
+        let body = record.body.as_bytes();
+        let request =
+            Request::new(Purpose::Webhook, &partner.id, &target, "POST", body, state.now(), &nonce);
+        let outcome = match (
+            Signer::Shared(partner.keys.current().clone()).sign(&request),
+            state.outbound.request(reqwest::Method::POST, url.as_str()),
+        ) {
+            (Ok(headers), Ok(mut post)) => {
+                for (name, value) in headers.pairs() {
+                    post = post.header(name, value);
+                }
+                post.timeout(Duration::from_millis(policy.timeout_ms.max(1)))
+                    .header("Content-Type", "application/json")
+                    .body(record.body.clone())
+                    .send()
+                    .await
+                    .map_err(|error| crate::outbound::OutboundError::from(error).to_string())
+            }
+            (Err(error), _) => Err(error.to_string()),
+            (_, Err(error)) => Err(error.to_string()),
         };
-        let timestamp = state.now();
-        let signature = codes::request_signature(
-            &partner.secret,
-            timestamp,
-            "POST",
-            &path_and_query,
-            record.body.as_bytes(),
-        );
-        let outcome = state
-            .http
-            .post(url)
-            .timeout(Duration::from_millis(policy.timeout_ms.max(1)))
-            .header("Content-Type", "application/json")
-            .header("X-EBC-Partner", &partner.id)
-            .header("X-EBC-Timestamp", timestamp.to_string())
-            .header("X-EBC-Signature", signature)
-            .body(record.body.clone())
-            .send()
-            .await;
         match outcome {
             Ok(response) if response.status().is_success() => {
                 state.forget_webhook(&id);
@@ -114,8 +131,6 @@ async fn deliver(state: AppState, id: String) {
                 tracing::warn!(event = %id, attempt, status = %response.status(), "webhook refused");
             }
             Err(error) => {
-                // Webhook URLs may carry credentials or tokens in their query: not logged.
-                let error = error.without_url();
                 tracing::warn!(event = %id, attempt, %error, "webhook not delivered");
             }
         }

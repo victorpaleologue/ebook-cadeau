@@ -11,6 +11,8 @@ use serde::Serialize;
 
 use crate::assets::Assets;
 use crate::catalogue::{self, Book};
+use ebc_partner::{CoreInbox, Keyring, Secret, SecretPolicy};
+
 use crate::config::{GiftDelivery, StoreConfig};
 use crate::crypto;
 use crate::error::StoreError;
@@ -522,10 +524,14 @@ pub struct AppState {
     pub assets: Result<&'static Assets, StoreError>,
     /// Client of the eBook Cadeau partner API, when configured.
     pub partner: Option<PartnerClient>,
+    /// Checks what eBook Cadeau sends: link requests, activation redirects, webhooks.
+    pub inbox: Option<CoreInbox>,
     /// Client of the print provider, when configured.
     pub printer: Option<PrinterClient>,
     /// Problems found while building the collaborators' clients (shown on the home page).
     pub startup_warnings: Vec<String>,
+    /// Key of [`account_ref`](AppState::account_ref): the store's own, never shared.
+    account_key: [u8; 32],
     inner: Mutex<Inner>,
 }
 
@@ -552,10 +558,18 @@ impl AppState {
     pub fn new(config: StoreConfig) -> Arc<Self> {
         let mut startup_warnings = Vec::new();
         let partner = config.partner.as_ref().and_then(|p| {
-            PartnerClient::new(p, config.clock.clone(), config.http_timeout)
+            PartnerClient::new(p, config.clock.clone(), config.entropy.clone(), config.http_timeout)
                 .map_err(|e| startup_warnings.push(e.to_string()))
                 .ok()
         });
+        let inbox = config.partner.as_ref().and_then(|p| {
+            let secret = Secret::parse(&p.secret, SecretPolicy::Development).ok()?;
+            CoreInbox::new(&p.partner_id, &config.public_url, Keyring::new(secret)).ok()
+        });
+        let mut account_key = [0u8; 32];
+        if let Err(e) = config.entropy.fill(&mut account_key) {
+            startup_warnings.push(e.to_string());
+        }
         let printer = config.printer_url.as_ref().and_then(|url| {
             PrinterClient::new(url, config.http_timeout)
                 .map_err(|e| startup_warnings.push(e.to_string()))
@@ -564,6 +578,8 @@ impl AppState {
         Arc::new(Self {
             assets: Assets::get(),
             partner,
+            inbox,
+            account_key,
             printer,
             startup_warnings,
             config,
@@ -1126,11 +1142,10 @@ impl AppState {
     }
 
     /// The opaque `account_ref` quoted to eBook Cadeau for `email`: stable per account,
-    /// not reversible to the address.
+    /// not reversible to the address, not even by eBook Cadeau (the key is the store's own).
     #[must_use]
     pub fn account_ref(&self, email: &str) -> String {
-        let key = self.config.partner.as_ref().map_or("", |p| p.secret.as_str());
-        let mac = crypto::hmac_sha256(key.as_bytes(), format!("account:{email}").as_bytes());
+        let mac = crypto::hmac_sha256(&self.account_key, format!("account:{email}").as_bytes());
         format!("acct_{}", &crypto::hex(&mac)[..24])
     }
 
@@ -1206,7 +1221,7 @@ mod tests {
         let mut config = StoreConfig::new(StoreKind::GrandeEnseigne)
             .with_clock(Clock::fixed(1_794_441_600))
             .with_entropy(Entropy::deterministic(1))
-            .with_partner("http://127.0.0.1:9", "ge", "secret");
+            .with_partner("http://127.0.0.1:9", "ge", "secret-0123456789");
         config.password_iterations = 10;
         AppState::new(config)
     }

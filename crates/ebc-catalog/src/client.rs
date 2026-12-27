@@ -129,6 +129,9 @@ impl Client {
     pub fn new(config: ClientConfig) -> Result<Self, ClientError> {
         // reqwest is built without a TLS crypto provider of its own; install ring once.
         // An error only means another part of the program installed one already.
+        // rustls prefers its other provider for post-quantum key exchange; that one needs a C
+        // toolchain, which this project does not allow (CLAUDE.md, rule 3).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let redirects = reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {

@@ -21,7 +21,7 @@ recipient's e-reader in a few steps.
 
 ```sh
 cargo run -p ebc-demo-integration --bin ebc-demo     # server, two fictional stores, the shelf, printer
-scripts/build-wasm.sh && EBC_WEB_DIR=web cargo run -p ebc-server   # card designer at /app/
+scripts/build-wasm.sh && EBC_DEV_MODE=1 EBC_WEB_DIR=web cargo run -p ebc-server   # card designer at /app/
 cargo run -p ebc-cli -- card --title "Les Vagues du soir" --author "Jeanne Roy" \
     --random-code --base-url https://ebk.example --typographic -o card.pdf
 ```

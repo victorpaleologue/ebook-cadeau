@@ -5,13 +5,12 @@
 //! partner with a signed request and hands it over through a download session; the
 //! reading system opens it, asks for the passphrase and fetches the publication.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
-use axum::extract::{Query, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{OriginalUri, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use ebc_demo_ereaders::fixtures::EpubBuilder;
@@ -20,39 +19,39 @@ use ebc_demo_ereaders::{
     SimulatedLcpReader, SimulatedLicenceBuilder,
 };
 use ebc_demo_integration::{T0, World};
-use ebc_server::Partner;
 use serde_json::json;
 
-use crate::support::{assert_lint_clean, browser, sha256_hex};
+use crate::support::{assert_lint_clean, browser, inbox, sha256_hex, third_partner};
 
 const PARTNER_ID: &str = "librairie-lcp";
 const PARTNER_SECRET: &str = "in-test-secret-librairie-lcp-0123456789";
 const PASSPHRASE: &str = "horla-1887";
 
-/// The in-test licence provider: `GET /licence` (signed like a redemption redirect,
-/// `docs/api.md` §4.3) and `GET /pub/le-horla.epub` (the "protected" publication).
+/// The in-test licence provider: `GET /licence` (signed by the core, `docs/api.md` §4.5) and `GET /pub/le-horla.epub` (the "protected" publication).
 #[derive(Clone)]
 struct Provider {
     base: String,
     publication: Arc<Vec<u8>>,
     licences_issued: Arc<AtomicUsize>,
+    inbox: Arc<ebc_partner::CoreInbox>,
 }
 
 async fn licence(
     State(provider): State<Provider>,
-    Query(query): Query<HashMap<String, String>>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
 ) -> Response {
-    let field = |name: &str| query.get(name).map(String::as_str).unwrap_or("");
-    let (gift, order, signature) = (field("ebc_gift"), field("ebc_order"), field("ebc_sig"));
-    let Ok(ts) = field("ebc_ts").parse::<i64>() else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let genuine =
-        signature == ebc_server::codes::redirect_signature(PARTNER_SECRET, gift, order, ts);
-    // The test's clock never leaves the first hour after T0.
-    if !genuine || !(T0..T0 + 3600).contains(&ts) {
-        return StatusCode::FORBIDDEN.into_response();
+    let header = |name: &'static str| headers.get(name).and_then(|v| v.to_str().ok());
+    let path = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or_default();
+    // The test's clock moves little: any second of the first hour after T0 will do.
+    let at = header("x-ebc-timestamp").and_then(|t| t.parse().ok()).unwrap_or(0);
+    if !(T0..T0 + 3600).contains(&at) {
+        return StatusCode::UNAUTHORIZED.into_response();
     }
+    let Ok(request) = provider.inbox.licence_request(path, header, at) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let order = request.order_ref;
     let n = provider.licences_issued.fetch_add(1, Ordering::SeqCst) + 1;
     let document = SimulatedLicenceBuilder::new(
         &format!("lic-{order}-{n}"),
@@ -74,8 +73,10 @@ async fn publication(State(provider): State<Provider>) -> Response {
 
 async fn start_provider() -> Provider {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
     let provider = Provider {
-        base: format!("http://{}", listener.local_addr().unwrap()),
+        inbox: Arc::new(inbox(PARTNER_ID, PARTNER_SECRET, &base)),
+        base,
         publication: Arc::new(
             EpubBuilder::new("Le Horla", "Guy de Maupassant").with_lcp_marker().build(),
         ),
@@ -92,15 +93,8 @@ async fn start_provider() -> Provider {
 #[tokio::test]
 async fn a_licence_gift_is_fetched_from_the_partner_and_opened_by_an_lcp_reader() {
     let provider = start_provider().await;
-    let host = provider.base.trim_start_matches("http://").to_owned();
     let world = World::builder()
-        .partner(Partner {
-            id: PARTNER_ID.to_owned(),
-            name: "Librairie LCP (démo)".to_owned(),
-            secret: PARTNER_SECRET.to_owned(),
-            webhook_url: None,
-            redirect_hosts: vec![host],
-        })
+        .partner(third_partner(PARTNER_ID, "Librairie LCP (démo)", PARTNER_SECRET, &provider.base))
         .start()
         .await
         .unwrap();

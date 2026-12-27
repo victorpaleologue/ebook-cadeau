@@ -234,6 +234,9 @@ impl Http {
         // reqwest is built with `rustls-no-provider` (shared with demo/stores): a process-wide
         // crypto provider must exist before any client is built, or reqwest panics. Installing
         // twice is harmless (the second call returns an error we ignore).
+        // rustls prefers its other provider for post-quantum key exchange; that one needs a C
+        // toolchain, which this project does not allow (CLAUDE.md, rule 3).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let mut builder = reqwest::Client::builder()
             .user_agent(user_agent)

@@ -182,6 +182,8 @@ pub struct CardRequest {
     /// The rights basis the partner declared for that cover. With
     /// [`CoverRights::None`] the cover must not be printed.
     pub cover_rights: CoverRights,
+    /// Credit of the cover (illustrator, photographer), printed with it.
+    pub cover_credit: Option<String>,
     /// When the gift expires, if it does (printed on the card).
     pub expires_unix: Option<i64>,
     /// Card size.

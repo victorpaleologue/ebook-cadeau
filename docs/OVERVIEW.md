@@ -31,14 +31,15 @@ by a professional printer, and folds at two creases around the spine.
 | **Reseller-integrated** (the main business case) | An eBook store adds an "Offer this eBook" option at checkout | The store keeps the content, the DRM and the customer account. eBook Cadeau issues the code, renders the card and sends the recipient back to the store to claim the book — or, for a store that serves DRM-free files, redirects the recipient's device to a short-lived download link the store issues on each claim (`partner_file`) |
 | **Standalone** | Authors, publishers, individuals | Only for files the person may distribute (own work, public domain, open licence, or as a licensed distributor), and only through a **shelf**: a separate service that hosts those files and is registered with eBook Cadeau exactly like a store (`crates/ebc-shelf`; see below). Covers need a declared rights basis |
 
-**Two services (owner decision, contract v0.3).** The core eBook Cadeau service — codes,
+**Two services (owner decision).** The core eBook Cadeau service — codes,
 cards, redemption pages — **never holds a book file**. A file is only ever served by a
 registered partner: a store, or the shelf. Whoever stores users' files is a hosting
 provider with DSA duties (notice and action, statements of reasons, a repeat-infringer
 policy) and a fragile liability exemption when it knows which work each file is
 (`docs/research/09` §2.6, §3); those duties sit with the shelf, while the core keeps gift
-records only, with a contact point and short retention (names and message deleted 12
-months after the first claim). Details: `docs/architecture.md` §1.1, `docs/api.md` §3 and
+records only, with a contact point, a notice form and short retention (names and message deleted
+12 months after the first claim, 24 months after the creation of a gift nobody claimed). Handing a
+file to whoever holds the card, and Send to Kindle, are off until enabled for a partner. Details: `docs/architecture.md` §1.1, `docs/api.md` §3 and
 §4.5.
 
 **The shelf** (`crates/ebc-shelf`, done 2026-11-12) is that second service: run by an
@@ -132,13 +133,14 @@ code runs on the server, in the command line and in the browser.
 | `ebc-fontid` | Identifies the typeface of a cover's title from the image (classical image analysis, no AI model) and suggests the closest open font |
 | `ebc-spine` | Designs the 10 mm spine: flat colour from the cover, title and author typeset along it |
 | `ebc-card` | Composes the whole card (both pages) and enforces the rights and print rules |
+| `ebc-partner` | The partner protocol: signed requests, redirects, link requests and webhooks, one key per purpose, Ed25519, key rotation. Shared by the core, the shelf and the demo stores; samples in PHP and Node |
 | `ebc-epub` | Checks for a service that stores eBook files (the shelf, not the core): EPUB/PDF sniffing behind a size limit, DRM refusal, rights declaration, the package metadata (ISBNs inside the file), safe file names |
 
 ### 3.2 The programs
 
 | Program | What it is |
 |---|---|
-| `ebc-server` | The core web service: redemption pages, partner API (stores and shelves), OPDS feeds, pairing, send-to-device, print orders, serving the web app at `/app/`. No file hosting, no creator API. One binary, configured by environment variables (`crates/ebc-server/README.md`) |
+| `ebc-server` | The core web service: redemption pages, partner API (stores and shelves: gifts, suspension, ISBN blocks, export), event log, OPDS feeds, pairing, send-to-device, print orders, serving the web app at `/app/`. No file hosting, no creator API. One binary, configured by environment variables (`crates/ebc-server/README.md`) |
 | `ebc` (`ebc-cli`) | Command line: `isbn`, `lookup`, `cover`, `fontid`, `card`, `preflight`, `qr` |
 | `ebc-shelf` | The shelf: hosts rights holders' files and creates their gifts as a partner of the core; accounts by e-mail link, upload gate, notice and action, statements of reasons, repeat-infringer policy, retention (`crates/ebc-shelf/README.md`) |
 | `ebc-wasm` + `web/` | The **card designer** in the browser: type or look up a book, choose the cover and spine, write the message, preview both sides live, download the PDF — generated on the user's device, no cookies, no trackers. When `config.json` names a shelf it offers "Host your own book on ‹shelf›" as a link (the shelf owns uploads); a shelf's gift links open it with the code, title and author filled in |
@@ -176,7 +178,7 @@ property; e-reader pages need no JavaScript; legally conservative defaults.
 | Unit and property tests | Each crate's logic, including hostile input (malformed PDFs, fonts, images, HTML) |
 | PDF validation | Generated cards pass our preflight and independent tools: qpdf, pdffonts, Ghostscript, MuPDF; the QR code is decoded back from the rendered page |
 | 27 integration journeys (`demo/integration`) | The real server, both stores, the shelf, the printer and simulated devices talking over HTTP: checkout → card → redemption on each device type, account sync, printing, an author's upload on the shelf → gift → Kobo and PocketBook, takedown and suspension, and the failure paths |
-| 13 browser tests (`e2e/`) | The same journeys in Chromium, including e-reader browsers and the shelf's pages with JavaScript off, and the designer app |
+| 15 browser tests (`e2e/`) | The same journeys in Chromium, including e-reader browsers and the shelf's pages with JavaScript off, and the designer app |
 | Web package tests | The PDF made in the browser is **byte-identical** to the one made natively |
 | Print check | Every format × print profile rendered and validated |
 
@@ -309,7 +311,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 EBC_WEB_DIR=web cargo run -p ebc-demo-integration --bin ebc-demo
 
 # The card designer (build the WebAssembly first), served at http://127.0.0.1:8080/app/
-scripts/build-wasm.sh && EBC_WEB_DIR=web cargo run -p ebc-server
+scripts/build-wasm.sh && EBC_DEV_MODE=1 EBC_WEB_DIR=web cargo run -p ebc-server
 
 # A card from the command line, then check it
 cargo run -p ebc-cli -- card --title "Les Vagues du soir" --author "Jeanne Roy" \
@@ -363,7 +365,7 @@ hosts for the live catalogue tests (`docs/STATUS.md`, "Owner actions").
 | `README.md` | Short introduction and quick start |
 | `docs/STATUS.md` | Exact state, check results, known gaps, decisions to veto, owner actions |
 | `docs/architecture.md` | Design principles and the contract of every crate |
-| `docs/api.md` | The HTTP contract (v0.3): redemption pages, partner API with `partner_file` delivery and print orders, printer interface, configuration |
+| `docs/api.md` | The HTTP contract (v0.4), with an integration guide for stores: redemption pages, partner API with `partner_file` delivery and print orders, printer interface, configuration |
 | `docs/ci.md` | What CI runs, the review process, Dependabot, how to run everything locally |
 | `docs/research/` | The twelve studies, their fact-check reports and the researchers' notes |
 | `docs/business/` | Business model report, results and charts |

@@ -1,0 +1,99 @@
+> **Modèle de travail, non relu par un avocat. Ne pas signer en l'état.** Projet au 27 décembre 2026.
+
+# eBook Cadeau, pour un éditeur
+
+## L'idée
+
+Un livre numérique s'offre mal : rien à emballer, rien à poser sur l'étagère. eBook Cadeau en fait un objet : une
+carte de la taille d'un livre, avec un dos de 10 mm, le titre, un mot personnel et un code. L'acheteur la prend chez
+**votre revendeur** ; la personne qui la reçoit saisit le code et obtient le livre **de ce même revendeur**.
+
+**Le circuit ne change pas.** Le revendeur vend au prix que vous fixez, garde le fichier et la protection, et déclare la
+vente. Nous fabriquons le code, la carte et la page d'accueil. Nous ne vendons pas le livre et n'en stockons aucun.
+
+## Ce que cela vous rapporte
+
+- Le prix habituel d'une vente à l'unité, déclarée **à la date d'achat**, que le code soit utilisé ou non.
+- Aucune part prélevée sur le livre : notre service est payé par le revendeur, sur sa marge.
+- Une présence matérielle du titre, en texte ou avec votre couverture si vous le voulez.
+- Si votre revendeur l'accepte, un état des cadeaux sur vos titres, à rapprocher de ses relevés.
+
+## Ce que cela ne vous rapporte pas, ou pas encore
+
+- **Aucun volume prouvé.** Nous n'avons ni vente réelle ni partenaire. Certains cadeaux remplaceront un achat
+  qui aurait eu lieu de toute façon.
+- Pas de nom ni de contact des lecteurs : nous ne vous en fournirons pas.
+- Pas de protection nouvelle : la carte ne rend pas un fichier plus sûr.
+
+## Ce que nous vous demandons
+
+| Votre cas | À faire |
+|---|---|
+| Votre revendeur a déjà le droit de vendre à offrir, carte en texte | **Rien** |
+| Son contrat ne le dit pas | Vous ou votre distributeur : [une lettre d'une page](01-lettre-distributeur-ou-editeur.md), une fois pour tous les titres |
+| Vous voulez votre couverture sur la carte | [Une autre page](02-lettre-couverture.md), après avoir vérifié ce que l'illustrateur ou l'agence vous a cédé |
+| Vous voulez retirer un titre | Un courriel avec l'ISBN ou votre préfixe |
+
+Nous ne savons pas si vos contrats actuels suffisent : nous ne les avons pas lus. Votre revendeur doit nous le garantir.
+
+## Ce que nous nous engageons à garantir, dans le contrat avec votre revendeur
+
+1. Remise sur un **compte** chez le revendeur par défaut. Le téléchargement sans compte n'est ouvert que si le
+   revendeur l'active par écrit et en a le droit.
+2. Dans ce cas, **1 à 10 téléchargements** par cadeau, 5 par défaut, avec des liens de courte durée.
+3. **Retrait** d'un titre ou d'un préfixe au plus tard le jour ouvré suivant votre demande ; en urgence, les cadeaux
+   non encore remis sont bloqués aussi.
+4. **Jamais** de contournement d'une protection, d'usage de vos livres ou couvertures pour l'intelligence
+   artificielle, ni de démarchage des lecteurs.
+5. Pas de couverture imprimée sans base de droits déclarée ; pas de logo ; pas de recadrage.
+6. Les cadeaux vendus sont servis au moins cinq ans, même si le contrat avec le revendeur s'arrête.
+
+## Où nous en sommes, franchement
+
+Le logiciel existe et il est public. Il n'est **pas en service**. Plusieurs des engagements ci-dessus dépendent encore de
+développements (modes activés un par un, limite réglable, blocage par ISBN, état exportable). L'exploitant n'est
+pas encore constitué en société. Il n'a pas d'assurance, pas d'hébergeur choisi, pas d'audit par un tiers, et aucun avocat n'a
+relu ces documents. Rien n'a été essayé avec un vrai revendeur ni une vraie liseuse. Tout cela doit être réglé ou montré au
+revendeur avant le premier cadeau réel.
+
+## Questions sceptiques
+
+**N'est-ce pas de la revente de livres numériques d'occasion ?** Non. L'acheteur ne transmet pas un exemplaire qu'il
+possède : le revendeur vend un livre neuf et le remet directement au lecteur. Rien ne permet de déposer un livre acheté dans
+le service des librairies.
+
+**Un seul achat peut-il servir à dix personnes ?** Sur un compte, non : le livre va sur un seul compte. Sans compte, celui qui
+tient la carte télécharge, dans la limite choisie ; et un fichier sans DRM peut être copié ensuite, comme après toute vente
+sans DRM. Si ce risque vous gêne, n'acceptez que le mode compte.
+
+**Le fichier passe-t-il chez vous ?** Il n'y est jamais stocké. Il traverse notre mémoire dans un seul cas : l'envoi par courriel
+vers une liseuse, fermé par défaut, ouvert seulement si le revendeur l'active et en a le droit.
+
+**Pouvez-vous retrouver l'origine d'une fuite ?** Pas nous. Si votre revendeur marque ses fichiers, le marquage mène à une
+commande, pas forcément au lecteur.
+
+**Comment savoir que toutes les ventes sont déclarées ?** L'état des cadeaux permet un recoupement, avec l'accord du
+revendeur. Il ne prouve pas la déclaration. Vos droits de contrôle habituels restent votre garantie.
+
+**Et le prix unique ?** Le livre est vendu au prix public, sans remise. La carte à imprimer est gratuite ; la carte imprimée est
+une option payante. Nous pensons ce montage régulier, mais ni le Médiateur du livre ni un juge ne s'est prononcé, à notre
+connaissance.
+
+**Et si vous disparaissez ?** C'est le vrai point faible : l'adresse sur la carte est la nôtre. Le revendeur garde donc les codes
+et peut remettre le livre lui-même. Nous devons aussi mettre en place un dépôt chez un tiers, un nom de domaine payé d'avance
+et une reprise par le revendeur. Ces protections ne sont pas encore en place, et leur effet en cas de liquidation reste à
+faire confirmer.
+
+**Hébergez-vous des livres déposés par des inconnus ?** Non. Un service séparé, l'« étagère », permettra à un auteur ou à un
+éditeur d'offrir ses propres livres. Son ouverture à plusieurs déposants n'est pas commercialisée ; nous vous préviendrions avant.
+
+**Pourquoi signer maintenant ?** Rien ne presse. Le plus utile serait d'essayer avec quelques titres et un revendeur que vous
+connaissez, en mode compte, puis de regarder les chiffres.
+
+Contact : [À COMPLÉTER]
+
+---
+
+*Notes internes de rédaction, à retirer avant envoi : ne pas ajouter de volume, de partenaire ni le mot « conforme ». Mettre à
+jour « Où nous en sommes » avant chaque envoi. Règles : [étude de droit français](../01-etude-droit-francais.md), § D. Prix
+unique : loi n° 2011-590 **[E]/[M]** ; absence d'épuisement : CJUE,* Tom Kabinet*, C-263/18 **[S]**.*

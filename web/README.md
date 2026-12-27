@@ -80,10 +80,10 @@ strings come from the package (`i18n_catalog`).
 
 `/app/#code=XXXX-XXXX-XXXX&title=…&author=…&lang=fr` opens the designer with the code
 entered ("I already have a code"), the title and the author filled in, in that language
-(values percent-encoded). This is what a shelf's gift list links to. The values are
-read from the URL **fragment**, which browsers never send to a server, so the code (a
-bearer secret) stays out of every access log; the same names in the query string are
-accepted too. Once read, they are removed from the address bar. The claim-URL base is the
+(values percent-encoded). This is what a shelf links to on the page that shows a gift's
+code. The values are read from the URL **fragment**, which browsers never send to a server.
+The code (a bearer secret) is read from nowhere else, so that no link puts it in an access
+log; the other names are accepted in the query string too. Once read, they are removed from the address bar. The claim-URL base is the
 designer's own origin when it is served by the core under `/app/`.
 
 Catalogue base URLs are taken from `config.json` only: a relay of the deployment or a

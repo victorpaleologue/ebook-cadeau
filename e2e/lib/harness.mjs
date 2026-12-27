@@ -155,7 +155,7 @@ export async function startConstellation({ webApp = false } = {}) {
       // ebc-server logs to stderr only: poll its port instead of reading a banner.
       const child = spawn(binary('ebc-server'), [], {
         cwd: ROOT,
-        env: { ...process.env, EBC_BIND: `127.0.0.1:${port}`, EBC_PUBLIC_URL: `http://127.0.0.1:${port}`, EBC_DATA_DIR: data, EBC_WEB_DIR: join(ROOT, 'web'), RUST_LOG: 'warn' },
+        env: { ...process.env, EBC_DEV_MODE: '1', EBC_BIND: `127.0.0.1:${port}`, EBC_PUBLIC_URL: `http://127.0.0.1:${port}`, EBC_DATA_DIR: data, EBC_WEB_DIR: join(ROOT, 'web'), RUST_LOG: 'warn' },
         stdio: ['ignore', 'ignore', 'pipe'],
       });
       children.add(child);

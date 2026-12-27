@@ -1,6 +1,9 @@
 //! Outgoing mail: sign-in links, notice acknowledgements, decisions and statements of
 //! reasons. Plain text only; addresses are validated before they get here
 //! ([`crate::config::normalise_email`]), so nothing can inject a header.
+//!
+//! Errors carry the kind of failure only: SMTP servers like to quote the address, which has
+//! no place in a log.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -39,6 +42,25 @@ pub enum MailError {
     Transport(String),
 }
 
+/// The kind of an SMTP failure, without the server's words.
+fn describe(error: &lettre::transport::smtp::Error) -> String {
+    let kind = if error.is_permanent() {
+        "refused by the server"
+    } else if error.is_transient() {
+        "temporarily refused by the server"
+    } else if error.is_timeout() {
+        "timeout"
+    } else if error.is_tls() {
+        "TLS failure"
+    } else {
+        "no usable connection"
+    };
+    match error.status() {
+        Some(code) => format!("{kind} ({code})"),
+        None => kind.to_owned(),
+    }
+}
+
 /// The future a [`Mailer`] returns.
 pub type MailFuture<'a> = Pin<Box<dyn Future<Output = Result<(), MailError>> + Send + 'a>>;
 
@@ -49,12 +71,29 @@ pub trait Mailer: Send + Sync + 'static {
 }
 
 /// SMTP through `lettre` (`smtp://host:port` plain for a local relay or sink,
-/// `smtps://…` or `smtp://…?tls=required` with TLS).
-#[derive(Debug, Clone)]
+/// `smtps://…` or `smtp://…?tls=required` with TLS). `Debug` hides the URL, which may hold
+/// a password.
+#[derive(Clone)]
 pub struct SmtpMailer {
     url: String,
     from: String,
     timeout: Duration,
+}
+
+impl std::fmt::Debug for SmtpMailer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpMailer").field("from", &self.from).finish_non_exhaustive()
+    }
+}
+
+/// Whether mail given to `url` crosses a network without encryption.
+#[must_use]
+pub fn is_clear_text(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("smtp://") else { return false };
+    let host = rest.split(['/', '?']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    !rest.contains("tls=required") && !matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
 impl SmtpMailer {
@@ -71,7 +110,8 @@ impl SmtpMailer {
 /// [`MailError::Config`] for an unusable sender, [`MailError::Message`] otherwise.
 pub fn build_message(from: &str, mail: &OutgoingMail, now_unix: i64) -> Result<Message, MailError> {
     let from: Mailbox = from.parse().map_err(|e| MailError::Config(format!("sender: {e}")))?;
-    let to: Mailbox = mail.to.parse().map_err(|e| MailError::Message(format!("recipient: {e}")))?;
+    let to: Mailbox =
+        mail.to.parse().map_err(|_| MailError::Message("unusable recipient".to_owned()))?;
     let date = UNIX_EPOCH + Duration::from_secs(u64::try_from(now_unix).unwrap_or(0));
     Message::builder()
         .from(from)
@@ -86,7 +126,7 @@ impl Mailer for SmtpMailer {
     fn send(&self, mail: OutgoingMail, now_unix: i64) -> MailFuture<'_> {
         Box::pin(async move {
             let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(&self.url)
-                .map_err(|e| MailError::Config(format!("EBC_SMTP_URL: {e}")))?
+                .map_err(|_| MailError::Config("EBC_SMTP_URL is not usable".to_owned()))?
                 .timeout(Some(self.timeout))
                 .build::<Tokio1Executor>();
             let message = build_message(&self.from, &mail, now_unix)?;
@@ -94,7 +134,7 @@ impl Mailer for SmtpMailer {
                 .send(message)
                 .await
                 .map(|_| ())
-                .map_err(|e| MailError::Transport(e.to_string()))
+                .map_err(|e| MailError::Transport(describe(&e)))
         })
     }
 }
@@ -165,6 +205,22 @@ mod tests {
         assert!(!text.contains("\r\nBcc:"), "{text}");
         assert!(text.contains("To: autrice@exemple.fr"));
         let bad = OutgoingMail { to: "not an address".to_owned(), ..mail };
-        assert!(build_message("etagere@exemple.fr", &bad, 0).is_err());
+        let error = build_message("etagere@exemple.fr", &bad, 0).unwrap_err();
+        assert!(!error.to_string().contains("not an address"), "addresses stay out of logs");
+    }
+
+    #[test]
+    fn a_remote_relay_without_tls_is_recognised() {
+        assert!(is_clear_text("smtp://mail.example:25"));
+        assert!(is_clear_text("smtp://user:p@mail.example"));
+        for fine in [
+            "smtp://127.0.0.1:2525",
+            "smtps://mail.example",
+            "smtp://mail.example:587?tls=required",
+        ] {
+            assert!(!is_clear_text(fine), "{fine}");
+        }
+        let mailer = SmtpMailer::new("smtps://u:secret@mail.example", "a@b.fr", Duration::ZERO);
+        assert!(!format!("{mailer:?}").contains("secret"));
     }
 }

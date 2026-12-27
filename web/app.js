@@ -169,17 +169,17 @@ function shelfOf(loaded) {
 }
 
 /**
- * Values passed by a link, e.g. from a shelf's gift list:
- * `/app/#code=XXXX-XXXX-XXXX&title=…&author=…&lang=fr`. The fragment is preferred (a
- * browser never sends it to a server, so the code stays out of access logs); the same
- * names in the query string are accepted too. They are removed from the address bar
+ * Values passed by a link, e.g. from a shelf's page that shows a gift's code:
+ * `/app/#code=XXXX-XXXX-XXXX&title=…&author=…&lang=fr`. The code is read from the fragment
+ * only: a browser never sends it to a server, so the code stays out of access logs. The
+ * other names are accepted in the query string too. They are removed from the address bar
  * once read.
  */
 function linkParams() {
   const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   const pick = (name) => {
-    const value = hash.get(name) || query.get(name);
+    const value = hash.get(name) || (name === 'code' ? '' : query.get(name));
     return value ? value.slice(0, 300) : '';
   };
   return { code: pick('code'), title: pick('title'), author: pick('author'), lang: pick('lang') };
@@ -209,7 +209,8 @@ async function applyLinkParams(params) {
     $('code').value = params.code;
     await onCodeInput();
   }
-  if (params.code || params.title || params.author) forgetLinkParams();
+  const strayCode = new URLSearchParams(location.search).has('code');
+  if (params.code || params.title || params.author || strayCode) forgetLinkParams();
 }
 
 async function main() {

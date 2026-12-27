@@ -139,13 +139,13 @@ strings! {
     ];
     /// Home, `multi` mode.
     HomeMulti => [
-        "Autrices, auteurs, éditeurs et diffuseurs autorisés\u{a0}: créez un compte pour héberger vos livres et en offrir.",
-        "Authors, publishers and authorised distributors: create an account to host your books and give them.",
-        "Autorinnen, Autoren, Verlage und autorisierte Vertriebe: Legen Sie ein Konto an, um Ihre Bücher hier zu hosten und zu verschenken.",
-        "Autoras, autores, editoriales y distribuidores autorizados: cread una cuenta para alojar vuestros libros y regalarlos.",
-        "Autrici, autori, editori e distributori autorizzati: create un account per ospitare i vostri libri e regalarli.",
-        "Auteurs, uitgevers en erkende distributeurs: maak een account om je boeken hier te bewaren en cadeau te doen.",
-        "Autoras, autores, editores e distribuidores autorizados: criem uma conta para alojar e oferecer os vossos livros.",
+        "Autrices, auteurs, éditeurs et diffuseurs autorisés y hébergent leurs livres et les offrent, sur invitation de la personne qui le tient.",
+        "Authors, publishers and authorised distributors host their books here and give them, by invitation of the person who runs it.",
+        "Autorinnen, Autoren, Verlage und zugelassene Vertriebe bewahren hier ihre Bücher auf und verschenken sie, auf Einladung der Person, die das Regal führt.",
+        "Autoras, autores, editoriales y distribuidores autorizados alojan aquí sus libros y los regalan, por invitación de quien lo gestiona.",
+        "Autrici, autori, editori e distributori autorizzati ospitano qui i loro libri e li regalano, su invito di chi lo gestisce.",
+        "Auteurs, uitgevers en erkende distributeurs bewaren hier hun boeken en geven ze cadeau, op uitnodiging van wie de plank beheert.",
+        "Autoras, autores, editoras e distribuidores autorizados alojam aqui os seus livros e oferecem-nos, por convite de quem o gere.",
     ];
     /// The purchased-book warning (research 09 §3.3 item 1, implication 2).
     NotPurchases => [
@@ -313,13 +313,13 @@ strings! {
     IdentityTitle => ["Identification", "Identification", "Identifikation", "Identificación", "Identificazione", "Identificatie", "Identificação"];
     /// Identity explanation.
     IdentityIntro => [
-        "Ces informations ne sont jamais publiées. L’hébergeur doit les conserver pour pouvoir identifier qui met un contenu en ligne (LCEN, art. 6\u{a0}; décret n° 2021-1362).",
-        "This information is never published. The host must keep it to be able to identify who puts content online (French LCEN art. 6; decree 2021-1362).",
-        "Diese Angaben werden nie veröffentlicht. Der Hoster muss sie aufbewahren, um feststellen zu können, wer Inhalte veröffentlicht (franz. LCEN Art. 6; Dekret 2021-1362).",
-        "Estos datos nunca se publican. El alojador debe conservarlos para poder identificar a quien publica un contenido (LCEN francesa, art. 6; decreto 2021-1362).",
-        "Queste informazioni non sono mai pubblicate. L’hosting deve conservarle per poter identificare chi pubblica un contenuto (LCEN francese, art. 6; decreto 2021-1362).",
-        "Deze gegevens worden nooit gepubliceerd. De hostingdienst moet ze bewaren om te kunnen nagaan wie inhoud online zet (Franse LCEN art. 6; decreet 2021-1362).",
-        "Estas informações nunca são publicadas. O alojamento tem de as conservar para poder identificar quem publica um conteúdo (LCEN francesa, art. 6; decreto 2021-1362).",
+        "Ces informations ne sont jamais publiées. Elles permettent d’identifier qui met un contenu en ligne et de prouver la déclaration de droits. La loi oblige l’hébergeur à conserver celles qu’il recueille (LCEN, art. 6, V\u{a0}; décret n° 2021-1362). Nous ne demandons ni téléphone, ni date de naissance.",
+        "This information is never published. It identifies who puts content online and supports the rights declaration. French law obliges a host to keep what it collects (LCEN, art. 6, V; décret n° 2021-1362). We ask for neither a telephone number nor a date of birth.",
+        "Diese Angaben werden nie veröffentlicht. Sie zeigen, wer einen Inhalt online stellt, und belegen die Rechteerklärung. Das französische Recht verpflichtet Hoster, aufzubewahren, was sie erheben (LCEN, Art. 6, V; décret n° 2021-1362). Wir fragen weder nach Telefon noch nach Geburtsdatum.",
+        "Estos datos no se publican nunca. Permiten identificar a quien pone un contenido en línea y probar la declaración de derechos. La ley francesa obliga al alojador a conservar los que recoge (LCEN, art. 6, V; décret n° 2021-1362). No pedimos ni teléfono ni fecha de nacimiento.",
+        "Queste informazioni non vengono mai pubblicate. Permettono di identificare chi mette online un contenuto e di provare la dichiarazione dei diritti. La legge francese obbliga l’hosting a conservare quelle che raccoglie (LCEN, art. 6, V; décret n° 2021-1362). Non chiediamo né telefono né data di nascita.",
+        "Deze gegevens worden nooit gepubliceerd. Ze tonen wie iets online zet en ondersteunen de rechtenverklaring. De Franse wet verplicht een host te bewaren wat hij verzamelt (LCEN, art. 6, V; décret n° 2021-1362). We vragen geen telefoonnummer en geen geboortedatum.",
+        "Estas informações nunca são publicadas. Permitem identificar quem coloca um conteúdo em linha e provar a declaração de direitos. A lei francesa obriga o alojamento a conservar as que recolhe (LCEN, art. 6, V; décret n° 2021-1362). Não pedimos telefone nem data de nascimento.",
     ];
     /// Person or organisation.
     KindLegend => ["Vous êtes", "You are", "Sie sind", "Eres", "Sei", "Je bent", "É"];
@@ -333,12 +333,6 @@ strings! {
     RepresentativeLabel => ["Pour une entreprise\u{a0}: la personne qui agit pour elle", "For a company: the person acting for it", "Für ein Unternehmen: die handelnde Person", "Para una empresa: la persona que actúa en su nombre", "Per un’impresa: la persona che agisce per essa", "Voor een bedrijf: de persoon die namens het bedrijf handelt", "Para uma empresa: a pessoa que age em seu nome"];
     /// Address.
     AddressLabel => ["Adresse postale", "Postal address", "Postanschrift", "Dirección postal", "Indirizzo postale", "Postadres", "Morada"];
-    /// Phone.
-    PhoneLabel => ["Téléphone", "Telephone", "Telefon", "Teléfono", "Telefono", "Telefoon", "Telefone"];
-    /// Birth date.
-    BirthDateLabel => ["Date de naissance", "Date of birth", "Geburtsdatum", "Fecha de nacimiento", "Data di nascita", "Geboortedatum", "Data de nascimento"];
-    /// Birth place.
-    BirthPlaceLabel => ["Lieu de naissance", "Place of birth", "Geburtsort", "Lugar de nacimiento", "Luogo di nascita", "Geboorteplaats", "Local de nascimento"];
     /// Identity form error.
     IdentityInvalid => [
         "Indiquez au moins le nom et l’adresse postale (et, pour une entreprise, la personne qui agit pour elle).",
@@ -422,7 +416,15 @@ strings! {
     /// Not EPUB/PDF.
     ErrType => ["Seuls les fichiers EPUB et PDF sont acceptés.", "Only EPUB and PDF files are accepted.", "Nur EPUB- und PDF-Dateien werden angenommen.", "Solo se aceptan archivos EPUB y PDF.", "Sono accettati solo file EPUB e PDF.", "Alleen EPUB- en pdf-bestanden worden aanvaard.", "Só são aceites ficheiros EPUB e PDF."];
     /// Damaged EPUB.
-    ErrDamaged => ["Ce fichier EPUB est endommagé.", "This EPUB file is damaged.", "Diese EPUB-Datei ist beschädigt.", "Este archivo EPUB está dañado.", "Questo file EPUB è danneggiato.", "Dit EPUB-bestand is beschadigd.", "Este ficheiro EPUB está danificado."];
+    ErrDamaged => [
+        "Ce fichier EPUB est endommagé, ou sa fiche de métadonnées ne peut pas être lue.",
+        "This EPUB file is damaged, or its metadata cannot be read.",
+        "Diese EPUB-Datei ist beschädigt, oder ihre Metadaten sind nicht lesbar.",
+        "Este archivo EPUB está dañado o sus metadatos no se pueden leer.",
+        "Questo file EPUB è danneggiato o i suoi metadati non sono leggibili.",
+        "Dit EPUB-bestand is beschadigd, of de metagegevens zijn niet leesbaar.",
+        "Este ficheiro EPUB está danificado ou os seus metadados não podem ser lidos.",
+    ];
     /// DRM refused.
     ErrDrm => [
         "Ce fichier est protégé par DRM\u{a0}: il ne peut pas être hébergé. Un livre acheté s’offre avec l’option cadeau de la librairie.",
@@ -492,7 +494,15 @@ strings! {
     /// Removal reason: deleted.
     RemovedDeleted => ["supprimé par son ayant droit", "deleted by its rights holder", "vom Rechteinhaber gelöscht", "borrado por su titular", "cancellato dal titolare", "verwijderd door de rechthebbende", "apagado pelo titular"];
     /// Removal reason: takedown.
-    RemovedTakenDown => ["retiré après un signalement", "removed after a notice", "nach einer Meldung entfernt", "retirado tras una denuncia", "rimosso dopo una segnalazione", "verwijderd na een melding", "removido após uma denúncia"];
+    RemovedTakenDown => [
+        "retiré par décision de l’hébergeur",
+        "removed by a decision of the host",
+        "durch eine Entscheidung des Hosters entfernt",
+        "retirado por decisión del alojador",
+        "rimosso per decisione dell’hosting",
+        "verwijderd door een beslissing van de host",
+        "retirado por decisão do alojamento",
+    ];
     /// Removal reason: expired.
     RemovedExpired => ["plus aucun cadeau actif", "no active gift any more", "kein aktives Geschenk mehr", "ya no hay regalos activos", "nessun regalo più attivo", "geen actief cadeau meer", "já não há ofertas ativas"];
     /// Removal reason: account closed.
@@ -577,13 +587,13 @@ strings! {
     NoticeTitle => ["Signaler un contenu illicite", "Report illegal content", "Rechtswidrige Inhalte melden", "Denunciar un contenido ilícito", "Segnala un contenuto illecito", "Illegale inhoud melden", "Denunciar um conteúdo ilícito"];
     /// Notice form explanation.
     NoticeIntro => [
-        "Ce formulaire suit l’article 16 du règlement européen sur les services numériques (DSA). Aucun compte n’est nécessaire. Nous accusons réception et décidons avec diligence, en principe sous 24 heures.",
-        "This form follows Article 16 of the EU Digital Services Act (DSA). No account is needed. We acknowledge receipt and decide diligently, normally within 24 hours.",
-        "Dieses Formular folgt Artikel 16 des EU-Gesetzes über digitale Dienste (DSA). Ein Konto ist nicht nötig. Wir bestätigen den Eingang und entscheiden sorgfältig, in der Regel binnen 24 Stunden.",
-        "Este formulario sigue el artículo 16 del Reglamento de Servicios Digitales de la UE (DSA). No hace falta cuenta. Acusamos recibo y decidimos con diligencia, en principio en 24 horas.",
-        "Questo modulo segue l’articolo 16 del regolamento UE sui servizi digitali (DSA). Non serve un account. Confermiamo la ricezione e decidiamo con diligenza, di norma entro 24 ore.",
-        "Dit formulier volgt artikel 16 van de Europese digitaledienstenverordening (DSA). Een account is niet nodig. We bevestigen de ontvangst en beslissen zorgvuldig, in principe binnen 24 uur.",
-        "Este formulário segue o artigo 16 do Regulamento dos Serviços Digitais da UE (DSA). Não é precisa conta. Acusamos a receção e decidimos com diligência, em princípio em 24 horas.",
+        "Ce formulaire suit l’article 16 du règlement européen sur les services numériques (DSA). Aucun compte n’est nécessaire. La personne qui tient ce rayonnage est prévenue aussitôt et décide avec diligence.",
+        "This form follows article 16 of the EU Digital Services Act (DSA). No account is needed. The person who runs this shelf is told at once and decides diligently.",
+        "Dieses Formular folgt Artikel 16 des Gesetzes über digitale Dienste (DSA). Ein Konto ist nicht nötig. Die Person, die dieses Regal führt, wird sofort benachrichtigt und entscheidet sorgfältig.",
+        "Este formulario sigue el artículo 16 del Reglamento europeo de Servicios Digitales (DSA). No hace falta cuenta. Se avisa enseguida a quien gestiona este estante, que decide con diligencia.",
+        "Questo modulo segue l’articolo 16 del regolamento europeo sui servizi digitali (DSA). Non serve un account. Chi gestisce questo scaffale viene avvisato subito e decide con diligenza.",
+        "Dit formulier volgt artikel 16 van de Europese digitaledienstenverordening (DSA). Een account is niet nodig. Wie deze plank beheert, krijgt meteen bericht en beslist zorgvuldig.",
+        "Este formulário segue o artigo 16.º do Regulamento dos Serviços Digitais (DSA). Não é necessária conta. A pessoa que gere esta estante é avisada de imediato e decide com diligência.",
     ];
     /// Category legend.
     CategoryLegend => ["Nature du contenu", "Kind of content", "Art des Inhalts", "Tipo de contenido", "Tipo di contenuto", "Soort inhoud", "Tipo de conteúdo"];
@@ -593,13 +603,13 @@ strings! {
     CategoryOther => ["autre contenu illicite", "other illegal content", "sonstiger rechtswidriger Inhalt", "otro contenido ilícito", "altro contenuto illecito", "andere illegale inhoud", "outro conteúdo ilícito"];
     /// Location field.
     LocationLabel => [
-        "Où se trouve le contenu\u{a0}? Adresse exacte (URL), identifiant du livre ou du cadeau, ou code imprimé sur une carte",
-        "Where is the content? Exact address (URL), book or gift identifier, or the code printed on a card",
-        "Wo befindet sich der Inhalt? Genaue Adresse (URL), Buch- oder Geschenkkennung oder der auf einer Karte gedruckte Code",
-        "¿Dónde está el contenido? Dirección exacta (URL), identificador del libro o del regalo, o código impreso en una tarjeta",
-        "Dove si trova il contenuto? Indirizzo esatto (URL), identificativo del libro o del regalo, o codice stampato su un biglietto",
-        "Waar staat de inhoud? Exact adres (URL), kenmerk van het boek of cadeau, of de code op een kaart",
-        "Onde está o conteúdo? Endereço exato (URL), identificador do livro ou da oferta, ou código impresso num cartão",
+        "Où se trouve le contenu\u{a0}? Adresse exacte (URL), identifiant du livre ou du cadeau, ou code imprimé sur une carte\u{a0}; indiquez aussi le titre et l’autrice ou l’auteur",
+        "Where is the content? Exact address (URL), book or gift identifier, or the code printed on a card; please add the title and author",
+        "Wo befindet sich der Inhalt? Genaue Adresse (URL), Kennung des Buches oder Geschenks oder der Code auf einer Karte; bitte nennen Sie auch Titel und Autor",
+        "¿Dónde está el contenido? Dirección exacta (URL), identificador del libro o del regalo, o código impreso en una tarjeta; indica también el título y el autor",
+        "Dove si trova il contenuto? Indirizzo esatto (URL), identificativo del libro o del regalo, o codice stampato su un biglietto; indica anche titolo e autore",
+        "Waar staat de inhoud? Exact adres (URL), nummer van het boek of cadeau, of de code op een kaart; vermeld ook titel en auteur",
+        "Onde está o conteúdo? Endereço exato (URL), identificador do livro ou da oferta, ou código impresso num cartão; indique também o título e o autor",
     ];
     /// Explanation field.
     ExplanationLabel => ["Pourquoi ce contenu est-il illicite\u{a0}? Donnez des motifs précis", "Why is this content illegal? Give precise reasons", "Warum ist dieser Inhalt rechtswidrig? Bitte genau begründen", "¿Por qué es ilícito este contenido? Da motivos precisos", "Perché questo contenuto è illecito? Indica motivi precisi", "Waarom is deze inhoud illegaal? Geef precieze redenen", "Porque é ilícito este conteúdo? Indique motivos precisos"];
@@ -641,37 +651,37 @@ strings! {
     NoticeReceivedTitle => ["Signalement reçu", "Notice received", "Meldung erhalten", "Denuncia recibida", "Segnalazione ricevuta", "Melding ontvangen", "Denúncia recebida"];
     /// Notice received.
     NoticeReceived => [
-        "Votre signalement est enregistré sous la référence {id}. Un accusé de réception vous est envoyé\u{a0}; nous vous écrirons quand une décision sera prise.",
-        "Your notice is recorded under reference {id}. An acknowledgement is on its way; we will write to you when a decision is taken.",
-        "Ihre Meldung ist unter der Referenz {id} erfasst. Eine Eingangsbestätigung ist unterwegs; wir schreiben Ihnen, sobald entschieden ist.",
-        "Tu denuncia está registrada con la referencia {id}. Te enviamos un acuse de recibo; te escribiremos cuando se tome una decisión.",
-        "La tua segnalazione è registrata con il riferimento {id}. Ti inviamo una conferma di ricezione; ti scriveremo quando sarà presa una decisione.",
-        "Je melding is geregistreerd onder referentie {id}. Er komt een ontvangstbevestiging; we schrijven je zodra er een beslissing is.",
-        "A sua denúncia foi registada com a referência {id}. Enviamos-lhe um aviso de receção; escreveremos quando houver uma decisão.",
+        "Votre signalement est enregistré sous la référence {id}. Gardez-la\u{a0}: nous vous écrirons quand une décision sera prise.",
+        "Your notice is recorded under the reference {id}. Keep it: we will write to you when a decision is made.",
+        "Ihre Meldung ist unter dem Zeichen {id} erfasst. Bewahren Sie es auf: Wir schreiben Ihnen, sobald entschieden ist.",
+        "Tu notificación está registrada con la referencia {id}. Guárdala: te escribiremos cuando se tome una decisión.",
+        "La tua segnalazione è registrata con il riferimento {id}. Conservalo: ti scriveremo quando sarà presa una decisione.",
+        "Uw melding is geregistreerd onder nummer {id}. Bewaar het: we schrijven u zodra er een beslissing is.",
+        "A sua notificação está registada com a referência {id}. Guarde-a: escrever-lhe-emos quando houver uma decisão.",
     ];
     /// Acknowledgement subject.
     MailNoticeAckSubject => ["Signalement {id} reçu — {shelf}", "Notice {id} received — {shelf}", "Meldung {id} erhalten — {shelf}", "Denuncia {id} recibida — {shelf}", "Segnalazione {id} ricevuta — {shelf}", "Melding {id} ontvangen — {shelf}", "Denúncia {id} recebida — {shelf}"];
     /// Acknowledgement body.
     MailNoticeAckBody => [
-        "Bonjour,\n\nNous avons bien reçu votre signalement {id} du {date} concernant\u{a0}:\n{location}\n\nNous l’examinons et vous informerons de notre décision et des voies de recours.\n",
-        "Hello,\n\nWe have received your notice {id} of {date} about:\n{location}\n\nWe are examining it and will tell you our decision and how to contest it.\n",
-        "Guten Tag,\n\nwir haben Ihre Meldung {id} vom {date} erhalten zu:\n{location}\n\nWir prüfen sie und teilen Ihnen unsere Entscheidung und die Rechtsbehelfe mit.\n",
-        "Hola:\n\nHemos recibido tu denuncia {id} del {date} sobre:\n{location}\n\nLa estamos examinando y te informaremos de nuestra decisión y de las vías de recurso.\n",
-        "Buongiorno,\n\nabbiamo ricevuto la tua segnalazione {id} del {date} relativa a:\n{location}\n\nLa stiamo esaminando e ti comunicheremo la decisione e i mezzi di ricorso.\n",
-        "Hallo,\n\nWe hebben je melding {id} van {date} ontvangen over:\n{location}\n\nWe bekijken haar en laten je onze beslissing en de bezwaarmogelijkheden weten.\n",
-        "Olá,\n\nRecebemos a sua denúncia {id} de {date} sobre:\n{location}\n\nEstamos a analisá-la e informaremos da nossa decisão e das vias de recurso.\n",
+        "Bonjour,\n\n{shelf} a bien reçu, le {date}, un signalement enregistré sous la référence {id}, avec votre adresse.\n\nUne personne l’examine\u{a0}; nous vous informerons de la décision et des voies de recours.\nSi vous n’avez rien signalé, ignorez ce message.\n",
+        "Hello,\n\nOn {date}, {shelf} received a notice recorded under the reference {id}, with your address.\n\nA person is examining it; we will tell you the decision and the means of redress.\nIf you reported nothing, ignore this message.\n",
+        "Guten Tag,\n\nam {date} ist bei {shelf} eine Meldung mit Ihrer Adresse eingegangen; sie trägt das Zeichen {id}.\n\nEine Person prüft sie; wir teilen Ihnen die Entscheidung und die Rechtsbehelfe mit.\nWenn Sie nichts gemeldet haben, ignorieren Sie diese Nachricht.\n",
+        "Hola:\n\nEl {date}, {shelf} recibió una notificación con tu dirección, registrada con la referencia {id}.\n\nUna persona la examina; te informaremos de la decisión y de las vías de recurso.\nSi no has notificado nada, ignora este mensaje.\n",
+        "Buongiorno,\n\nil {date} {shelf} ha ricevuto una segnalazione con il tuo indirizzo, registrata con il riferimento {id}.\n\nUna persona la sta esaminando; ti comunicheremo la decisione e i mezzi di ricorso.\nSe non hai segnalato nulla, ignora questo messaggio.\n",
+        "Hallo,\n\nOp {date} heeft {shelf} een melding met uw adres ontvangen, geregistreerd onder nummer {id}.\n\nEen persoon bekijkt ze; we laten u de beslissing en de rechtsmiddelen weten.\nHebt u niets gemeld, negeer dan dit bericht.\n",
+        "Olá,\n\nEm {date}, {shelf} recebeu uma notificação com o seu endereço, registada com a referência {id}.\n\nUma pessoa está a examiná-la; informá-lo-emos da decisão e das vias de recurso.\nSe não notificou nada, ignore esta mensagem.\n",
     ];
     /// Decision subject (to the notifier).
     MailNoticeDecisionSubject => ["Décision sur le signalement {id} — {shelf}", "Decision on notice {id} — {shelf}", "Entscheidung zur Meldung {id} — {shelf}", "Decisión sobre la denuncia {id} — {shelf}", "Decisione sulla segnalazione {id} — {shelf}", "Beslissing over melding {id} — {shelf}", "Decisão sobre a denúncia {id} — {shelf}"];
     /// Upheld (to the notifier).
     MailNoticeUpheld => [
-        "Bonjour,\n\nÀ la suite de votre signalement {id}, le contenu a été retiré\u{a0}: le fichier est effacé et les codes de ses cartes ne fonctionnent plus. Il ne pourra pas être déposé à nouveau.\n",
-        "Hello,\n\nFollowing your notice {id}, the content was removed: the file is erased and the codes of its cards no longer work. It cannot be uploaded again.\n",
-        "Guten Tag,\n\naufgrund Ihrer Meldung {id} wurde der Inhalt entfernt: Die Datei ist gelöscht, die Codes ihrer Karten funktionieren nicht mehr. Sie kann nicht erneut hochgeladen werden.\n",
-        "Hola:\n\nTras tu denuncia {id}, el contenido se ha retirado: el archivo está borrado y los códigos de sus tarjetas ya no funcionan. No podrá volver a subirse.\n",
-        "Buongiorno,\n\na seguito della tua segnalazione {id}, il contenuto è stato rimosso: il file è cancellato e i codici dei biglietti non funzionano più. Non potrà essere ricaricato.\n",
-        "Hallo,\n\nNa je melding {id} is de inhoud verwijderd: het bestand is gewist en de codes van de kaarten werken niet meer. Het kan niet opnieuw worden geüpload.\n",
-        "Olá,\n\nNa sequência da sua denúncia {id}, o conteúdo foi removido: o ficheiro foi apagado e os códigos dos cartões deixaram de funcionar. Não poderá ser carregado de novo.\n",
+        "Bonjour,\n\nÀ la suite de votre signalement {id}, le contenu n’est plus remis à personne et ses cartes ne fonctionnent plus. Le fichier est hors d’accès\u{a0}; il est effacé dès que la décision ne peut plus être contestée. Ce même fichier ne peut plus être déposé ici\u{a0}; un fichier modifié pourrait l’être, n’hésitez pas à nous le signaler.\n",
+        "Hello,\n\nFollowing your notice {id}, the content is no longer delivered to anybody and its cards no longer work. The file is out of reach; it is erased as soon as the decision can no longer be contested. The same file can no longer be uploaded here; a modified one could be, and we invite you to report it.\n",
+        "Guten Tag,\n\naufgrund Ihrer Meldung {id} wird der Inhalt niemandem mehr übergeben, und seine Karten funktionieren nicht mehr. Die Datei ist nicht mehr zugänglich; sie wird gelöscht, sobald die Entscheidung nicht mehr angefochten werden kann. Dieselbe Datei kann hier nicht mehr hochgeladen werden; bei einer veränderten Datei wäre es möglich, bitte melden Sie sie uns dann.\n",
+        "Hola:\n\nTras tu notificación {id}, el contenido ya no se entrega a nadie y sus tarjetas han dejado de funcionar. El archivo está fuera de acceso; se borra en cuanto la decisión ya no pueda impugnarse. Ese mismo archivo ya no se puede subir aquí; uno modificado podría subirse, y te invitamos a notificarlo.\n",
+        "Buongiorno,\n\nin seguito alla tua segnalazione {id}, il contenuto non viene più consegnato a nessuno e i suoi biglietti non funzionano più. Il file non è accessibile; viene cancellato appena la decisione non può più essere contestata. Lo stesso file non può più essere caricato qui; uno modificato potrebbe esserlo, e ti invitiamo a segnalarlo.\n",
+        "Hallo,\n\nNaar aanleiding van uw melding {id} wordt de inhoud aan niemand meer bezorgd en werken de kaarten niet meer. Het bestand is ontoegankelijk; het wordt gewist zodra de beslissing niet meer kan worden aangevochten. Hetzelfde bestand kan hier niet meer worden geüpload; een gewijzigd bestand wel, en we vragen u dat dan te melden.\n",
+        "Olá,\n\nNa sequência da sua notificação {id}, o conteúdo já não é entregue a ninguém e os seus cartões deixaram de funcionar. O ficheiro está fora de acesso; é apagado assim que a decisão já não possa ser contestada. Esse mesmo ficheiro já não pode ser carregado aqui; um ficheiro alterado poderia sê-lo, e convidamo-lo a notificá-lo.\n",
     ];
     /// Rejected (to the notifier).
     MailNoticeRejected => [
@@ -685,25 +695,25 @@ strings! {
     ];
     /// Redress for the notifier.
     MailNotifierRedress => [
-        "\nVous pouvez contester cette décision en répondant à ce message, vous adresser à un organisme de règlement extrajudiciaire des litiges certifié (DSA, art. 21) ou saisir le juge.\n",
-        "\nYou may contest this decision by replying to this message, turn to a certified out-of-court dispute settlement body (DSA Art. 21) or go to court.\n",
-        "\nSie können diese Entscheidung anfechten, indem Sie auf diese Nachricht antworten, sich an eine zertifizierte außergerichtliche Streitbeilegungsstelle wenden (DSA Art. 21) oder ein Gericht anrufen.\n",
-        "\nPuedes impugnar esta decisión respondiendo a este mensaje, acudir a un órgano certificado de resolución extrajudicial de litigios (DSA, art. 21) o a los tribunales.\n",
-        "\nPuoi contestare questa decisione rispondendo a questo messaggio, rivolgerti a un organismo certificato di risoluzione extragiudiziale delle controversie (DSA, art. 21) o al giudice.\n",
-        "\nJe kunt deze beslissing aanvechten door op dit bericht te antwoorden, een erkende instantie voor buitengerechtelijke geschilbeslechting inschakelen (DSA art. 21) of naar de rechter stappen.\n",
-        "\nPode contestar esta decisão respondendo a esta mensagem, recorrer a um organismo certificado de resolução extrajudicial de litígios (DSA, art. 21) ou ao tribunal.\n",
+        "\nVous pouvez contester cette décision en répondant à ce message, ou saisir le juge.\n",
+        "\nYou can contest this decision by replying to this message, or go to court.\n",
+        "\nSie können diese Entscheidung durch eine Antwort auf diese Nachricht anfechten oder das Gericht anrufen.\n",
+        "\nPuedes impugnar esta decisión respondiendo a este mensaje o acudir a los tribunales.\n",
+        "\nPuoi contestare questa decisione rispondendo a questo messaggio o rivolgerti al giudice.\n",
+        "\nU kunt deze beslissing aanvechten door op dit bericht te antwoorden, of naar de rechter stappen.\n",
+        "\nPode contestar esta decisão respondendo a esta mensagem ou recorrer ao tribunal.\n",
     ];
     /// Statement of reasons subject.
     MailSorSubject => ["Décision concernant votre livre « {title} » — {shelf}", "Decision about your book “{title}” — {shelf}", "Entscheidung zu Ihrem Buch „{title}“ — {shelf}", "Decisión sobre tu libro «{title}» — {shelf}", "Decisione sul tuo libro «{title}» — {shelf}", "Beslissing over je boek ‘{title}’ — {shelf}", "Decisão sobre o seu livro «{title}» — {shelf}"];
     /// Statement of reasons body (DSA art. 17).
     MailSorBody => [
-        "Bonjour,\n\nExposé des motifs (règlement sur les services numériques, art. 17).\n\nDécision\u{a0}: votre livre « {title} » ({book}) est retiré de {shelf} le {date}. Le fichier est effacé, les codes de ses cartes ne fonctionnent plus, et son empreinte SHA-256 et son ISBN ne peuvent plus être déposés.\nFaits et circonstances\u{a0}: signalement {notice} reçu le {received}. {statement}\nFondement\u{a0}: {ground}\nMoyens automatisés\u{a0}: aucun\u{a0}; la décision a été prise par une personne à la suite d’un signalement.\n{false}\nVoies de recours\u{a0}:\n- une réclamation auprès de nous, dans les 6 mois, depuis votre compte\u{a0}: {link}\n- un organisme de règlement extrajudiciaire des litiges certifié (art. 21)\u{a0};\n- le juge.\n",
-        "Hello,\n\nStatement of reasons (Digital Services Act, Art. 17).\n\nDecision: your book “{title}” ({book}) is removed from {shelf} on {date}. The file is erased, the codes of its cards no longer work, and its SHA-256 fingerprint and ISBN can no longer be uploaded.\nFacts and circumstances: notice {notice} received on {received}. {statement}\nGround: {ground}\nAutomated means: none; the decision was taken by a person following a notice.\n{false}\nRedress:\n- a complaint to us, within 6 months, from your account: {link}\n- a certified out-of-court dispute settlement body (Art. 21);\n- the courts.\n",
-        "Guten Tag,\n\nBegründung (Gesetz über digitale Dienste, Art. 17).\n\nEntscheidung: Ihr Buch „{title}“ ({book}) wurde am {date} aus {shelf} entfernt. Die Datei ist gelöscht, die Codes der Karten funktionieren nicht mehr, und SHA-256-Fingerabdruck und ISBN können nicht mehr hochgeladen werden.\nSachverhalt: Meldung {notice} vom {received}. {statement}\nGrundlage: {ground}\nAutomatisierte Mittel: keine; ein Mensch hat nach einer Meldung entschieden.\n{false}\nRechtsbehelfe:\n- Beschwerde bei uns binnen 6 Monaten über Ihr Konto: {link}\n- eine zertifizierte außergerichtliche Streitbeilegungsstelle (Art. 21);\n- die Gerichte.\n",
-        "Hola:\n\nExposición de motivos (Reglamento de Servicios Digitales, art. 17).\n\nDecisión: tu libro «{title}» ({book}) se retira de {shelf} el {date}. El archivo está borrado, los códigos de sus tarjetas ya no funcionan y su huella SHA-256 y su ISBN ya no pueden subirse.\nHechos: denuncia {notice} recibida el {received}. {statement}\nFundamento: {ground}\nMedios automatizados: ninguno; la decisión la tomó una persona tras una denuncia.\n{false}\nVías de recurso:\n- una reclamación ante nosotros, en 6 meses, desde tu cuenta: {link}\n- un órgano certificado de resolución extrajudicial de litigios (art. 21);\n- los tribunales.\n",
-        "Buongiorno,\n\nMotivazione (regolamento sui servizi digitali, art. 17).\n\nDecisione: il tuo libro «{title}» ({book}) è rimosso da {shelf} il {date}. Il file è cancellato, i codici dei biglietti non funzionano più e la sua impronta SHA-256 e il suo ISBN non possono più essere caricati.\nFatti: segnalazione {notice} ricevuta il {received}. {statement}\nFondamento: {ground}\nMezzi automatizzati: nessuno; la decisione è stata presa da una persona a seguito di una segnalazione.\n{false}\nMezzi di ricorso:\n- un reclamo presso di noi, entro 6 mesi, dal tuo account: {link}\n- un organismo certificato di risoluzione extragiudiziale delle controversie (art. 21);\n- il giudice.\n",
-        "Hallo,\n\nMotivering (digitaledienstenverordening, art. 17).\n\nBeslissing: je boek ‘{title}’ ({book}) is op {date} van {shelf} verwijderd. Het bestand is gewist, de codes van de kaarten werken niet meer, en de SHA-256-vingerafdruk en het ISBN kunnen niet meer worden geüpload.\nFeiten: melding {notice} ontvangen op {received}. {statement}\nGrond: {ground}\nGeautomatiseerde middelen: geen; een persoon besliste na een melding.\n{false}\nBezwaarmogelijkheden:\n- een klacht bij ons, binnen 6 maanden, via je account: {link}\n- een erkende instantie voor buitengerechtelijke geschilbeslechting (art. 21);\n- de rechter.\n",
-        "Olá,\n\nExposição de motivos (Regulamento dos Serviços Digitais, art. 17).\n\nDecisão: o seu livro «{title}» ({book}) foi removido de {shelf} em {date}. O ficheiro foi apagado, os códigos dos cartões deixaram de funcionar e a sua impressão SHA-256 e o ISBN já não podem ser carregados.\nFactos: denúncia {notice} recebida em {received}. {statement}\nFundamento: {ground}\nMeios automatizados: nenhum; a decisão foi tomada por uma pessoa na sequência de uma denúncia.\n{false}\nVias de recurso:\n- uma reclamação junto de nós, no prazo de 6 meses, a partir da sua conta: {link}\n- um organismo certificado de resolução extrajudicial de litígios (art. 21);\n- o tribunal.\n",
+        "Bonjour,\n\nExposé des motifs (règlement sur les services numériques, art. 17).\n\nDécision\u{a0}: votre livre «\u{a0}{title}\u{a0}» ({book}) n’est plus remis par {shelf} depuis le {date}. {effect}\nFaits et circonstances\u{a0}: {facts} {statement}\nFondement\u{a0}: {ground}\nMoyens automatisés\u{a0}: aucun pour décider\u{a0}; la décision a été prise par une personne.\n{false}\nVoies de recours\u{a0}:\n- une réclamation auprès de nous, dans les {days} jours suivant ce message, sans avoir à vous connecter\u{a0}: {link}\n- le juge.\nCe lien vaut signature\u{a0}: ne le transmettez pas.\n",
+        "Hello,\n\nStatement of reasons (Digital Services Act, art. 17).\n\nDecision: your book “{title}” ({book}) has not been delivered by {shelf} since {date}. {effect}\nFacts and circumstances: {facts} {statement}\nGround: {ground}\nAutomated means: none to decide; the decision was taken by a person.\n{false}\nRedress:\n- a complaint to us, within {days} days of this message, without signing in: {link}\n- the courts.\nWhoever holds this link can complain in your name: do not pass it on.\n",
+        "Guten Tag,\n\nBegründung (Gesetz über digitale Dienste, Art. 17).\n\nEntscheidung: Ihr Buch „{title}“ ({book}) wird von {shelf} seit dem {date} nicht mehr übergeben. {effect}\nTatsachen und Umstände: {facts} {statement}\nGrundlage: {ground}\nAutomatisierte Mittel: keine bei der Entscheidung; sie wurde von einer Person getroffen.\n{false}\nRechtsbehelfe:\n- eine Beschwerde bei uns, innerhalb von {days} Tagen nach dieser Nachricht, ohne Anmeldung: {link}\n- das Gericht.\nWer diesen Link hat, kann sich in Ihrem Namen beschweren: Geben Sie ihn nicht weiter.\n",
+        "Hola:\n\nExposición de motivos (Reglamento de Servicios Digitales, art. 17).\n\nDecisión: tu libro «{title}» ({book}) ya no lo entrega {shelf} desde el {date}. {effect}\nHechos y circunstancias: {facts} {statement}\nFundamento: {ground}\nMedios automatizados: ninguno para decidir; la decisión la tomó una persona.\n{false}\nVías de recurso:\n- una reclamación ante nosotros, en los {days} días siguientes a este mensaje, sin iniciar sesión: {link}\n- los tribunales.\nQuien tenga este enlace puede reclamar en tu nombre: no lo reenvíes.\n",
+        "Buongiorno,\n\nMotivazione (regolamento sui servizi digitali, art. 17).\n\nDecisione: il tuo libro «{title}» ({book}) non viene più consegnato da {shelf} dal {date}. {effect}\nFatti e circostanze: {facts} {statement}\nFondamento: {ground}\nStrumenti automatizzati: nessuno per decidere; la decisione è stata presa da una persona.\n{false}\nMezzi di ricorso:\n- un reclamo presso di noi, entro {days} giorni da questo messaggio, senza accedere: {link}\n- il giudice.\nChi ha questo link può reclamare a tuo nome: non inoltrarlo.\n",
+        "Hallo,\n\nMotivering (digitaledienstenverordening, art. 17).\n\nBeslissing: uw boek “{title}” ({book}) wordt sinds {date} niet meer bezorgd door {shelf}. {effect}\nFeiten en omstandigheden: {facts} {statement}\nGrond: {ground}\nGeautomatiseerde middelen: geen bij de beslissing; die is door een persoon genomen.\n{false}\nRechtsmiddelen:\n- een klacht bij ons, binnen {days} dagen na dit bericht, zonder in te loggen: {link}\n- de rechter.\nWie deze link heeft, kan in uw naam klagen: geef hem niet door.\n",
+        "Olá,\n\nExposição de motivos (Regulamento dos Serviços Digitais, art. 17.º).\n\nDecisão: o seu livro «{title}» ({book}) já não é entregue por {shelf} desde {date}. {effect}\nFactos e circunstâncias: {facts} {statement}\nFundamento: {ground}\nMeios automatizados: nenhum para decidir; a decisão foi tomada por uma pessoa.\n{false}\nVias de recurso:\n- uma reclamação junto de nós, nos {days} dias seguintes a esta mensagem, sem iniciar sessão: {link}\n- o tribunal.\nQuem tiver esta ligação pode reclamar em seu nome: não a transmita.\n",
     ];
     /// Ground: copyright.
     GroundCopyright => [
@@ -734,7 +744,15 @@ strings! {
     /// Decision page title.
     DecisionTitle => ["Décision {id}", "Decision {id}", "Entscheidung {id}", "Decisión {id}", "Decisione {id}", "Beslissing {id}", "Decisão {id}"];
     /// Decision summary.
-    DecisionUpheld => ["Livre « {title} » retiré le {date} à la suite d’un signalement.", "Book “{title}” removed on {date} following a notice.", "Buch „{title}“ am {date} nach einer Meldung entfernt.", "Libro «{title}» retirado el {date} tras una denuncia.", "Libro «{title}» rimosso il {date} a seguito di una segnalazione.", "Boek ‘{title}’ op {date} verwijderd na een melding.", "Livro «{title}» removido em {date} na sequência de uma denúncia."];
+    DecisionUpheld => [
+        "Livre «\u{a0}{title}\u{a0}» retiré le {date} par décision de l’hébergeur.",
+        "Book “{title}” removed on {date} by a decision of the host.",
+        "Buch „{title}“ am {date} durch eine Entscheidung des Hosters entfernt.",
+        "Libro «{title}» retirado el {date} por decisión del alojador.",
+        "Libro «{title}» rimosso il {date} per decisione dell’hosting.",
+        "Boek “{title}” verwijderd op {date} door een beslissing van de host.",
+        "Livro «{title}» retirado em {date} por decisão do alojamento.",
+    ];
     /// Reasons.
     Reasons => ["Motifs\u{a0}: {statement}", "Reasons: {statement}", "Gründe: {statement}", "Motivos: {statement}", "Motivi: {statement}", "Redenen: {statement}", "Motivos: {statement}"];
     /// Appeal intro.
@@ -763,23 +781,23 @@ strings! {
     MailAppealSubject => ["Réponse à votre réclamation — {shelf}", "Answer to your complaint — {shelf}", "Antwort auf Ihre Beschwerde — {shelf}", "Respuesta a tu reclamación — {shelf}", "Risposta al tuo reclamo — {shelf}", "Antwoord op je klacht — {shelf}", "Resposta à sua reclamação — {shelf}"];
     /// Appeal granted body.
     MailAppealGranted => [
-        "Bonjour,\n\nVotre réclamation est acceptée\u{a0}: la décision {notice} est annulée et ne compte plus dans notre politique envers les contrevenants répétés. {answer}\nLe livre peut de nouveau être déposé (le fichier effacé ne peut pas être restauré).\n",
-        "Hello,\n\nYour complaint is upheld: decision {notice} is reversed and no longer counts under our repeat-infringer policy. {answer}\nThe book may be uploaded again (the erased file cannot be restored).\n",
-        "Guten Tag,\n\nIhrer Beschwerde wird stattgegeben: Die Entscheidung {notice} ist aufgehoben und zählt nicht mehr für unsere Richtlinie zu Wiederholungstätern. {answer}\nDas Buch kann erneut hochgeladen werden (die gelöschte Datei lässt sich nicht wiederherstellen).\n",
-        "Hola:\n\nTu reclamación se acepta: la decisión {notice} queda anulada y ya no cuenta en nuestra política de reincidencia. {answer}\nEl libro puede volver a subirse (el archivo borrado no se puede restaurar).\n",
-        "Buongiorno,\n\nil tuo reclamo è accolto: la decisione {notice} è annullata e non conta più per la nostra politica sui recidivi. {answer}\nIl libro può essere ricaricato (il file cancellato non può essere ripristinato).\n",
-        "Hallo,\n\nJe klacht is gegrond: beslissing {notice} is herroepen en telt niet meer mee voor ons beleid voor herhaalde inbreuk. {answer}\nHet boek mag opnieuw worden geüpload (het gewiste bestand kan niet worden hersteld).\n",
-        "Olá,\n\nA sua reclamação foi aceite: a decisão {notice} foi anulada e deixa de contar para a nossa política de reincidência. {answer}\nO livro pode voltar a ser carregado (o ficheiro apagado não pode ser restaurado).\n",
+        "Bonjour,\n\nVotre réclamation est acceptée\u{a0}: la décision {notice} est annulée pour vos livres et ne compte plus dans notre politique envers les contrevenants répétés. {answer}\nSi le fichier existait encore, le livre et ses cartes fonctionnent de nouveau\u{a0}; sinon, vous pouvez le déposer à nouveau.\n",
+        "Hello,\n\nYour complaint is granted: decision {notice} is cancelled for your books and no longer counts in our repeat-infringer policy. {answer}\nIf the file still existed, the book and its cards work again; otherwise you can upload it again.\n",
+        "Guten Tag,\n\nIhrer Beschwerde wird stattgegeben: Die Entscheidung {notice} ist für Ihre Bücher aufgehoben und zählt nicht mehr in unserer Regelung für Wiederholungstäter. {answer}\nWar die Datei noch vorhanden, funktionieren das Buch und seine Karten wieder; sonst können Sie es erneut hochladen.\n",
+        "Hola:\n\nTu reclamación ha sido aceptada: la decisión {notice} queda anulada para tus libros y ya no cuenta en nuestra política de infractores reincidentes. {answer}\nSi el archivo aún existía, el libro y sus tarjetas vuelven a funcionar; si no, puedes subirlo de nuevo.\n",
+        "Buongiorno,\n\nil tuo reclamo è accolto: la decisione {notice} è annullata per i tuoi libri e non conta più nella nostra politica sui recidivi. {answer}\nSe il file esisteva ancora, il libro e i suoi biglietti funzionano di nuovo; altrimenti puoi caricarlo di nuovo.\n",
+        "Hallo,\n\nUw klacht is gegrond: beslissing {notice} is voor uw boeken ingetrokken en telt niet meer mee in ons beleid tegen herhaalde inbreuken. {answer}\nBestond het bestand nog, dan werken het boek en de kaarten weer; anders kunt u het opnieuw uploaden.\n",
+        "Olá,\n\nA sua reclamação foi aceite: a decisão {notice} é anulada para os seus livros e já não conta na nossa política para infratores reincidentes. {answer}\nSe o ficheiro ainda existia, o livro e os seus cartões voltam a funcionar; caso contrário, pode carregá-lo de novo.\n",
     ];
     /// Appeal dismissed body.
     MailAppealDismissed => [
-        "Bonjour,\n\nVotre réclamation contre la décision {notice} est rejetée\u{a0}: {answer}\nVous pouvez encore vous adresser à un organisme de règlement extrajudiciaire des litiges certifié (DSA, art. 21) ou saisir le juge.\n",
-        "Hello,\n\nYour complaint against decision {notice} is dismissed: {answer}\nYou may still turn to a certified out-of-court dispute settlement body (DSA Art. 21) or go to court.\n",
-        "Guten Tag,\n\nIhre Beschwerde gegen die Entscheidung {notice} wird abgewiesen: {answer}\nSie können sich weiterhin an eine zertifizierte außergerichtliche Streitbeilegungsstelle (DSA Art. 21) oder ein Gericht wenden.\n",
-        "Hola:\n\nTu reclamación contra la decisión {notice} se rechaza: {answer}\nAún puedes acudir a un órgano certificado de resolución extrajudicial de litigios (DSA, art. 21) o a los tribunales.\n",
-        "Buongiorno,\n\nil tuo reclamo contro la decisione {notice} è respinto: {answer}\nPuoi ancora rivolgerti a un organismo certificato di risoluzione extragiudiziale (DSA, art. 21) o al giudice.\n",
-        "Hallo,\n\nJe klacht tegen beslissing {notice} is afgewezen: {answer}\nJe kunt nog naar een erkende instantie voor buitengerechtelijke geschilbeslechting (DSA art. 21) of naar de rechter.\n",
-        "Olá,\n\nA sua reclamação contra a decisão {notice} foi rejeitada: {answer}\nPode ainda recorrer a um organismo certificado de resolução extrajudicial de litígios (DSA, art. 21) ou ao tribunal.\n",
+        "Bonjour,\n\nVotre réclamation contre la décision {notice} est rejetée\u{a0}: {answer}\nLe fichier est maintenant effacé et ses cartes sont annulées. Vous pouvez encore saisir le juge.\n",
+        "Hello,\n\nYour complaint against decision {notice} is dismissed: {answer}\nThe file is now erased and its cards are cancelled. You can still go to court.\n",
+        "Guten Tag,\n\nIhre Beschwerde gegen die Entscheidung {notice} wird zurückgewiesen: {answer}\nDie Datei ist nun gelöscht, und ihre Karten sind storniert. Sie können noch das Gericht anrufen.\n",
+        "Hola:\n\nTu reclamación contra la decisión {notice} ha sido desestimada: {answer}\nEl archivo queda borrado y sus tarjetas, anuladas. Aún puedes acudir a los tribunales.\n",
+        "Buongiorno,\n\nil tuo reclamo contro la decisione {notice} è respinto: {answer}\nIl file è ora cancellato e i suoi biglietti sono annullati. Puoi ancora rivolgerti al giudice.\n",
+        "Hallo,\n\nUw klacht tegen beslissing {notice} is afgewezen: {answer}\nHet bestand is nu gewist en de kaarten zijn geannuleerd. U kunt nog naar de rechter stappen.\n",
+        "Olá,\n\nA sua reclamação contra a decisão {notice} foi rejeitada: {answer}\nO ficheiro está agora apagado e os seus cartões, anulados. Ainda pode recorrer ao tribunal.\n",
     ];
 
     // ----- moderation -----
@@ -863,13 +881,13 @@ strings! {
     TermsWhatHead => ["Ce que fait ce rayonnage", "What this shelf does", "Was dieses Regal tut", "Qué hace esta estantería", "Cosa fa questo scaffale", "Wat deze plank doet", "O que faz esta estante"];
     /// Terms: what (text).
     TermsWhat => [
-        "Il conserve des fichiers EPUB ou PDF déposés par leurs ayants droit et les remet, sans les modifier, à qui détient une carte eBook Cadeau créée par le déposant\u{a0}: le service eBook Cadeau demande pour chaque réclamation un lien de téléchargement de courte durée. Il n’y a ni catalogue, ni recherche, ni page publique de livre\u{a0}; quiconque détient la carte peut télécharger le livre, dans la limite fixée par le service eBook Cadeau. Rien n’est vendu ici.",
-        "It stores EPUB or PDF files uploaded by their rights holders and delivers them, unchanged, to whoever holds an eBook Cadeau card the uploader created: the eBook Cadeau service asks for a short-lived download link on each claim. There is no catalogue, no search and no public book page; whoever holds the card may download the book, within the limit set by the eBook Cadeau service. Nothing is sold here.",
-        "Es speichert EPUB- oder PDF-Dateien, die ihre Rechteinhaber hochladen, und liefert sie unverändert an jede Person aus, die eine vom Uploader erstellte eBook-Cadeau-Karte besitzt: Der eBook-Cadeau-Dienst fordert bei jedem Abruf einen kurzlebigen Download-Link an. Es gibt keinen Katalog, keine Suche und keine öffentliche Buchseite; wer die Karte hat, kann das Buch im Rahmen des Limits des eBook-Cadeau-Dienstes herunterladen. Hier wird nichts verkauft.",
-        "Conserva archivos EPUB o PDF subidos por sus titulares y los entrega, sin modificarlos, a quien tenga una tarjeta eBook Cadeau creada por quien los subió: el servicio eBook Cadeau pide en cada canje un enlace de descarga de corta duración. No hay catálogo, ni buscador, ni página pública del libro; quien tenga la tarjeta puede descargar el libro dentro del límite del servicio eBook Cadeau. Aquí no se vende nada.",
-        "Conserva file EPUB o PDF caricati dai titolari dei diritti e li consegna, senza modificarli, a chi possiede un biglietto eBook Cadeau creato da chi li ha caricati: il servizio eBook Cadeau chiede a ogni riscatto un link di download di breve durata. Non ci sono catalogo, ricerca né pagine pubbliche dei libri; chi possiede il biglietto può scaricare il libro entro il limite del servizio eBook Cadeau. Qui non si vende nulla.",
-        "Ze bewaart EPUB- of pdf-bestanden die hun rechthebbenden uploaden en bezorgt ze ongewijzigd aan wie een eBook Cadeau-kaart heeft die de uploader maakte: de eBook Cadeau-dienst vraagt bij elke inwisseling een kortlevende downloadlink. Er is geen catalogus, geen zoekfunctie en geen openbare boekpagina; wie de kaart heeft, kan het boek downloaden binnen de limiet van de eBook Cadeau-dienst. Hier wordt niets verkocht.",
-        "Conserva ficheiros EPUB ou PDF carregados pelos titulares dos direitos e entrega-os, sem os alterar, a quem tiver um cartão eBook Cadeau criado por quem os carregou: o serviço eBook Cadeau pede em cada resgate uma ligação de descarga de curta duração. Não há catálogo, pesquisa nem página pública do livro; quem tiver o cartão pode descarregar o livro dentro do limite do serviço eBook Cadeau. Nada é vendido aqui.",
+        "Il conserve des fichiers EPUB ou PDF déposés par leurs ayants droit et les remet à qui détient une carte eBook Cadeau créée par le déposant\u{a0}: le service eBook Cadeau demande pour chaque réclamation un lien de téléchargement de courte durée. Le fichier est remis sans modification, sauf si le déposant demande que chaque exemplaire porte l’identifiant de son cadeau. Il n’y a ni catalogue, ni recherche, ni page publique de livre\u{a0}; quiconque détient la carte peut télécharger le livre, dans la limite fixée par le service eBook Cadeau. Rien n’est vendu ici. Les fichiers ne servent ni à la fouille de textes et de données, ni à l’entraînement de systèmes d’intelligence artificielle.",
+        "It keeps EPUB or PDF files uploaded by their rights holders and delivers them to whoever holds an eBook Cadeau card made by the uploader: for each claim, the eBook Cadeau service asks for a short-lived download link. The file is delivered unchanged, unless the uploader asks for each copy to carry the identifier of its gift. There is no catalogue, no search and no public book page; anyone holding the card can download the book, within the limit set by the eBook Cadeau service. Nothing is sold here. The files are used neither for text and data mining nor to train artificial intelligence systems.",
+        "Es bewahrt EPUB- oder PDF-Dateien auf, die ihre Rechteinhaber hochgeladen haben, und übergibt sie jeder Person, die eine vom Hochladenden erstellte eBook-Cadeau-Karte besitzt: Der Dienst eBook Cadeau fordert bei jeder Einlösung einen kurzlebigen Download-Link an. Die Datei wird unverändert übergeben, es sei denn, der Hochladende möchte, dass jedes Exemplar die Kennung seines Geschenks trägt. Es gibt keinen Katalog, keine Suche und keine öffentliche Buchseite; wer die Karte besitzt, kann das Buch im Rahmen des vom Dienst eBook Cadeau gesetzten Limits herunterladen. Hier wird nichts verkauft. Die Dateien dienen weder dem Text- und Data-Mining noch dem Training von Systemen künstlicher Intelligenz.",
+        "Conserva archivos EPUB o PDF subidos por sus titulares de derechos y los entrega a quien tenga una tarjeta eBook Cadeau creada por quien los subió: para cada canje, el servicio eBook Cadeau pide un enlace de descarga de corta duración. El archivo se entrega sin modificaciones, salvo que quien lo subió pida que cada ejemplar lleve el identificador de su regalo. No hay catálogo, ni búsqueda, ni página pública de libro; quien tenga la tarjeta puede descargar el libro, dentro del límite fijado por el servicio eBook Cadeau. Aquí no se vende nada. Los archivos no se usan para la minería de textos y datos ni para entrenar sistemas de inteligencia artificial.",
+        "Conserva file EPUB o PDF caricati dai loro titolari dei diritti e li consegna a chi possiede un biglietto eBook Cadeau creato da chi li ha caricati: per ogni riscatto il servizio eBook Cadeau chiede un link di download di breve durata. Il file è consegnato senza modifiche, a meno che chi lo carica chieda che ogni copia porti l’identificativo del suo regalo. Non c’è né catalogo, né ricerca, né pagina pubblica del libro; chi possiede il biglietto può scaricare il libro, nel limite fissato dal servizio eBook Cadeau. Qui non si vende nulla. I file non servono né all’estrazione di testo e dati né all’addestramento di sistemi di intelligenza artificiale.",
+        "Ze bewaart EPUB- of PDF-bestanden die door hun rechthebbenden zijn geüpload en bezorgt ze aan wie een door de uploader gemaakte eBook Cadeau-kaart heeft: de dienst eBook Cadeau vraagt bij elke inwisseling een kortlevende downloadlink. Het bestand wordt ongewijzigd bezorgd, tenzij de uploader vraagt dat elk exemplaar het nummer van zijn cadeau draagt. Er is geen catalogus, geen zoekfunctie en geen openbare boekpagina; wie de kaart heeft, kan het boek downloaden binnen de limiet van de dienst eBook Cadeau. Hier wordt niets verkocht. De bestanden dienen niet voor tekst- en datamining en niet om systemen voor kunstmatige intelligentie te trainen.",
+        "Conserva ficheiros EPUB ou PDF carregados pelos seus titulares de direitos e entrega-os a quem tiver um cartão eBook Cadeau criado por quem os carregou: em cada resgate, o serviço eBook Cadeau pede uma ligação de transferência de curta duração. O ficheiro é entregue sem alterações, salvo se quem o carregou pedir que cada exemplar leve o identificador da sua oferta. Não há catálogo, nem pesquisa, nem página pública de livro; quem tiver o cartão pode transferir o livro, dentro do limite fixado pelo serviço eBook Cadeau. Nada é vendido aqui. Os ficheiros não servem para prospeção de textos e dados nem para treinar sistemas de inteligência artificial.",
     ];
     /// Terms: who.
     TermsWhoHead => ["Qui peut déposer quoi", "Who may upload what", "Wer was hochladen darf", "Quién puede subir qué", "Chi può caricare cosa", "Wie mag wat uploaden", "Quem pode carregar o quê"];
@@ -887,25 +905,25 @@ strings! {
     TermsChecksHead => ["Contrôles au dépôt", "Checks at upload", "Prüfungen beim Hochladen", "Controles al subir", "Controlli al caricamento", "Controles bij het uploaden", "Controlos no carregamento"];
     /// Terms: checks (text).
     TermsChecks => [
-        "Le type du fichier est reconnu d’après son contenu\u{a0}; les fichiers protégés par DRM (Adobe, Readium LCP, chiffrement autre que l’obscurcissement des polices) et les PDF chiffrés sont refusés\u{a0}; la taille est limitée à {max} par fichier, avec un espace limité par compte\u{a0}; l’empreinte SHA-256 et les ISBN (déclaré et inscrits dans le fichier) sont comparés à la liste des contenus retirés. Ces contrôles automatiques n’attrapent que les cas évidents\u{a0}: la déclaration et les signalements restent le vrai garde-fou.",
-        "The file type is recognised from its content; files protected by DRM (Adobe, Readium LCP, any encryption beyond font obfuscation) and encrypted PDFs are refused; files are limited to {max} each, with limited storage per account; the SHA-256 fingerprint and the ISBNs (declared and written in the file) are compared with the list of removed content. These automatic checks only catch obvious cases: the declaration and the notices remain the real safeguard.",
-        "Der Dateityp wird am Inhalt erkannt; DRM-geschützte Dateien (Adobe, Readium LCP, jede Verschlüsselung außer Schriftverschleierung) und verschlüsselte PDFs werden abgelehnt; je Datei höchstens {max}, begrenzter Speicher je Konto; SHA-256-Fingerabdruck und ISBNs (angegeben und in der Datei) werden mit der Liste entfernter Inhalte abgeglichen. Diese automatischen Prüfungen erkennen nur offensichtliche Fälle: Erklärung und Meldungen bleiben die eigentliche Sicherung.",
-        "El tipo de archivo se reconoce por su contenido; se rechazan los archivos con DRM (Adobe, Readium LCP, cualquier cifrado salvo la ofuscación de fuentes) y los PDF cifrados; cada archivo tiene un máximo de {max}, con espacio limitado por cuenta; la huella SHA-256 y los ISBN (declarado e inscritos en el archivo) se comparan con la lista de contenidos retirados. Estos controles automáticos solo detectan los casos evidentes: la declaración y las denuncias siguen siendo la verdadera salvaguarda.",
-        "Il tipo di file è riconosciuto dal contenuto; i file protetti da DRM (Adobe, Readium LCP, qualsiasi cifratura oltre l’offuscamento dei font) e i PDF cifrati sono rifiutati; ogni file ha un massimo di {max}, con spazio limitato per account; l’impronta SHA-256 e gli ISBN (dichiarato e presenti nel file) sono confrontati con l’elenco dei contenuti rimossi. Questi controlli automatici colgono solo i casi evidenti: la dichiarazione e le segnalazioni restano la vera garanzia.",
-        "Het bestandstype wordt aan de inhoud herkend; met DRM beveiligde bestanden (Adobe, Readium LCP, elke versleuteling behalve het verhullen van lettertypen) en versleutelde pdf’s worden geweigerd; elk bestand is hoogstens {max}, met beperkte opslag per account; de SHA-256-vingerafdruk en de ISBN’s (opgegeven en in het bestand) worden vergeleken met de lijst van verwijderde inhoud. Deze automatische controles vangen alleen duidelijke gevallen: de verklaring en de meldingen blijven de echte waarborg.",
-        "O tipo de ficheiro é reconhecido pelo conteúdo; ficheiros protegidos por DRM (Adobe, Readium LCP, qualquer cifra além da ofuscação de tipos de letra) e PDF cifrados são recusados; cada ficheiro tem no máximo {max}, com espaço limitado por conta; a impressão SHA-256 e os ISBN (declarado e inscritos no ficheiro) são comparados com a lista de conteúdos removidos. Estes controlos automáticos só apanham os casos evidentes: a declaração e as denúncias continuam a ser a verdadeira salvaguarda.",
+        "Le type du fichier est reconnu d’après son contenu\u{a0}; les fichiers protégés par DRM (Adobe, Readium LCP, chiffrement autre que l’obscurcissement des polices) et les PDF chiffrés sont refusés\u{a0}; la taille est limitée à {max} par fichier, avec un espace limité par compte\u{a0}; l’empreinte SHA-256 et les ISBN (déclaré et inscrits dans le fichier) sont comparés à la liste de blocage\u{a0}: seuls le fichier identique et l’ISBN exact sont reconnus. Un dépôt est mis en attente d’une vérification par une personne lorsque son ISBN n’est pas celui du déposant, lorsqu’il porte une trace de librairie connue, lorsque le même livre est hébergé par un autre compte, ou pour un premier dépôt. Ces contrôles n’attrapent que les cas évidents\u{a0}: la déclaration, la vérification et les signalements restent le vrai garde-fou.",
+        "The file type is recognised from its content; files protected by DRM (Adobe, Readium LCP, encryption other than font obfuscation) and encrypted PDFs are refused; the size is limited to {max} per file, with limited space per account; the SHA-256 hash and the ISBNs (declared and written in the file) are compared with the blocklist: only the identical file and the exact ISBN are recognised. An upload waits for a review by a person when its ISBN is not the uploader’s, when it carries a known bookshop trace, when another account hosts the same book, or when it is a first upload. These checks only catch obvious cases: the declaration, the review and notices remain the real safeguard.",
+        "Der Dateityp wird am Inhalt erkannt; durch DRM geschützte Dateien (Adobe, Readium LCP, andere Verschlüsselung als Schriftverschleierung) und verschlüsselte PDFs werden abgelehnt; die Größe ist auf {max} pro Datei begrenzt, der Platz pro Konto ist beschränkt; der SHA-256-Hash und die ISBNs (angegeben und in der Datei) werden mit der Sperrliste verglichen: Nur die identische Datei und die exakte ISBN werden erkannt. Ein Upload wartet auf die Prüfung durch eine Person, wenn seine ISBN nicht dem Hochladenden gehört, wenn er eine bekannte Buchhandelsspur trägt, wenn ein anderes Konto dasselbe Buch aufbewahrt oder wenn es der erste ist. Diese Prüfungen erfassen nur offensichtliche Fälle: Erklärung, Prüfung und Meldungen bleiben der eigentliche Schutz.",
+        "El tipo del archivo se reconoce por su contenido; se rechazan los archivos protegidos con DRM (Adobe, Readium LCP, cifrado distinto de la ofuscación de fuentes) y los PDF cifrados; el tamaño está limitado a {max} por archivo, con espacio limitado por cuenta; la huella SHA-256 y los ISBN (declarado e inscritos en el archivo) se comparan con la lista de bloqueo: solo se reconocen el archivo idéntico y el ISBN exacto. Una subida espera la revisión de una persona cuando su ISBN no es de quien la sube, cuando lleva un rastro conocido de librería, cuando otra cuenta aloja el mismo libro o cuando es la primera. Estos controles solo detectan los casos evidentes: la declaración, la revisión y las notificaciones siguen siendo la verdadera garantía.",
+        "Il tipo del file è riconosciuto dal contenuto; i file protetti da DRM (Adobe, Readium LCP, cifratura diversa dall’offuscamento dei font) e i PDF cifrati sono rifiutati; la dimensione è limitata a {max} per file, con spazio limitato per account; l’impronta SHA-256 e gli ISBN (dichiarato e scritti nel file) sono confrontati con la lista di blocco: si riconoscono solo il file identico e l’ISBN esatto. Un caricamento attende la verifica di una persona quando il suo ISBN non è di chi carica, quando porta una traccia nota di libreria, quando un altro account ospita lo stesso libro o quando è il primo. Questi controlli colgono solo i casi evidenti: la dichiarazione, la verifica e le segnalazioni restano la vera garanzia.",
+        "Het bestandstype wordt aan de inhoud herkend; bestanden met DRM (Adobe, Readium LCP, andere versleuteling dan lettertype-obfuscatie) en versleutelde pdf’s worden geweigerd; de grootte is beperkt tot {max} per bestand, met beperkte ruimte per account; de SHA-256-hash en de ISBN’s (opgegeven en in het bestand) worden met de blokkeerlijst vergeleken: alleen het identieke bestand en het exacte ISBN worden herkend. Een upload wacht op controle door een persoon als het ISBN niet van de uploader is, als er een bekend spoor van een boekwinkel in zit, als een ander account hetzelfde boek bewaart of als het de eerste is. Deze controles vangen alleen duidelijke gevallen: de verklaring, de controle en meldingen blijven de echte waarborg.",
+        "O tipo do ficheiro é reconhecido pelo conteúdo; são recusados os ficheiros protegidos por DRM (Adobe, Readium LCP, cifragem diferente da ofuscação de tipos de letra) e os PDF cifrados; o tamanho está limitado a {max} por ficheiro, com espaço limitado por conta; a impressão SHA-256 e os ISBN (declarado e inscritos no ficheiro) são comparados com a lista de bloqueio: só são reconhecidos o ficheiro idêntico e o ISBN exato. Um carregamento aguarda a verificação de uma pessoa quando o ISBN não é de quem o carrega, quando tem um vestígio conhecido de livraria, quando outra conta aloja o mesmo livro ou quando é o primeiro. Estes controlos só detetam casos evidentes: a declaração, a verificação e as notificações continuam a ser a verdadeira garantia.",
     ];
     /// Terms: moderation.
     TermsModerationHead => ["Signalements, décisions et recours", "Notices, decisions and redress", "Meldungen, Entscheidungen und Rechtsbehelfe", "Denuncias, decisiones y recursos", "Segnalazioni, decisioni e ricorsi", "Meldingen, beslissingen en bezwaar", "Denúncias, decisões e recursos"];
     /// Terms: moderation (text).
     TermsModeration => [
-        "Chacun peut signaler un contenu illicite avec le formulaire de signalement, sans compte. Nous accusons réception, puis une personne décide avec diligence (objectif\u{a0}: 24 heures), sans décision automatisée. Si le signalement est fondé, le fichier est effacé, les codes de toutes ses cartes cessent de fonctionner, et son empreinte et son ISBN sont bloqués. Le déposant reçoit un exposé des motifs et peut former une réclamation interne dans les 6 mois depuis son compte, s’adresser à un organisme de règlement extrajudiciaire des litiges certifié ou saisir le juge\u{a0}; le notifiant est informé de la décision.",
-        "Anyone may report illegal content with the notice form, without an account. We acknowledge receipt, then a person decides diligently (target: 24 hours), with no automated decision. If the notice is upheld, the file is erased, the codes of all its cards stop working, and its fingerprint and ISBN are blocked. The uploader receives a statement of reasons and may file an internal complaint within 6 months from their account, turn to a certified out-of-court dispute settlement body or go to court; the notifier is told the decision.",
-        "Jede Person kann rechtswidrige Inhalte ohne Konto über das Meldeformular melden. Wir bestätigen den Eingang; dann entscheidet ein Mensch sorgfältig (Ziel: 24 Stunden), ohne automatisierte Entscheidung. Ist die Meldung begründet, wird die Datei gelöscht, die Codes aller Karten funktionieren nicht mehr, und Fingerabdruck und ISBN werden gesperrt. Der Uploader erhält eine Begründung und kann binnen 6 Monaten über sein Konto Beschwerde einlegen, sich an eine zertifizierte außergerichtliche Streitbeilegungsstelle wenden oder ein Gericht anrufen; die meldende Person wird über die Entscheidung informiert.",
-        "Cualquiera puede denunciar un contenido ilícito con el formulario, sin cuenta. Acusamos recibo y una persona decide con diligencia (objetivo: 24 horas), sin decisiones automatizadas. Si la denuncia es fundada, el archivo se borra, los códigos de todas sus tarjetas dejan de funcionar y su huella e ISBN se bloquean. Quien lo subió recibe una exposición de motivos y puede presentar una reclamación interna en 6 meses desde su cuenta, acudir a un órgano certificado de resolución extrajudicial o a los tribunales; el denunciante es informado de la decisión.",
-        "Chiunque può segnalare un contenuto illecito con il modulo, senza account. Confermiamo la ricezione, poi una persona decide con diligenza (obiettivo: 24 ore), senza decisioni automatizzate. Se la segnalazione è fondata, il file è cancellato, i codici di tutti i biglietti smettono di funzionare e la sua impronta e il suo ISBN sono bloccati. Chi ha caricato riceve una motivazione e può presentare un reclamo interno entro 6 mesi dal proprio account, rivolgersi a un organismo certificato di risoluzione extragiudiziale o al giudice; il segnalante è informato della decisione.",
-        "Iedereen kan illegale inhoud zonder account melden met het meldformulier. We bevestigen de ontvangst, daarna beslist een persoon zorgvuldig (doel: 24 uur), zonder geautomatiseerde beslissing. Is de melding gegrond, dan wordt het bestand gewist, werken de codes van alle kaarten niet meer en worden de vingerafdruk en het ISBN geblokkeerd. De uploader krijgt een motivering en kan binnen 6 maanden via het account een interne klacht indienen, een erkende instantie voor buitengerechtelijke geschilbeslechting inschakelen of naar de rechter stappen; de melder hoort de beslissing.",
-        "Qualquer pessoa pode denunciar um conteúdo ilícito com o formulário, sem conta. Acusamos a receção e uma pessoa decide com diligência (objetivo: 24 horas), sem decisões automatizadas. Se a denúncia for procedente, o ficheiro é apagado, os códigos de todos os cartões deixam de funcionar e a impressão e o ISBN são bloqueados. Quem carregou recebe uma exposição de motivos e pode apresentar uma reclamação interna no prazo de 6 meses a partir da conta, recorrer a um organismo certificado de resolução extrajudicial ou ao tribunal; o denunciante é informado da decisão.",
+        "Chacun peut signaler un contenu illicite avec le formulaire de signalement, sans compte. La personne qui tient ce rayonnage est prévenue aussitôt et décide avec diligence, sans décision automatisée. Si le signalement est fondé, le livre n’est plus remis dès la décision, ses cartes sont suspendues et l’empreinte de son fichier est bloquée\u{a0}; l’ISBN l’est aussi si la décision le prévoit. Le déposant reçoit un exposé des motifs et peut former une réclamation dans les {days} jours avec le lien de ce message, même si son compte est suspendu ou fermé, ou saisir le juge\u{a0}; le notifiant est informé de la décision. Une réclamation acceptée rétablit le livre et ses cartes. Quand la décision ne peut plus être contestée, le fichier est effacé et les cartes sont annulées. Un contenu manifestement illicite peut être effacé tout de suite.",
+        "Anyone can report illegal content with the notice form, without an account. The person who runs this shelf is told at once and decides diligently, without automated decisions. If the notice is upheld, the book is no longer delivered from the moment of the decision, its cards are suspended and the hash of its file is blocked; its ISBN too if the decision says so. The uploader receives a statement of reasons and can complain within {days} days with the link in that message, even if the account is suspended or closed, or go to court; the notifier is told the decision. A successful complaint restores the book and its cards. When the decision can no longer be contested, the file is erased and the cards are cancelled. Manifestly illegal content can be erased at once.",
+        "Jede Person kann rechtswidrige Inhalte ohne Konto über das Meldeformular melden. Wer dieses Regal führt, wird sofort benachrichtigt und entscheidet sorgfältig, ohne automatisierte Entscheidung. Ist die Meldung begründet, wird das Buch ab der Entscheidung nicht mehr übergeben, seine Karten werden ausgesetzt und der Hash seiner Datei wird gesperrt; die ISBN ebenfalls, wenn die Entscheidung es vorsieht. Der Hochladende erhält eine Begründung und kann sich binnen {days} Tagen mit dem Link dieser Nachricht beschweren, auch bei gesperrtem oder geschlossenem Konto, oder das Gericht anrufen; die meldende Person erfährt die Entscheidung. Eine erfolgreiche Beschwerde stellt das Buch und seine Karten wieder her. Kann die Entscheidung nicht mehr angefochten werden, wird die Datei gelöscht und die Karten werden storniert. Offensichtlich rechtswidrige Inhalte können sofort gelöscht werden.",
+        "Cualquiera puede notificar un contenido ilícito con el formulario, sin cuenta. Se avisa enseguida a quien gestiona este estante, que decide con diligencia y sin decisiones automatizadas. Si la notificación está fundada, el libro deja de entregarse desde la decisión, sus tarjetas quedan suspendidas y se bloquea la huella de su archivo; también el ISBN si la decisión lo prevé. Quien lo subió recibe una exposición de motivos y puede reclamar en {days} días con el enlace de ese mensaje, aunque su cuenta esté suspendida o cerrada, o acudir a los tribunales; se informa de la decisión a quien notificó. Una reclamación aceptada restablece el libro y sus tarjetas. Cuando la decisión ya no puede impugnarse, el archivo se borra y las tarjetas se anulan. Un contenido manifiestamente ilícito puede borrarse de inmediato.",
+        "Chiunque può segnalare un contenuto illecito con il modulo, senza account. Chi gestisce questo scaffale viene avvisato subito e decide con diligenza, senza decisioni automatizzate. Se la segnalazione è fondata, il libro non viene più consegnato dal momento della decisione, i suoi biglietti sono sospesi e l’impronta del suo file è bloccata; anche l’ISBN, se la decisione lo prevede. Chi ha caricato il libro riceve una motivazione e può reclamare entro {days} giorni con il link di quel messaggio, anche se l’account è sospeso o chiuso, o rivolgersi al giudice; chi ha segnalato è informato della decisione. Un reclamo accolto ripristina il libro e i suoi biglietti. Quando la decisione non può più essere contestata, il file è cancellato e i biglietti sono annullati. Un contenuto manifestamente illecito può essere cancellato subito.",
+        "Iedereen kan illegale inhoud melden met het formulier, zonder account. Wie deze plank beheert, krijgt meteen bericht en beslist zorgvuldig, zonder geautomatiseerde beslissing. Is de melding gegrond, dan wordt het boek vanaf de beslissing niet meer bezorgd, worden de kaarten opgeschort en wordt de hash van het bestand geblokkeerd; ook het ISBN als de beslissing dat bepaalt. De uploader krijgt een motivering en kan binnen {days} dagen klagen met de link in dat bericht, ook als het account geschorst of gesloten is, of naar de rechter stappen; de melder hoort de beslissing. Een geslaagde klacht herstelt het boek en de kaarten. Kan de beslissing niet meer worden aangevochten, dan wordt het bestand gewist en worden de kaarten geannuleerd. Kennelijk illegale inhoud kan meteen worden gewist.",
+        "Qualquer pessoa pode notificar um conteúdo ilícito com o formulário, sem conta. Quem gere esta estante é avisado de imediato e decide com diligência, sem decisões automatizadas. Se a notificação for fundada, o livro deixa de ser entregue a partir da decisão, os seus cartões ficam suspensos e a impressão do ficheiro é bloqueada; também o ISBN, se a decisão o previr. Quem o carregou recebe uma exposição de motivos e pode reclamar em {days} dias com a ligação dessa mensagem, mesmo com a conta suspensa ou encerrada, ou recorrer ao tribunal; quem notificou é informado da decisão. Uma reclamação aceite repõe o livro e os seus cartões. Quando a decisão já não pode ser contestada, o ficheiro é apagado e os cartões são anulados. Um conteúdo manifestamente ilícito pode ser apagado de imediato.",
     ];
     /// Terms: repeat infringers.
     TermsRepeatHead => ["Contrevenants répétés", "Repeat infringers", "Wiederholungstäter", "Infractores reincidentes", "Trasgressori recidivi", "Herhaalde inbreuk", "Infratores reincidentes"];
@@ -923,13 +941,13 @@ strings! {
     TermsDataHead => ["Données personnelles", "Personal data", "Personenbezogene Daten", "Datos personales", "Dati personali", "Persoonsgegevens", "Dados pessoais"];
     /// Terms: personal data (text).
     TermsData => [
-        "Comptes\u{a0}: adresse e-mail vérifiée et données d’identification, conservées tant que le compte existe puis {identity} jours\u{a0}; adresse IP des dépôts et créations de cadeaux, {connection} jours\u{a0}; déclarations de droits, {declaration} jours après l’effacement du fichier\u{a0}; signalements et décisions, {notices} jours. Remises\u{a0}: aucun nom ni adresse IP\u{a0}; un pseudonyme du réseau client est gardé {security} jours. Fichiers\u{a0}: effacés à la suppression du livre, au retrait, à la fermeture du compte, ou {idle} jours après l’annulation de son dernier cadeau. Aucun traceur, aucun cookie autre que celui de la session. Durées à confirmer avec un conseil.",
-        "Accounts: verified e-mail address and identification data, kept while the account exists, then {identity} days; IP address of uploads and gift creations, {connection} days; rights declarations, {declaration} days after the file is erased; notices and decisions, {notices} days. Deliveries: no name and no IP address; a pseudonym of the client network is kept {security} days. Files: erased when the book is deleted, taken down or its account closed, or {idle} days after its last gift was cancelled. No tracker, no cookie except the session one. Periods to be confirmed with counsel.",
-        "Konten: geprüfte E-Mail-Adresse und Identifikationsdaten, aufbewahrt solange das Konto besteht, danach {identity} Tage; IP-Adresse von Uploads und Geschenkanlagen, {connection} Tage; Rechteerklärungen, {declaration} Tage nach Löschung der Datei; Meldungen und Entscheidungen, {notices} Tage. Auslieferungen: kein Name, keine IP-Adresse; ein Pseudonym des Client-Netzes wird {security} Tage aufbewahrt. Dateien: gelöscht beim Löschen oder Entfernen des Buches, beim Schließen des Kontos oder {idle} Tage nach Stornierung des letzten Geschenks. Keine Tracker, kein Cookie außer dem Sitzungscookie. Fristen mit Rechtsbeistand zu bestätigen.",
-        "Cuentas: correo verificado y datos de identificación, conservados mientras exista la cuenta y después {identity} días; dirección IP de las subidas y creaciones de regalos, {connection} días; declaraciones de derechos, {declaration} días tras borrar el archivo; denuncias y decisiones, {notices} días. Entregas: ningún nombre ni dirección IP; se guarda {security} días un seudónimo de la red del cliente. Archivos: se borran al eliminar o retirar el libro, al cerrar la cuenta o {idle} días después de anular su último regalo. Ningún rastreador, ninguna cookie salvo la de sesión. Plazos por confirmar con un abogado.",
-        "Account: e-mail verificata e dati di identificazione, conservati finché esiste l’account, poi {identity} giorni; indirizzo IP dei caricamenti e delle creazioni di regali, {connection} giorni; dichiarazioni dei diritti, {declaration} giorni dopo la cancellazione del file; segnalazioni e decisioni, {notices} giorni. Consegne: nessun nome né indirizzo IP; uno pseudonimo della rete del client è conservato {security} giorni. File: cancellati alla cancellazione o rimozione del libro, alla chiusura dell’account o {idle} giorni dopo l’annullamento dell’ultimo regalo. Nessun tracciatore, nessun cookie oltre a quello di sessione. Durate da confermare con un legale.",
-        "Accounts: geverifieerd e-mailadres en identificatiegegevens, bewaard zolang het account bestaat en daarna {identity} dagen; IP-adres van uploads en cadeaus, {connection} dagen; rechtenverklaringen, {declaration} dagen na het wissen van het bestand; meldingen en beslissingen, {notices} dagen. Bezorging: geen naam en geen IP-adres; een pseudoniem van het clientnetwerk wordt {security} dagen bewaard. Bestanden: gewist bij verwijdering van het boek, na een melding, bij sluiting van het account, of {idle} dagen na annulering van het laatste cadeau. Geen trackers, geen cookie behalve de sessiecookie. Termijnen te bevestigen met een jurist.",
-        "Contas: e-mail verificado e dados de identificação, conservados enquanto a conta existir e depois {identity} dias; endereço IP dos carregamentos e criações de ofertas, {connection} dias; declarações de direitos, {declaration} dias após o ficheiro ser apagado; denúncias e decisões, {notices} dias. Entregas: nenhum nome nem endereço IP; um pseudónimo da rede do cliente é guardado {security} dias. Ficheiros: apagados quando o livro é eliminado ou removido, quando a conta é encerrada, ou {idle} dias após a anulação da última oferta. Nenhum rastreador, nenhum cookie além do de sessão. Prazos a confirmar com um advogado.",
+        "Comptes\u{a0}: adresse e-mail vérifiée et données d’identification, conservées tant que le compte existe puis {identity} jours\u{a0}; un compte sans connexion depuis {inactive} jours et sans cadeau utilisable est fermé après un avertissement. Pour chaque dépôt, modification, suppression et création de cadeau\u{a0}: adresse IP, port et protocole, {connection} jours. Déclarations de droits\u{a0}: {declaration} jours après l’effacement du fichier. Signalements et décisions\u{a0}: {notices} jours\u{a0}; les codes de cartes y sont masqués. Cadeaux\u{a0}: le prénom du bénéficiaire est gardé ici {recipient} jours, le message et le nom de qui offre sont transmis au service eBook Cadeau sans être gardés ici, le code n’est jamais gardé ici. Remises\u{a0}: aucun nom ni adresse IP\u{a0}; un pseudonyme du réseau client, {security} jours. Fichiers\u{a0}: effacés à la suppression du livre, à la fermeture du compte, quand une décision de retrait est définitive, ou {idle} jours après l’annulation du dernier cadeau. Aucun traceur\u{a0}; des cookies seulement pour la session, le formulaire de connexion et la langue. Durées à confirmer avec un conseil.",
+        "Accounts: verified e-mail address and identification data, kept while the account exists, then for {identity} days; an account without a sign-in for {inactive} days and without a usable gift is closed after a warning. For each upload, change, deletion and gift creation: IP address, port and protocol, {connection} days. Rights declarations: {declaration} days after the file is erased. Notices and decisions: {notices} days; card codes are masked in them. Gifts: the recipient’s first name is kept here for {recipient} days, the message and the giver’s name are passed to the eBook Cadeau service and not kept here, the code is never kept here. Deliveries: no name or IP address; a pseudonym of the client network, {security} days. Files: erased when the book is deleted, when the account is closed, when a removal decision is final, or {idle} days after the last gift is cancelled. No trackers; cookies only for the session, the sign-in form and the language. Periods to be confirmed with counsel.",
+        "Konten: bestätigte E-Mail-Adresse und Identifikationsdaten, aufbewahrt, solange das Konto besteht, danach {identity} Tage; ein Konto ohne Anmeldung seit {inactive} Tagen und ohne einlösbares Geschenk wird nach einer Warnung geschlossen. Für jeden Upload, jede Änderung, Löschung und Geschenkerstellung: IP-Adresse, Port und Protokoll, {connection} Tage. Rechteerklärungen: {declaration} Tage nach der Löschung der Datei. Meldungen und Entscheidungen: {notices} Tage; Kartencodes sind darin maskiert. Geschenke: Der Vorname der beschenkten Person bleibt hier {recipient} Tage, die Nachricht und der Name der schenkenden Person gehen an den Dienst eBook Cadeau und bleiben nicht hier, der Code wird hier nie aufbewahrt. Übergaben: kein Name, keine IP-Adresse; ein Pseudonym des Client-Netzes, {security} Tage. Dateien: gelöscht beim Löschen des Buches, beim Schließen des Kontos, wenn eine Entfernungsentscheidung endgültig ist oder {idle} Tage nach Stornierung des letzten Geschenks. Keine Tracker; Cookies nur für die Sitzung, das Anmeldeformular und die Sprache. Fristen anwaltlich zu bestätigen.",
+        "Cuentas: dirección de correo verificada y datos de identificación, conservados mientras exista la cuenta y después {identity} días; una cuenta sin inicio de sesión desde hace {inactive} días y sin regalo utilizable se cierra tras un aviso. Para cada subida, modificación, eliminación y creación de regalo: dirección IP, puerto y protocolo, {connection} días. Declaraciones de derechos: {declaration} días tras borrar el archivo. Notificaciones y decisiones: {notices} días; los códigos de tarjetas se enmascaran. Regalos: el nombre de quien recibe se guarda aquí {recipient} días, el mensaje y el nombre de quien regala se transmiten al servicio eBook Cadeau sin guardarse aquí, el código nunca se guarda aquí. Entregas: ni nombre ni dirección IP; un seudónimo de la red del cliente, {security} días. Archivos: borrados al eliminar el libro, al cerrar la cuenta, cuando una decisión de retirada es definitiva o {idle} días después de anular el último regalo. Sin rastreadores; cookies solo para la sesión, el formulario de acceso y el idioma. Plazos por confirmar con un abogado.",
+        "Account: indirizzo e-mail verificato e dati di identificazione, conservati finché l’account esiste e poi {identity} giorni; un account senza accessi da {inactive} giorni e senza regali utilizzabili viene chiuso dopo un avviso. Per ogni caricamento, modifica, eliminazione e creazione di regalo: indirizzo IP, porta e protocollo, {connection} giorni. Dichiarazioni dei diritti: {declaration} giorni dopo la cancellazione del file. Segnalazioni e decisioni: {notices} giorni; i codici dei biglietti vi sono mascherati. Regali: il nome di chi riceve è conservato qui {recipient} giorni, il messaggio e il nome di chi regala sono trasmessi al servizio eBook Cadeau senza essere conservati qui, il codice non è mai conservato qui. Consegne: nessun nome né indirizzo IP; uno pseudonimo della rete del client, {security} giorni. File: cancellati quando il libro è eliminato, l’account è chiuso, una decisione di rimozione è definitiva o {idle} giorni dopo l’annullamento dell’ultimo regalo. Nessun tracciatore; cookie solo per la sessione, il modulo di accesso e la lingua. Durate da confermare con un legale.",
+        "Accounts: bevestigd e-mailadres en identificatiegegevens, bewaard zolang het account bestaat en daarna {identity} dagen; een account waarop {inactive} dagen niet is ingelogd en zonder bruikbaar cadeau wordt na een waarschuwing gesloten. Voor elke upload, wijziging, verwijdering en aanmaak van een cadeau: IP-adres, poort en protocol, {connection} dagen. Rechtenverklaringen: {declaration} dagen na het wissen van het bestand. Meldingen en beslissingen: {notices} dagen; kaartcodes worden erin gemaskeerd. Cadeaus: de voornaam van de ontvanger blijft hier {recipient} dagen, het bericht en de naam van de gever gaan naar de dienst eBook Cadeau en blijven niet hier, de code wordt hier nooit bewaard. Bezorgingen: geen naam of IP-adres; een pseudoniem van het netwerk van de client, {security} dagen. Bestanden: gewist als het boek wordt verwijderd, het account wordt gesloten, een verwijderingsbeslissing definitief is, of {idle} dagen na annulering van het laatste cadeau. Geen trackers; cookies alleen voor de sessie, het inlogformulier en de taal. Termijnen te bevestigen met een jurist.",
+        "Contas: endereço de e-mail verificado e dados de identificação, conservados enquanto a conta existir e depois {identity} dias; uma conta sem início de sessão há {inactive} dias e sem oferta utilizável é encerrada após um aviso. Para cada carregamento, alteração, eliminação e criação de oferta: endereço IP, porta e protocolo, {connection} dias. Declarações de direitos: {declaration} dias após apagar o ficheiro. Notificações e decisões: {notices} dias; os códigos dos cartões são aí mascarados. Ofertas: o nome de quem recebe é guardado aqui {recipient} dias, a mensagem e o nome de quem oferece são transmitidos ao serviço eBook Cadeau sem serem guardados aqui, o código nunca é guardado aqui. Entregas: nenhum nome nem endereço IP; um pseudónimo da rede do cliente, {security} dias. Ficheiros: apagados quando o livro é eliminado, a conta é encerrada, uma decisão de retirada é definitiva ou {idle} dias após a anulação da última oferta. Sem rastreadores; cookies apenas para a sessão, o formulário de acesso e o idioma. Prazos a confirmar com um advogado.",
     ];
     /// Legal notice title.
     LegalTitle => ["Mentions légales", "Legal notice", "Impressum", "Aviso legal", "Note legali", "Colofon", "Informação legal"];
@@ -955,6 +973,587 @@ strings! {
     ];
     /// Contact missing.
     ContactMissing => ["Le point de contact n’est pas encore configuré.", "The point of contact is not configured yet.", "Die Kontaktstelle ist noch nicht eingerichtet.", "El punto de contacto aún no está configurado.", "Il punto di contatto non è ancora configurato.", "Het contactpunt is nog niet ingesteld.", "O ponto de contacto ainda não está configurado."];
+    // ----- review, codes, marks, decisions, internal mails -----
+    /// Removal: the account was banned.
+    RemovedBanned => [
+        "compte fermé par décision de l’hébergeur",
+        "account closed by a decision of the host",
+        "Konto durch eine Entscheidung des Hosters geschlossen",
+        "cuenta cerrada por decisión del alojador",
+        "account chiuso per decisione dell’hosting",
+        "account gesloten door een beslissing van de host",
+        "conta encerrada por decisão do alojamento",
+    ];
+    /// Gift state: suspended by a decision.
+    GiftSuspended => [
+        "suspendu",
+        "suspended",
+        "ausgesetzt",
+        "suspendido",
+        "sospeso",
+        "opgeschort",
+        "suspenso",
+    ];
+    /// Statement of reasons: what a reversible decision does.
+    EffectSuspended => [
+        "Ses cartes sont suspendues et le fichier est hors d’accès\u{a0}; il sera effacé et les cartes annulées quand la décision ne pourra plus être contestée, et tout sera rétabli si votre réclamation aboutit. Ce même fichier ne peut plus être déposé.",
+        "Its cards are suspended and the file is out of reach; the file will be erased and the cards cancelled when the decision can no longer be contested, and everything is restored if your complaint succeeds. The same file can no longer be uploaded.",
+        "Seine Karten sind ausgesetzt, und die Datei ist nicht mehr zugänglich; sie wird gelöscht und die Karten werden storniert, sobald die Entscheidung nicht mehr angefochten werden kann. Hat Ihre Beschwerde Erfolg, wird alles wiederhergestellt. Dieselbe Datei kann nicht mehr hochgeladen werden.",
+        "Sus tarjetas quedan suspendidas y el archivo, fuera de acceso; el archivo se borrará y las tarjetas se anularán cuando la decisión ya no pueda impugnarse, y todo se restablecerá si tu reclamación prospera. Ese mismo archivo ya no se puede subir.",
+        "I suoi biglietti sono sospesi e il file non è accessibile; il file sarà cancellato e i biglietti annullati quando la decisione non potrà più essere contestata, e tutto sarà ripristinato se il tuo reclamo viene accolto. Lo stesso file non può più essere caricato.",
+        "De kaarten zijn opgeschort en het bestand is ontoegankelijk; het bestand wordt gewist en de kaarten geannuleerd wanneer de beslissing niet meer kan worden aangevochten, en alles wordt hersteld als uw klacht slaagt. Hetzelfde bestand kan niet meer worden geüpload.",
+        "Os seus cartões estão suspensos e o ficheiro fora de acesso; o ficheiro será apagado e os cartões anulados quando a decisão já não puder ser contestada, e tudo será reposto se a sua reclamação for aceite. Esse mesmo ficheiro já não pode ser carregado.",
+    ];
+    /// Statement of reasons: what an immediate erasure does.
+    EffectErased => [
+        "Le fichier a été effacé immédiatement et ses cartes sont annulées\u{a0}; une réclamation acceptée ne pourra pas les rétablir, mais permettra un nouveau dépôt. Ce même fichier ne peut plus être déposé.",
+        "The file was erased at once and its cards are cancelled; a successful complaint cannot bring them back, but will allow a new upload. The same file can no longer be uploaded.",
+        "Die Datei wurde sofort gelöscht, und ihre Karten sind storniert; eine erfolgreiche Beschwerde kann sie nicht zurückholen, erlaubt aber ein neues Hochladen. Dieselbe Datei kann nicht mehr hochgeladen werden.",
+        "El archivo se borró de inmediato y sus tarjetas están anuladas; una reclamación aceptada no podrá recuperarlos, pero permitirá subirlo de nuevo. Ese mismo archivo ya no se puede subir.",
+        "Il file è stato cancellato subito e i suoi biglietti sono annullati; un reclamo accolto non potrà ripristinarli, ma permetterà un nuovo caricamento. Lo stesso file non può più essere caricato.",
+        "Het bestand is meteen gewist en de kaarten zijn geannuleerd; een geslaagde klacht kan ze niet terugbrengen, maar laat wel een nieuwe upload toe. Hetzelfde bestand kan niet meer worden geüpload.",
+        "O ficheiro foi apagado de imediato e os seus cartões estão anulados; uma reclamação aceite não os poderá repor, mas permitirá um novo carregamento. Esse mesmo ficheiro já não pode ser carregado.",
+    ];
+    /// Statement of reasons: the decision follows a notice.
+    FactsNotice => [
+        "signalement {notice} reçu le {received}.",
+        "notice {notice} received on {received}.",
+        "Meldung {notice}, eingegangen am {received}.",
+        "notificación {notice} recibida el {received}.",
+        "segnalazione {notice} ricevuta il {received}.",
+        "melding {notice}, ontvangen op {received}.",
+        "notificação {notice} recebida em {received}.",
+    ];
+    /// Statement of reasons: the decision follows a review of the upload.
+    FactsReview => [
+        "vérification du dépôt par la personne qui tient ce rayonnage.",
+        "review of the upload by the person who runs this shelf.",
+        "Prüfung des Uploads durch die Person, die dieses Regal führt.",
+        "revisión de la subida por la persona que gestiona este estante.",
+        "verifica del caricamento da parte di chi gestisce questo scaffale.",
+        "controle van de upload door wie deze plank beheert.",
+        "verificação do carregamento por quem gere esta estante.",
+    ];
+    /// Appended when the account is closed for recurrence.
+    MailBanned => [
+        "\nVotre compte est fermé\u{a0}: c’est une récidive après suspension ({upheld} signalement(s) fondé(s), {false} fausse(s) déclaration(s)). Vos autres livres ne sont plus remis et leurs cartes sont suspendues, aux mêmes conditions. La réclamation ci-dessus vaut aussi contre cette fermeture.\n",
+        "\nYour account is closed: this is a recurrence after a suspension ({upheld} upheld notice(s), {false} false declaration(s)). Your other books are no longer delivered and their cards are suspended, on the same terms. The complaint above also covers this closure.\n",
+        "\nIhr Konto ist geschlossen: Es handelt sich um einen Rückfall nach einer Sperrung ({upheld} begründete Meldung(en), {false} falsche Erklärung(en)). Ihre anderen Bücher werden nicht mehr übergeben, ihre Karten sind unter denselben Bedingungen ausgesetzt. Die obige Beschwerde gilt auch für diese Schließung.\n",
+        "\nTu cuenta queda cerrada: es una reincidencia tras una suspensión ({upheld} notificación(es) fundada(s), {false} declaración(es) falsa(s)). Tus otros libros ya no se entregan y sus tarjetas quedan suspendidas, en las mismas condiciones. La reclamación anterior vale también contra este cierre.\n",
+        "\nIl tuo account è chiuso: è una recidiva dopo una sospensione ({upheld} segnalazione/i fondata/e, {false} dichiarazione/i falsa/e). Gli altri tuoi libri non vengono più consegnati e i loro biglietti sono sospesi, alle stesse condizioni. Il reclamo qui sopra vale anche contro questa chiusura.\n",
+        "\nUw account is gesloten: dit is een herhaling na een schorsing ({upheld} gegronde melding(en), {false} valse verklaring(en)). Uw andere boeken worden niet meer bezorgd en hun kaarten zijn opgeschort, onder dezelfde voorwaarden. De klacht hierboven geldt ook tegen deze sluiting.\n",
+        "\nA sua conta está encerrada: trata-se de uma reincidência após suspensão ({upheld} notificação(ões) fundada(s), {false} declaração(ões) falsa(s)). Os seus outros livros já não são entregues e os cartões ficam suspensos, nas mesmas condições. A reclamação acima vale também contra este encerramento.\n",
+    ];
+    /// Status of a book waiting for a review.
+    BookHeld => [
+        "En attente de vérification\u{a0}: une personne examine ce dépôt avant que vous puissiez l’offrir.",
+        "Waiting for a review: a person examines this upload before you can give it.",
+        "Wartet auf Prüfung: Eine Person sieht sich diesen Upload an, bevor Sie das Buch verschenken können.",
+        "Pendiente de revisión: una persona examina esta subida antes de que puedas regalarla.",
+        "In attesa di verifica: una persona esamina questo caricamento prima che tu possa regalarlo.",
+        "Wacht op controle: een persoon bekijkt deze upload voordat u het boek cadeau kunt geven.",
+        "A aguardar verificação: uma pessoa examina este carregamento antes de o poder oferecer.",
+    ];
+    /// Reason of a review: a foreign ISBN.
+    HeldIsbn => [
+        "l’ISBN {isbn} porte un préfixe d’éditeur qui n’est pas confirmé comme le vôtre",
+        "ISBN {isbn} has a publisher prefix that is not confirmed as yours",
+        "die ISBN {isbn} hat ein Verlagspräfix, das nicht als Ihres bestätigt ist",
+        "el ISBN {isbn} lleva un prefijo editorial que no está confirmado como tuyo",
+        "l’ISBN {isbn} ha un prefisso editoriale non confermato come tuo",
+        "ISBN {isbn} heeft een uitgeversprefix dat niet als het uwe is bevestigd",
+        "o ISBN {isbn} tem um prefixo de editora que não está confirmado como seu",
+    ];
+    /// Reason of a review: a possible retailer trace.
+    HeldMark => [
+        "le fichier porte peut-être une trace de librairie ({kind}, dans {entry})\u{a0}; c’est un indice, qui peut être trompeur",
+        "the file may carry a bookshop trace ({kind}, in {entry}); this is a clue and can be wrong",
+        "die Datei trägt möglicherweise eine Buchhandelsspur ({kind}, in {entry}); das ist ein Hinweis und kann täuschen",
+        "el archivo quizá lleva un rastro de librería ({kind}, en {entry}); es un indicio y puede ser erróneo",
+        "il file porta forse una traccia di libreria ({kind}, in {entry}); è un indizio e può ingannare",
+        "het bestand bevat misschien een spoor van een boekwinkel ({kind}, in {entry}); dat is een aanwijzing en kan onjuist zijn",
+        "o ficheiro tem talvez um vestígio de livraria ({kind}, em {entry}); é um indício e pode estar errado",
+    ];
+    /// Reason of a review: licensed distributor.
+    HeldDistributor => [
+        "vous déposez pour le compte d’un ayant droit\u{a0}: le contrat est à vérifier",
+        "you upload on behalf of a rights holder: the contract is to be checked",
+        "Sie laden im Auftrag eines Rechteinhabers hoch: Der Vertrag ist zu prüfen",
+        "subes en nombre de un titular de derechos: hay que comprobar el contrato",
+        "carichi per conto di un titolare dei diritti: il contratto è da verificare",
+        "u uploadt namens een rechthebbende: het contract moet worden gecontroleerd",
+        "carrega em nome de um titular de direitos: o contrato tem de ser verificado",
+    ];
+    /// Reason of a review: first upload.
+    HeldFirst => [
+        "c’est le premier dépôt de ce compte",
+        "this is the first upload of this account",
+        "es ist der erste Upload dieses Kontos",
+        "es la primera subida de esta cuenta",
+        "è il primo caricamento di questo account",
+        "dit is de eerste upload van dit account",
+        "é o primeiro carregamento desta conta",
+    ];
+    /// Reason of a review shown to the operator: another account hosts the book.
+    HeldElsewhere => [
+        "un autre compte héberge le même fichier ou le même ISBN\u{a0}: {book}",
+        "another account hosts the same file or ISBN: {book}",
+        "ein anderes Konto bewahrt dieselbe Datei oder ISBN auf: {book}",
+        "otra cuenta aloja el mismo archivo o ISBN: {book}",
+        "un altro account ospita lo stesso file o ISBN: {book}",
+        "een ander account bewaart hetzelfde bestand of ISBN: {book}",
+        "outra conta aloja o mesmo ficheiro ou ISBN: {book}",
+    ];
+    /// The same reason, shown to the uploader.
+    HeldOther => [
+        "un autre point demande une vérification",
+        "another point needs a check",
+        "ein weiterer Punkt muss geprüft werden",
+        "otro punto requiere una comprobación",
+        "un altro punto richiede una verifica",
+        "een ander punt moet worden gecontroleerd",
+        "outro ponto exige uma verificação",
+    ];
+    /// Moderation: books held for review.
+    OpenReviews => [
+        "Dépôts à vérifier",
+        "Uploads to review",
+        "Zu prüfende Uploads",
+        "Subidas por revisar",
+        "Caricamenti da verificare",
+        "Te controleren uploads",
+        "Carregamentos a verificar",
+    ];
+    /// Heading of the review form.
+    ReviewHead => [
+        "Vérifier ce dépôt",
+        "Review this upload",
+        "Diesen Upload prüfen",
+        "Revisar esta subida",
+        "Verificare questo caricamento",
+        "Deze upload controleren",
+        "Verificar este carregamento",
+    ];
+    /// Help of the review form.
+    ReviewHelp => [
+        "Vérifiez les droits auprès du déposant avant d’accepter. Un refus retire le livre et lui envoie vos motifs, qu’il peut contester. Si ce livre est le vôtre, vous confirmez ici, sous votre responsabilité, que l’ISBN et les droits sont bien à vous.",
+        "Check the rights with the uploader before accepting. A refusal removes the book and sends them your reasons, which they can contest. If the book is yours, you confirm here, under your own responsibility, that the ISBN and the rights are yours.",
+        "Prüfen Sie die Rechte beim Hochladenden, bevor Sie zustimmen. Eine Ablehnung entfernt das Buch und sendet ihm Ihre Gründe, die er anfechten kann. Ist es Ihr eigenes Buch, bestätigen Sie hier auf eigene Verantwortung, dass ISBN und Rechte Ihnen gehören.",
+        "Comprueba los derechos con quien subió el libro antes de aceptar. Un rechazo retira el libro y le envía tus motivos, que puede impugnar. Si el libro es tuyo, confirmas aquí, bajo tu responsabilidad, que el ISBN y los derechos son tuyos.",
+        "Verifica i diritti con chi ha caricato il libro prima di accettare. Un rifiuto rimuove il libro e gli invia i tuoi motivi, che può contestare. Se il libro è tuo, confermi qui, sotto la tua responsabilità, che l’ISBN e i diritti sono tuoi.",
+        "Controleer de rechten bij de uploader voordat u aanvaardt. Een weigering verwijdert het boek en stuurt hem uw redenen, die hij kan aanvechten. Is het uw eigen boek, dan bevestigt u hier op eigen verantwoordelijkheid dat ISBN en rechten van u zijn.",
+        "Verifique os direitos com quem carregou antes de aceitar. Uma recusa retira o livro e envia-lhe os seus motivos, que podem ser contestados. Se o livro for seu, confirma aqui, sob sua responsabilidade, que o ISBN e os direitos são seus.",
+    ];
+    /// Review form: remember a prefix.
+    OwnPrefix => [
+        "Le préfixe {prefix} appartient à ce déposant\u{a0}: ne plus vérifier ses ISBN",
+        "The prefix {prefix} belongs to this uploader: do not check its ISBNs again",
+        "Das Präfix {prefix} gehört diesem Hochladenden: seine ISBNs nicht mehr prüfen",
+        "El prefijo {prefix} pertenece a esta persona: no volver a revisar sus ISBN",
+        "Il prefisso {prefix} appartiene a chi ha caricato: non verificare più i suoi ISBN",
+        "Het prefix {prefix} is van deze uploader: zijn ISBN’s niet meer controleren",
+        "O prefixo {prefix} pertence a quem carregou: não voltar a verificar os seus ISBN",
+    ];
+    /// Review form: accept.
+    ApproveReview => [
+        "Accepter ce dépôt",
+        "Accept this upload",
+        "Upload annehmen",
+        "Aceptar esta subida",
+        "Accettare questo caricamento",
+        "Deze upload aanvaarden",
+        "Aceitar este carregamento",
+    ];
+    /// Review form: refuse.
+    RefuseReview => [
+        "Refuser et retirer",
+        "Refuse and remove",
+        "Ablehnen und entfernen",
+        "Rechazar y retirar",
+        "Rifiutare e rimuovere",
+        "Weigeren en verwijderen",
+        "Recusar e retirar",
+    ];
+    /// Title of the page that shows codes.
+    IssuedTitle => [
+        "Codes des cadeaux",
+        "Gift codes",
+        "Geschenkcodes",
+        "Códigos de regalo",
+        "Codici regalo",
+        "Cadeaucodes",
+        "Códigos de oferta",
+    ];
+    /// What the page of codes is.
+    IssuedIntro => [
+        "Ce rayonnage ne garde pas ces codes\u{a0}: ils sont aussi sur les cartes, et vous pouvez les redemander ici tant que le cadeau est actif. Qui a le code a le livre.",
+        "This shelf does not keep these codes: they are also on the cards, and you can ask for them again here while the gift is active. Whoever has the code has the book.",
+        "Dieses Regal bewahrt die Codes nicht auf: Sie stehen auch auf den Karten, und Sie können sie hier erneut abrufen, solange das Geschenk aktiv ist. Wer den Code hat, hat das Buch.",
+        "Este estante no guarda estos códigos: también están en las tarjetas y puedes volver a pedirlos aquí mientras el regalo esté activo. Quien tiene el código tiene el libro.",
+        "Questo scaffale non conserva questi codici: sono anche sui biglietti e puoi richiederli di nuovo qui finché il regalo è attivo. Chi ha il codice ha il libro.",
+        "Deze plank bewaart deze codes niet: ze staan ook op de kaarten en u kunt ze hier opnieuw opvragen zolang het cadeau actief is. Wie de code heeft, heeft het boek.",
+        "Esta estante não guarda estes códigos: também estão nos cartões e pode voltar a pedi-los aqui enquanto a oferta estiver ativa. Quem tem o código tem o livro.",
+    ];
+    /// Shown after a reissue.
+    IssuedOld => [
+        "L’ancienne carte ne fonctionne plus.",
+        "The old card no longer works.",
+        "Die alte Karte funktioniert nicht mehr.",
+        "La tarjeta anterior ya no funciona.",
+        "Il vecchio biglietto non funziona più.",
+        "De oude kaart werkt niet meer.",
+        "O cartão antigo já não funciona.",
+    ];
+    /// Button: show the code of a gift.
+    ShowCode => [
+        "Afficher le code",
+        "Show the code",
+        "Code anzeigen",
+        "Mostrar el código",
+        "Mostra il codice",
+        "Code tonen",
+        "Mostrar o código",
+    ];
+    /// Link back to the book.
+    BackToBook => [
+        "Retour au livre",
+        "Back to the book",
+        "Zurück zum Buch",
+        "Volver al libro",
+        "Torna al libro",
+        "Terug naar het boek",
+        "Voltar ao livro",
+    ];
+    /// Gift limits.
+    ErrTooManyGifts => [
+        "Limite atteinte\u{a0}: {day} cadeaux par jour et par compte, {book} cadeaux actifs par livre.",
+        "Limit reached: {day} gifts a day per account, {book} active gifts per book.",
+        "Limit erreicht: {day} Geschenke pro Tag und Konto, {book} aktive Geschenke pro Buch.",
+        "Límite alcanzado: {day} regalos al día por cuenta, {book} regalos activos por libro.",
+        "Limite raggiunto: {day} regali al giorno per account, {book} regali attivi per libro.",
+        "Limiet bereikt: {day} cadeaus per dag per account, {book} actieve cadeaus per boek.",
+        "Limite atingido: {day} ofertas por dia e por conta, {book} ofertas ativas por livro.",
+    ];
+    /// Per-gift mark: heading.
+    MarkLegend => [
+        "Identifier chaque exemplaire remis",
+        "Identify each delivered copy",
+        "Jedes übergebene Exemplar kennzeichnen",
+        "Identificar cada ejemplar entregado",
+        "Identificare ogni copia consegnata",
+        "Elk bezorgd exemplaar herkenbaar maken",
+        "Identificar cada exemplar entregue",
+    ];
+    /// Per-gift mark: explanation.
+    MarkHelp => [
+        "Chaque exemplaire EPUB porte alors l’identifiant de son cadeau, dans ses métadonnées et sur une dernière page visible. Aucun nom n’y figure. Cela aide à retrouver le cadeau d’où vient une copie\u{a0}; cela n’empêche pas la copie et s’efface facilement. Un PDF ou un EPUB signé est remis sans marque.",
+        "Each EPUB copy then carries the identifier of its gift, in its metadata and on a visible last page. No name appears. It helps to find which gift a copy came from; it does not prevent copying and is easy to remove. A PDF or a signed EPUB is delivered without a mark.",
+        "Jedes EPUB-Exemplar trägt dann die Kennung seines Geschenks, in den Metadaten und auf einer sichtbaren letzten Seite. Kein Name erscheint. Das hilft, das Geschenk zu finden, von dem eine Kopie stammt; es verhindert keine Kopien und lässt sich leicht entfernen. Ein PDF oder ein signiertes EPUB wird ohne Kennzeichnung übergeben.",
+        "Cada ejemplar EPUB lleva entonces el identificador de su regalo, en sus metadatos y en una última página visible. No figura ningún nombre. Ayuda a encontrar el regalo del que procede una copia; no impide copiar y se quita con facilidad. Un PDF o un EPUB firmado se entrega sin marca.",
+        "Ogni copia EPUB porta allora l’identificativo del suo regalo, nei metadati e su un’ultima pagina visibile. Non compare alcun nome. Aiuta a trovare il regalo da cui proviene una copia; non impedisce la copia e si toglie facilmente. Un PDF o un EPUB firmato è consegnato senza contrassegno.",
+        "Elk EPUB-exemplaar draagt dan het nummer van zijn cadeau, in de metagegevens en op een zichtbare laatste pagina. Er staat geen naam in. Het helpt om het cadeau te vinden waar een kopie vandaan komt; het voorkomt geen kopiëren en is gemakkelijk te verwijderen. Een pdf of een ondertekende EPUB wordt zonder merk bezorgd.",
+        "Cada exemplar EPUB leva então o identificador da sua oferta, nos metadados e numa última página visível. Não figura nenhum nome. Ajuda a encontrar a oferta de onde vem uma cópia; não impede a cópia e é fácil de remover. Um PDF ou um EPUB assinado é entregue sem marca.",
+    ];
+    /// Per-gift mark: on.
+    MarkOnLabel => [
+        "Marquer chaque exemplaire",
+        "Mark each copy",
+        "Jedes Exemplar kennzeichnen",
+        "Marcar cada ejemplar",
+        "Contrassegnare ogni copia",
+        "Elk exemplaar merken",
+        "Marcar cada exemplar",
+    ];
+    /// Per-gift mark: off.
+    MarkOffLabel => [
+        "Remettre le fichier sans le modifier",
+        "Deliver the file unchanged",
+        "Die Datei unverändert übergeben",
+        "Entregar el archivo sin modificarlo",
+        "Consegnare il file senza modificarlo",
+        "Het bestand ongewijzigd bezorgen",
+        "Entregar o ficheiro sem o alterar",
+    ];
+    /// Per-gift mark: the file cannot carry it.
+    MarkImpossible => [
+        "Ce fichier ne peut pas être marqué\u{a0}: il est remis sans modification.",
+        "This file cannot be marked: it is delivered unchanged.",
+        "Diese Datei kann nicht gekennzeichnet werden: Sie wird unverändert übergeben.",
+        "Este archivo no se puede marcar: se entrega sin modificaciones.",
+        "Questo file non può essere contrassegnato: è consegnato senza modifiche.",
+        "Dit bestand kan niet worden gemerkt: het wordt ongewijzigd bezorgd.",
+        "Este ficheiro não pode ser marcado: é entregue sem alterações.",
+    ];
+    /// The marked page: heading.
+    MarkHeading => [
+        "Exemplaire offert",
+        "Gift copy",
+        "Geschenkexemplar",
+        "Ejemplar de regalo",
+        "Copia in regalo",
+        "Cadeau-exemplaar",
+        "Exemplar de oferta",
+    ];
+    /// The marked page: identifier.
+    MarkText => [
+        "Ce livre a été offert avec eBook Cadeau. Identifiant du cadeau\u{a0}: {gift}",
+        "This book was given with eBook Cadeau. Gift identifier: {gift}",
+        "Dieses Buch wurde mit eBook Cadeau verschenkt. Kennung des Geschenks: {gift}",
+        "Este libro se regaló con eBook Cadeau. Identificador del regalo: {gift}",
+        "Questo libro è stato regalato con eBook Cadeau. Identificativo del regalo: {gift}",
+        "Dit boek is cadeau gegeven met eBook Cadeau. Nummer van het cadeau: {gift}",
+        "Este livro foi oferecido com eBook Cadeau. Identificador da oferta: {gift}",
+    ];
+    /// The marked page: what it is.
+    MarkExplanation => [
+        "Cet identifiant désigne un cadeau, pas une personne. Cette page a été ajoutée à la demande de l’ayant droit\u{a0}; le reste du livre est inchangé.",
+        "This identifier names a gift, not a person. This page was added at the rights holder’s request; the rest of the book is unchanged.",
+        "Diese Kennung bezeichnet ein Geschenk, keine Person. Diese Seite wurde auf Wunsch des Rechteinhabers hinzugefügt; der Rest des Buches ist unverändert.",
+        "Este identificador designa un regalo, no a una persona. Esta página se añadió a petición del titular de los derechos; el resto del libro no ha cambiado.",
+        "Questo identificativo indica un regalo, non una persona. Questa pagina è stata aggiunta su richiesta del titolare dei diritti; il resto del libro è invariato.",
+        "Dit nummer verwijst naar een cadeau, niet naar een persoon. Deze pagina is toegevoegd op verzoek van de rechthebbende; de rest van het boek is ongewijzigd.",
+        "Este identificador designa uma oferta, não uma pessoa. Esta página foi acrescentada a pedido do titular dos direitos; o resto do livro não foi alterado.",
+    ];
+    /// Decision form: other books concerned.
+    OtherCopiesIntro => [
+        "D’autres livres hébergés ont le même fichier ou le même ISBN. Ils ne sont pas retirés, sauf si vous les cochez\u{a0}: le même livre peut être licite chez son véritable ayant droit, et ce signalement peut viser une copie déposée pour lui nuire.",
+        "Other hosted books have the same file or ISBN. They are not removed unless you tick them: the same book can be lawful with its real rights holder, and this notice may be about a copy uploaded to harm them.",
+        "Andere aufbewahrte Bücher haben dieselbe Datei oder ISBN. Sie werden nur entfernt, wenn Sie sie ankreuzen: Dasselbe Buch kann bei seinem wahren Rechteinhaber rechtmäßig sein, und diese Meldung kann eine Kopie betreffen, die ihm schaden soll.",
+        "Otros libros alojados tienen el mismo archivo o ISBN. No se retiran salvo que los marques: el mismo libro puede ser lícito para su verdadero titular, y esta notificación puede referirse a una copia subida para perjudicarlo.",
+        "Altri libri ospitati hanno lo stesso file o ISBN. Non vengono rimossi a meno che tu li selezioni: lo stesso libro può essere lecito presso il suo vero titolare, e questa segnalazione può riguardare una copia caricata per danneggiarlo.",
+        "Andere bewaarde boeken hebben hetzelfde bestand of ISBN. Ze worden niet verwijderd tenzij u ze aanvinkt: hetzelfde boek kan rechtmatig zijn bij de echte rechthebbende, en deze melding kan gaan over een kopie die hem moet schaden.",
+        "Outros livros alojados têm o mesmo ficheiro ou ISBN. Não são retirados, salvo se os assinalar: o mesmo livro pode ser lícito junto do seu verdadeiro titular, e esta notificação pode visar uma cópia carregada para o prejudicar.",
+    ];
+    /// Decision form: one other book.
+    OtherCopy => [
+        "Retirer aussi «\u{a0}{title}\u{a0}» ({book}), déposé par {owner} le {date}, {gifts} cadeau(x) actif(s)",
+        "Also remove “{title}” ({book}), uploaded by {owner} on {date}, {gifts} active gift(s)",
+        "Auch „{title}“ ({book}) entfernen, hochgeladen von {owner} am {date}, {gifts} aktive(s) Geschenk(e)",
+        "Retirar también «{title}» ({book}), subido por {owner} el {date}, {gifts} regalo(s) activo(s)",
+        "Rimuovere anche «{title}» ({book}), caricato da {owner} il {date}, {gifts} regalo/i attivo/i",
+        "Ook “{title}” ({book}) verwijderen, geüpload door {owner} op {date}, {gifts} actieve cadeau(s)",
+        "Retirar também «{title}» ({book}), carregado por {owner} em {date}, {gifts} oferta(s) ativa(s)",
+    ];
+    /// Decision form: block an ISBN.
+    BlockIsbnLabel => [
+        "Bloquer aussi l’ISBN {isbn} pour les prochains dépôts",
+        "Also block ISBN {isbn} for future uploads",
+        "Auch die ISBN {isbn} für künftige Uploads sperren",
+        "Bloquear también el ISBN {isbn} para las próximas subidas",
+        "Bloccare anche l’ISBN {isbn} per i prossimi caricamenti",
+        "Ook ISBN {isbn} blokkeren voor volgende uploads",
+        "Bloquear também o ISBN {isbn} para os próximos carregamentos",
+    ];
+    /// Decision form: erase at once.
+    EraseNowLabel => [
+        "Effacer immédiatement (contenu manifestement illicite, décision de justice)\u{a0}: irréversible, même si une réclamation aboutit",
+        "Erase at once (manifestly illegal content, court order): cannot be undone, even if a complaint succeeds",
+        "Sofort löschen (offensichtlich rechtswidriger Inhalt, Gerichtsentscheidung): unumkehrbar, auch bei erfolgreicher Beschwerde",
+        "Borrar de inmediato (contenido manifiestamente ilícito, decisión judicial): irreversible, aunque prospere una reclamación",
+        "Cancellare subito (contenuto manifestamente illecito, decisione giudiziaria): irreversibile, anche se un reclamo è accolto",
+        "Meteen wissen (kennelijk illegale inhoud, rechterlijke beslissing): onomkeerbaar, ook als een klacht slaagt",
+        "Apagar de imediato (conteúdo manifestamente ilícito, decisão judicial): irreversível, mesmo que uma reclamação seja aceite",
+    ];
+    /// Blocklist: add an ISBN or a prefix.
+    BlockAddLabel => [
+        "Bloquer un ISBN, ou le préfixe d’un éditeur (978-2-07)",
+        "Block an ISBN, or a publisher’s prefix (978-2-07)",
+        "Eine ISBN oder ein Verlagspräfix (978-2-07) sperren",
+        "Bloquear un ISBN o el prefijo de una editorial (978-2-07)",
+        "Bloccare un ISBN o il prefisso di un editore (978-2-07)",
+        "Een ISBN of het prefix van een uitgever (978-2-07) blokkeren",
+        "Bloquear um ISBN ou o prefixo de uma editora (978-2-07)",
+    ];
+    /// Blocklist: add button.
+    BlockAdd => [
+        "Bloquer",
+        "Block",
+        "Sperren",
+        "Bloquear",
+        "Bloccare",
+        "Blokkeren",
+        "Bloquear",
+    ];
+    /// Blocklist: remove button.
+    BlockRemove => [
+        "Débloquer",
+        "Unblock",
+        "Entsperren",
+        "Desbloquear",
+        "Sbloccare",
+        "Deblokkeren",
+        "Desbloquear",
+    ];
+    /// Blocklist: the entry is not usable.
+    ErrBlock => [
+        "Indiquez un ISBN valable, ou un préfixe de 6 à 12 chiffres commençant par 978 ou 979.",
+        "Give a valid ISBN, or a prefix of 6 to 12 digits starting with 978 or 979.",
+        "Geben Sie eine gültige ISBN oder ein Präfix aus 6 bis 12 Ziffern an, das mit 978 oder 979 beginnt.",
+        "Indica un ISBN válido o un prefijo de 6 a 12 cifras que empiece por 978 o 979.",
+        "Indica un ISBN valido o un prefisso di 6-12 cifre che inizi con 978 o 979.",
+        "Geef een geldig ISBN of een prefix van 6 tot 12 cijfers dat met 978 of 979 begint.",
+        "Indique um ISBN válido ou um prefixo de 6 a 12 algarismos começado por 978 ou 979.",
+    ];
+    /// Moderation: what waits to be sent.
+    Waiting => [
+        "En attente d’envoi\u{a0}: {mails} message(s), dont {failed} abandonné(s)\u{a0}; {gifts} changement(s) à transmettre au service eBook Cadeau.",
+        "Waiting to be sent: {mails} message(s), {failed} of them given up; {gifts} change(s) to pass to the eBook Cadeau service.",
+        "Noch zu senden: {mails} Nachricht(en), davon {failed} aufgegeben; {gifts} Änderung(en) an den Dienst eBook Cadeau.",
+        "Pendiente de envío: {mails} mensaje(s), de ellos {failed} abandonado(s); {gifts} cambio(s) por transmitir al servicio eBook Cadeau.",
+        "In attesa di invio: {mails} messaggio/i, di cui {failed} abbandonato/i; {gifts} modifica/che da trasmettere al servizio eBook Cadeau.",
+        "Nog te verzenden: {mails} bericht(en), waarvan {failed} opgegeven; {gifts} wijziging(en) door te geven aan de dienst eBook Cadeau.",
+        "A aguardar envio: {mails} mensagem(ns), das quais {failed} abandonada(s); {gifts} alteração(ões) a transmitir ao serviço eBook Cadeau.",
+    ];
+    /// Account page of the operator: it cannot be closed.
+    OperatorAccount => [
+        "Ce compte tient le rayonnage et traite les signalements\u{a0}: il ne peut pas être fermé ici. Pour passer la main, changez l’adresse de l’exploitant dans la configuration.",
+        "This account runs the shelf and handles notices: it cannot be closed here. To hand over, change the operator’s address in the configuration.",
+        "Dieses Konto führt das Regal und bearbeitet Meldungen: Es kann hier nicht geschlossen werden. Zur Übergabe ändern Sie die Adresse des Betreibers in der Konfiguration.",
+        "Esta cuenta gestiona el estante y trata las notificaciones: no se puede cerrar aquí. Para ceder el puesto, cambia la dirección del operador en la configuración.",
+        "Questo account gestisce lo scaffale e tratta le segnalazioni: non può essere chiuso qui. Per passare la mano, cambia l’indirizzo del gestore nella configurazione.",
+        "Dit account beheert de plank en behandelt meldingen: het kan hier niet worden gesloten. Om het over te dragen, wijzigt u het adres van de beheerder in de configuratie.",
+        "Esta conta gere a estante e trata as notificações: não pode ser encerrada aqui. Para passar o testemunho, altere o endereço do operador na configuração.",
+    ];
+    /// A notice gave only a code, which cannot be read now.
+    ErrCodeUnreadable => [
+        "Le code d’une carte ne peut pas être lu en ce moment. Ajoutez le titre et l’autrice ou l’auteur du livre à la localisation, puis renvoyez le formulaire.",
+        "A card’s code cannot be read at the moment. Add the title and author of the book to the location, then send the form again.",
+        "Der Code einer Karte kann im Moment nicht gelesen werden. Ergänzen Sie Titel und Autor des Buches beim Fundort und senden Sie das Formular erneut.",
+        "El código de una tarjeta no se puede leer en este momento. Añade el título y el autor del libro a la localización y vuelve a enviar el formulario.",
+        "Il codice di un biglietto non può essere letto in questo momento. Aggiungi titolo e autore del libro alla posizione e invia di nuovo il modulo.",
+        "De code van een kaart kan op dit moment niet worden gelezen. Voeg titel en auteur van het boek toe aan de locatie en verstuur het formulier opnieuw.",
+        "O código de um cartão não pode ser lido neste momento. Acrescente o título e o autor do livro à localização e envie de novo o formulário.",
+    ];
+    /// Too many notices wait.
+    ErrNoticeFull => [
+        "Trop de signalements de ce type sont en attente. Indiquez l’adresse ou l’identifiant exact du livre, ou écrivez-nous\u{a0}: {email}",
+        "Too many notices of this kind are waiting. Give the exact address or identifier of the book, or write to us: {email}",
+        "Zu viele Meldungen dieser Art warten. Nennen Sie die genaue Adresse oder Kennung des Buches oder schreiben Sie uns: {email}",
+        "Hay demasiadas notificaciones de este tipo en espera. Indica la dirección o el identificador exacto del libro, o escríbenos: {email}",
+        "Troppe segnalazioni di questo tipo sono in attesa. Indica l’indirizzo o l’identificativo esatto del libro, oppure scrivici: {email}",
+        "Er wachten te veel meldingen van dit type. Geef het exacte adres of nummer van het boek, of schrijf ons: {email}",
+        "Há demasiadas notificações deste tipo em espera. Indique o endereço ou identificador exato do livro, ou escreva-nos: {email}",
+    ];
+    /// Mail to the operator: an upload to review.
+    MailReviewSubject => [
+        "Dépôt à vérifier {id} — {shelf}",
+        "Upload to review {id} — {shelf}",
+        "Upload zu prüfen {id} — {shelf}",
+        "Subida por revisar {id} — {shelf}",
+        "Caricamento da verificare {id} — {shelf}",
+        "Upload te controleren {id} — {shelf}",
+        "Carregamento a verificar {id} — {shelf}",
+    ];
+    /// Mail to the operator: an upload to review.
+    MailReviewBody => [
+        "Bonjour,\n\nUn dépôt attend votre vérification sur {shelf} ({id}). Il ne peut pas être offert avant votre décision.\n\n{link}\n",
+        "Hello,\n\nAn upload is waiting for your review on {shelf} ({id}). It cannot be given before you decide.\n\n{link}\n",
+        "Guten Tag,\n\nein Upload wartet auf Ihre Prüfung bei {shelf} ({id}). Er kann vor Ihrer Entscheidung nicht verschenkt werden.\n\n{link}\n",
+        "Hola:\n\nUna subida espera tu revisión en {shelf} ({id}). No se puede regalar antes de tu decisión.\n\n{link}\n",
+        "Buongiorno,\n\nun caricamento attende la tua verifica su {shelf} ({id}). Non può essere regalato prima della tua decisione.\n\n{link}\n",
+        "Hallo,\n\nEen upload wacht op uw controle bij {shelf} ({id}). Het boek kan pas na uw beslissing cadeau worden gegeven.\n\n{link}\n",
+        "Olá,\n\nUm carregamento aguarda a sua verificação em {shelf} ({id}). Não pode ser oferecido antes da sua decisão.\n\n{link}\n",
+    ];
+    /// Mail to the uploader: accepted.
+    MailApprovedSubject => [
+        "Votre livre «\u{a0}{title}\u{a0}» peut être offert — {shelf}",
+        "Your book “{title}” can be given — {shelf}",
+        "Ihr Buch „{title}“ kann verschenkt werden — {shelf}",
+        "Tu libro «{title}» ya se puede regalar — {shelf}",
+        "Il tuo libro «{title}» può essere regalato — {shelf}",
+        "Uw boek “{title}” kan cadeau worden gegeven — {shelf}",
+        "O seu livro «{title}» pode ser oferecido — {shelf}",
+    ];
+    /// Mail to the uploader: accepted.
+    MailApprovedBody => [
+        "Bonjour,\n\nVotre dépôt «\u{a0}{title}\u{a0}» sur {shelf} a été vérifié\u{a0}: vous pouvez maintenant créer des cadeaux.\n\n{link}\n",
+        "Hello,\n\nYour upload “{title}” on {shelf} has been reviewed: you can now make gifts.\n\n{link}\n",
+        "Guten Tag,\n\nIhr Upload „{title}“ bei {shelf} wurde geprüft: Sie können jetzt Geschenke erstellen.\n\n{link}\n",
+        "Hola:\n\nTu subida «{title}» en {shelf} ha sido revisada: ya puedes crear regalos.\n\n{link}\n",
+        "Buongiorno,\n\nil tuo caricamento «{title}» su {shelf} è stato verificato: ora puoi creare regali.\n\n{link}\n",
+        "Hallo,\n\nUw upload “{title}” bij {shelf} is gecontroleerd: u kunt nu cadeaus maken.\n\n{link}\n",
+        "Olá,\n\nO seu carregamento «{title}» em {shelf} foi verificado: já pode criar ofertas.\n\n{link}\n",
+    ];
+    /// Mail to the operator: a notice.
+    MailNewNoticeSubject => [
+        "Signalement à traiter {id} — {shelf}",
+        "Notice to handle {id} — {shelf}",
+        "Meldung zu bearbeiten {id} — {shelf}",
+        "Notificación por tratar {id} — {shelf}",
+        "Segnalazione da trattare {id} — {shelf}",
+        "Melding te behandelen {id} — {shelf}",
+        "Notificação a tratar {id} — {shelf}",
+    ];
+    /// Mail to the operator: a notice.
+    MailNewNoticeBody => [
+        "Bonjour,\n\nUn signalement ({id}) attend votre décision sur {shelf}. Un signalement précis vaut connaissance du contenu\u{a0}: examinez-le sans tarder. Le contenu reste remis tant que vous n’avez pas décidé.\n\n{link}\n",
+        "Hello,\n\nA notice ({id}) is waiting for your decision on {shelf}. A precise notice counts as knowledge of the content: look at it without delay. The content keeps being delivered until you decide.\n\n{link}\n",
+        "Guten Tag,\n\neine Meldung ({id}) wartet auf Ihre Entscheidung bei {shelf}. Eine genaue Meldung gilt als Kenntnis des Inhalts: Prüfen Sie sie unverzüglich. Der Inhalt wird bis zu Ihrer Entscheidung weiter übergeben.\n\n{link}\n",
+        "Hola:\n\nUna notificación ({id}) espera tu decisión en {shelf}. Una notificación precisa equivale a conocer el contenido: examínala sin demora. El contenido sigue entregándose hasta que decidas.\n\n{link}\n",
+        "Buongiorno,\n\nuna segnalazione ({id}) attende la tua decisione su {shelf}. Una segnalazione precisa equivale a conoscenza del contenuto: esaminala senza indugio. Il contenuto continua a essere consegnato finché non decidi.\n\n{link}\n",
+        "Hallo,\n\nEen melding ({id}) wacht op uw beslissing bij {shelf}. Een nauwkeurige melding geldt als kennis van de inhoud: bekijk ze zonder uitstel. De inhoud wordt bezorgd tot u beslist.\n\n{link}\n",
+        "Olá,\n\nUma notificação ({id}) aguarda a sua decisão em {shelf}. Uma notificação precisa equivale a conhecimento do conteúdo: examine-a sem demora. O conteúdo continua a ser entregue até à sua decisão.\n\n{link}\n",
+    ];
+    /// Mail to the operator: many notices.
+    MailManyNoticesSubject => [
+        "{id} autres signalements — {shelf}",
+        "{id} more notices — {shelf}",
+        "{id} weitere Meldungen — {shelf}",
+        "{id} notificaciones más — {shelf}",
+        "Altre {id} segnalazioni — {shelf}",
+        "Nog {id} meldingen — {shelf}",
+        "Mais {id} notificações — {shelf}",
+    ];
+    /// Mail to the operator: many notices.
+    MailManyNoticesBody => [
+        "Bonjour,\n\n{id} autres signalements sont arrivés en peu de temps sur {shelf}. Ils attendent votre décision\u{a0}:\n\n{link}\n",
+        "Hello,\n\n{id} more notices arrived in a short time on {shelf}. They are waiting for your decision:\n\n{link}\n",
+        "Guten Tag,\n\nin kurzer Zeit sind {id} weitere Meldungen bei {shelf} eingegangen. Sie warten auf Ihre Entscheidung:\n\n{link}\n",
+        "Hola:\n\nHan llegado {id} notificaciones más en poco tiempo a {shelf}. Esperan tu decisión:\n\n{link}\n",
+        "Buongiorno,\n\naltre {id} segnalazioni sono arrivate in poco tempo su {shelf}. Attendono la tua decisione:\n\n{link}\n",
+        "Hallo,\n\nIn korte tijd kwamen er nog {id} meldingen binnen bij {shelf}. Ze wachten op uw beslissing:\n\n{link}\n",
+        "Olá,\n\nChegaram mais {id} notificações em pouco tempo a {shelf}. Aguardam a sua decisão:\n\n{link}\n",
+    ];
+    /// Mail to the operator: a complaint.
+    MailNewComplaintSubject => [
+        "Réclamation contre la décision {id} — {shelf}",
+        "Complaint against decision {id} — {shelf}",
+        "Beschwerde gegen die Entscheidung {id} — {shelf}",
+        "Reclamación contra la decisión {id} — {shelf}",
+        "Reclamo contro la decisione {id} — {shelf}",
+        "Klacht tegen beslissing {id} — {shelf}",
+        "Reclamação contra a decisão {id} — {shelf}",
+    ];
+    /// Mail to the operator: a complaint.
+    MailNewComplaintBody => [
+        "Bonjour,\n\nUne réclamation contre la décision {id} attend votre réponse sur {shelf}.\n\n{link}\n",
+        "Hello,\n\nA complaint against decision {id} is waiting for your answer on {shelf}.\n\n{link}\n",
+        "Guten Tag,\n\neine Beschwerde gegen die Entscheidung {id} wartet auf Ihre Antwort bei {shelf}.\n\n{link}\n",
+        "Hola:\n\nUna reclamación contra la decisión {id} espera tu respuesta en {shelf}.\n\n{link}\n",
+        "Buongiorno,\n\nun reclamo contro la decisione {id} attende la tua risposta su {shelf}.\n\n{link}\n",
+        "Hallo,\n\nEen klacht tegen beslissing {id} wacht op uw antwoord bij {shelf}.\n\n{link}\n",
+        "Olá,\n\nUma reclamação contra a decisão {id} aguarda a sua resposta em {shelf}.\n\n{link}\n",
+    ];
+    /// Mail to an inactive account.
+    MailInactiveSubject => [
+        "Votre compte sera fermé le {date} — {shelf}",
+        "Your account will be closed on {date} — {shelf}",
+        "Ihr Konto wird am {date} geschlossen — {shelf}",
+        "Tu cuenta se cerrará el {date} — {shelf}",
+        "Il tuo account sarà chiuso il {date} — {shelf}",
+        "Uw account wordt gesloten op {date} — {shelf}",
+        "A sua conta será encerrada em {date} — {shelf}",
+    ];
+    /// Mail to an inactive account.
+    MailInactiveBody => [
+        "Bonjour,\n\nVous ne vous êtes pas connecté à {shelf} depuis longtemps et aucun de vos cadeaux n’est encore utilisable. Votre compte sera fermé à partir du {date}\u{a0}: vos livres seront effacés.\nPour le garder, connectez-vous avant cette date\u{a0}: {link}\n",
+        "Hello,\n\nYou have not signed in to {shelf} for a long time and none of your gifts can still be used. Your account will be closed from {date}: your books will be erased.\nTo keep it, sign in before that date: {link}\n",
+        "Guten Tag,\n\nSie haben sich lange nicht bei {shelf} angemeldet, und keines Ihrer Geschenke ist noch einlösbar. Ihr Konto wird ab dem {date} geschlossen: Ihre Bücher werden gelöscht.\nWenn Sie es behalten möchten, melden Sie sich vorher an: {link}\n",
+        "Hola:\n\nHace mucho que no inicias sesión en {shelf} y ninguno de tus regalos se puede usar ya. Tu cuenta se cerrará a partir del {date}: tus libros se borrarán.\nPara conservarla, inicia sesión antes de esa fecha: {link}\n",
+        "Buongiorno,\n\nnon accedi a {shelf} da molto tempo e nessuno dei tuoi regali è ancora utilizzabile. Il tuo account sarà chiuso dal {date}: i tuoi libri saranno cancellati.\nPer conservarlo, accedi prima di quella data: {link}\n",
+        "Hallo,\n\nU hebt al lang niet ingelogd bij {shelf} en geen van uw cadeaus is nog bruikbaar. Uw account wordt gesloten vanaf {date}: uw boeken worden gewist.\nWilt u het houden, log dan voor die datum in: {link}\n",
+        "Olá,\n\nHá muito que não inicia sessão em {shelf} e nenhuma das suas ofertas pode ainda ser usada. A sua conta será encerrada a partir de {date}: os seus livros serão apagados.\nPara a manter, inicie sessão antes dessa data: {link}\n",
+    ];
 }
 
 #[cfg(test)]

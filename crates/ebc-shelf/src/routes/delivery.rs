@@ -2,91 +2,97 @@
 //! (`GET /api/ebc/link`, `docs/api.md` §4.5) and the short-lived download link it hands
 //! out (`GET|HEAD /f/{token}/{name}`).
 //!
-//! Neither the signed query nor the link nor any request header (`Referer` may carry the
+//! **A genuine request is never limited.** Signatures and links are checked first; only
+//! what fails counts against the client's network, separately for the two routes, so that
+//! nobody can use up a budget the core or a reader depends on.
+//!
+//! Neither the signed request nor the link nor any request header (`Referer` may carry the
 //! gift page's URL, with its code) is ever logged.
-
-use std::collections::HashMap;
 
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+use ebc_partner::{ProtocolError, sha256_hex};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::Visitor;
-use crate::crypto;
 use crate::service::LinkRefusal;
 use crate::state::AppState;
 use crate::store::Blob;
 
 /// Failures counted per client network before `429`, over 10 minutes.
 const FAIL_WINDOW: i64 = 600;
+/// Requests one link answers: enough for a reader that fetches a large book in small
+/// ranges, not for a public mirror.
+const REQUESTS_PER_LINK: u32 = 2_000;
 
 fn json_error(status: StatusCode, code: &str, message: &str) -> Response {
     let body = serde_json::json!({ "error": { "code": code, "message": message } });
     (status, Json(body)).into_response()
 }
 
-fn failure_budget(state: &AppState, visitor: &Visitor) -> Option<Response> {
-    let key = format!("fail:{}", visitor.client);
-    state.counters.spent(&key, state.config.rate_fail_per_10min, FAIL_WINDOW, state.now()).map(
-        |wait| {
-            let mut response =
-                json_error(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", "too many failures");
-            if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
-                response.headers_mut().insert(header::RETRY_AFTER, value);
-            }
-            response
-        },
-    )
+fn too_many(wait: i64) -> Response {
+    let mut response =
+        json_error(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", "too many failures");
+    if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
 }
 
-fn count_failure(state: &AppState, visitor: &Visitor) {
-    let key = format!("fail:{}", visitor.client);
-    let _ = state.counters.hit(&key, u32::MAX, FAIL_WINDOW, state.now());
+/// Counts one failure on `route`; `429` once the network's budget is spent.
+fn failed(state: &AppState, visitor: &Visitor, route: &str, refusal: Response) -> Response {
+    let key = format!("fail-{route}:{}", visitor.client);
+    let (limit, now) = (state.config.rate_fail_per_10min, state.now());
+    match state.counters.hit(&key, limit, FAIL_WINDOW, now) {
+        Ok(()) => refusal,
+        Err(wait) => too_many(wait),
+    }
 }
 
-/// `GET /api/ebc/link?ebc_gift=…&ebc_order=…&ebc_ts=…&ebc_sig=…` (§4.5).
+/// `GET /api/ebc/link?ebc_gift=…&ebc_order=…&ebc_claim=…` (§4.5), signed in its headers and
+/// valid once.
 pub(crate) async fn link(
     State(state): State<AppState>,
     visitor: Visitor,
-    Query(query): Query<HashMap<String, String>>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
 ) -> Response {
-    if let Some(refused) = failure_budget(&state, &visitor) {
-        return refused;
-    }
-    let field = |name: &str| query.get(name).map_or("", String::as_str);
-    match state.issue_link(field("ebc_gift"), field("ebc_order"), field("ebc_ts"), field("ebc_sig"))
-    {
+    let target = uri.path_and_query().map_or("/", |p| p.as_str());
+    let lookup = |name: &'static str| headers.get(name).and_then(|v| v.to_str().ok());
+    let ask = match state.inbox.link_request(target, lookup, state.now()) {
+        Ok(ask) => ask,
+        Err(error) => {
+            tracing::warn!(%error, "a link request was refused");
+            let status = match error {
+                ProtocolError::Malformed => StatusCode::BAD_REQUEST,
+                ProtocolError::Stale | ProtocolError::Replayed => StatusCode::UNAUTHORIZED,
+                _ => StatusCode::FORBIDDEN,
+            };
+            let refusal = json_error(status, error.code(), &error.to_string());
+            return failed(&state, &visitor, "link", refusal);
+        }
+    };
+    match state.issue_link(&ask).await {
         Ok(answer) => {
-            tracing::info!(gift = field("ebc_order"), "download link issued");
+            tracing::info!(gift = %ask.order_ref, claim = ask.claim, "download link issued");
             (StatusCode::OK, Json(answer)).into_response()
         }
         Err(refusal) => {
-            if refusal != LinkRefusal::Internal {
-                count_failure(&state, &visitor);
-            }
-            tracing::info!(?refusal, "link request refused");
+            tracing::info!(?refusal, "no link for a genuine request");
             match refusal {
-                LinkRefusal::Malformed => json_error(
-                    StatusCode::BAD_REQUEST,
-                    "malformed",
-                    "signed parameters missing or malformed",
-                ),
-                LinkRefusal::Stale => json_error(
-                    StatusCode::UNAUTHORIZED,
-                    "stale_timestamp",
-                    "the request is too old or too new",
-                ),
-                LinkRefusal::BadSignature => {
-                    json_error(StatusCode::FORBIDDEN, "bad_signature", "the signature is wrong")
-                }
                 LinkRefusal::Unknown => {
                     json_error(StatusCode::NOT_FOUND, "unknown_gift", "no such gift here")
                 }
+                LinkRefusal::Suspended => json_error(
+                    StatusCode::GONE,
+                    "gift_suspended",
+                    "the gift is suspended for the time being",
+                ),
                 LinkRefusal::Gone => json_error(
                     StatusCode::GONE,
                     "gift_gone",
@@ -176,10 +182,10 @@ fn not_found_plain() -> Response {
     (StatusCode::NOT_FOUND, "this download link does not exist or has expired").into_response()
 }
 
-/// `GET|HEAD /f/{token}/{name}`: the file behind a live link, unchanged (byte-identical
-/// to the upload), with `Content-Disposition`, `Content-Length`, `Accept-Ranges` and
-/// single-range `Range` support. One delivery is recorded per download that starts at
-/// byte 0.
+/// `GET|HEAD /f/{token}/{name}`: the file behind a live link — the upload byte for byte, or
+/// the gift's marked copy — with `Content-Disposition`, `Content-Length`, `Accept-Ranges`
+/// and single-range `Range` support. The first request of each client network is logged,
+/// whatever it asks for.
 pub(crate) async fn file(
     State(state): State<AppState>,
     visitor: Visitor,
@@ -187,17 +193,25 @@ pub(crate) async fn file(
     Path((token, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(refused) = failure_budget(&state, &visitor) {
-        return refused;
-    }
-    let link = (token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| state.link(&crypto::sha256_hex(token.to_ascii_lowercase().as_bytes())))
-        .flatten()
-        .filter(|link| link.file_name == name);
-    let Some(link) = link else {
-        count_failure(&state, &visitor);
-        return not_found_plain();
+    let token_hash = (token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| sha256_hex(token.to_ascii_lowercase().as_bytes()));
+    let client = state.pseudonym(&visitor.client);
+    let used =
+        token_hash.as_deref().and_then(|hash| Some((hash, state.use_link(hash, &name, &client)?)));
+    let Some((token_hash, (link, new_client))) = used else {
+        return failed(&state, &visitor, "file", not_found_plain());
     };
+    if new_client {
+        let what = match (&method, headers.contains_key(header::RANGE)) {
+            (&Method::HEAD, _) => "HEAD",
+            (_, true) => "GET range",
+            _ => "GET",
+        };
+        state.record_download(token_hash, &link, &client, what);
+    }
+    if link.requests > REQUESTS_PER_LINK {
+        return too_many((link.expires_at - state.now()).max(1));
+    }
     let blob = match state.store.open_blob(&link.sha256) {
         Ok(Some(blob)) => blob,
         Ok(None) => return not_found_plain(),
@@ -255,9 +269,6 @@ pub(crate) async fn file(
             }
         }
     };
-    if method == Method::GET && start == 0 {
-        state.record_download(&link.gift_id, &visitor.client);
-    }
     let mut response = (status, body).into_response();
     let out = response.headers_mut();
     let mut set = |name: header::HeaderName, value: &str| {

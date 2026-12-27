@@ -13,22 +13,33 @@
 //! * [`package_metadata`] — title, creators, identifiers (ISBNs), language and rights
 //!   statement read from an EPUB's package document, so that a service can check the
 //!   identifiers *inside* the file against its blocklist, not only the declared ones.
+//! * [`retailer_marks`] — a heuristic look for the traces some stores leave in the files
+//!   they sell, so that a person can review the upload.
+//! * [`mark_epub`] — a copy of an EPUB carrying the identifier of one gift, in its
+//!   metadata and on a last page, for services whose rights holders ask for traceability.
 //! * [`decode_file_name`] — a percent-encoded `X-File-Name` header made into a safe plain
 //!   file name.
 //!
 //! Pure library: no I/O, no clock, no randomness; compiles to `wasm32-unknown-unknown`.
-//! Never panics on hostile input and reads at most 1 MiB out of any archive entry.
+//! Never panics on hostile input, reads at most 1 MiB out of any archive entry and refuses
+//! archives of more than [`MAX_ENTRIES`] entries before listing them.
 //!
 //! **Limits, stated plainly**: absence of DRM clears nothing (watermark-only retail files
-//! carry no DRM container); this crate catches the obvious cases only. Retailer marks,
-//! ISBN/publisher checks and review states are the hosting service's job
-//! (`docs/research/09-legal-gifting-and-commerce.md` §3.3).
+//! carry no DRM container), and [`retailer_marks`] knows a handful of traces only: this
+//! crate catches the obvious cases. ISBN/publisher checks and review states are the
+//! hosting service's job (`docs/research/09-legal-gifting-and-commerce.md` §3.3).
 
 #![forbid(unsafe_code)]
 
 use std::io::{Cursor, Read};
 
 use serde::{Deserialize, Serialize};
+
+mod mark;
+mod retailer;
+
+pub use mark::{GiftMark, MARK_FILE, MarkError, mark_epub};
+pub use retailer::{RetailerMark, retailer_marks};
 
 /// The declaration every upload must carry in `X-Rights-Basis`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -142,6 +153,35 @@ const FONT_OBFUSCATION: [&str; 2] =
     ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
 /// Most bytes read from one metadata entry of the container.
 const MAX_META_BYTES: u64 = 1 << 20;
+/// Most entries an EPUB may hold: a real book has a few hundred, and listing a directory
+/// of a million empty entries costs five times the file's size in memory.
+pub const MAX_ENTRIES: usize = 20_000;
+
+/// Central-directory headers in the file, counted without parsing it (the counter of the
+/// end record is the archive's own claim and is not trusted).
+fn too_many_entries(bytes: &[u8]) -> bool {
+    let mut count = 0usize;
+    let mut rest = bytes;
+    while let Some(at) = rest.iter().position(|b| *b == b'P') {
+        rest = &rest[at..];
+        if rest.starts_with(b"PK\x01\x02") {
+            count += 1;
+            if count > MAX_ENTRIES {
+                return true;
+            }
+        }
+        rest = &rest[1..];
+    }
+    false
+}
+
+/// Opens the archive, unless it has too many entries.
+fn open_archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, String> {
+    if too_many_entries(bytes) {
+        return Err(format!("more than {MAX_ENTRIES} entries"));
+    }
+    zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())
+}
 
 /// Identifies an uploaded file from its bytes and refuses what cannot be gifted.
 ///
@@ -190,8 +230,7 @@ fn looks_like_epub(bytes: &[u8]) -> bool {
 }
 
 fn sniff_epub(bytes: &[u8]) -> Result<FileKind, UploadError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|e| UploadError::InvalidEpub(e.to_string()))?;
+    let mut archive = open_archive(bytes).map_err(UploadError::InvalidEpub)?;
     let names: Vec<Vec<u8>> = archive.file_names_raw().map(<[u8]>::to_vec).collect();
     let has = |wanted: &str| names.iter().any(|name| name.eq_ignore_ascii_case(wanted.as_bytes()));
 
@@ -306,33 +345,70 @@ const MAX_META_VALUES: usize = 32;
 /// Longest value kept in [`PackageMetadata`], in characters.
 const MAX_META_CHARS: usize = 500;
 
-/// Reads the package metadata of an EPUB (see [`PackageMetadata`]). `None` when `bytes`
-/// is not a readable EPUB or has no readable package document. Run [`sniff`] first: this
-/// function does not look for DRM. Never panics on hostile input and reads at most
-/// 1 MiB out of any archive entry.
+/// Why the package document of an EPUB cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum PackageError {
+    /// The bytes are not a readable EPUB container.
+    #[error("not a readable EPUB: {0}")]
+    Container(String),
+    /// `META-INF/container.xml` names no package document, or it is missing.
+    #[error("no package document")]
+    Missing,
+    /// The package document is larger than 1 MiB, not UTF-8 or UTF-16, or not XML.
+    #[error("the package document cannot be read: {0}")]
+    Unreadable(String),
+}
+
+/// [`read_package`] when the reason of a failure does not matter.
 #[must_use]
 pub fn package_metadata(bytes: &[u8]) -> Option<PackageMetadata> {
-    if !looks_like_epub(bytes) {
-        return None;
-    }
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let container = read_entry(&mut archive, "META-INF/container.xml")?;
-    let options = || roxmltree::ParsingOptions {
-        allow_dtd: false,
+    read_package(bytes).ok()
+}
+
+/// The path of the package document, from `META-INF/container.xml`.
+fn package_path(archive: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Result<String, PackageError> {
+    let container = read_entry(archive, "META-INF/container.xml")?;
+    let document = parse_xml(&container)?;
+    document
+        .descendants()
+        .find(|node| node.is_element() && node.tag_name().name() == "rootfile")
+        .and_then(|node| node.attribute("full-path"))
+        .map(str::to_owned)
+        .ok_or(PackageError::Missing)
+}
+
+/// Parses a metadata document. A document type without entity declarations is accepted
+/// (old package documents carry one); entity declarations are not.
+fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, PackageError> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: !text.contains("<!ENTITY"),
         nodes_limit: 200_000,
         ..Default::default()
     };
-    let document = roxmltree::Document::parse_with_options(&container, options()).ok()?;
-    let opf_path = document
-        .descendants()
-        .find(|node| node.is_element() && node.tag_name().name() == "rootfile")
-        .and_then(|node| node.attribute("full-path"))?
-        .to_owned();
+    roxmltree::Document::parse_with_options(text, options)
+        .map_err(|e| PackageError::Unreadable(e.to_string()))
+}
+
+/// Reads the package metadata of an EPUB (see [`PackageMetadata`]). Run [`sniff`] first:
+/// this function does not look for DRM. Never panics on hostile input and reads at most
+/// 1 MiB out of any archive entry. A service that checks identifiers against a blocklist
+/// must refuse a file for which this fails: the check could not be made.
+///
+/// # Errors
+/// See [`PackageError`].
+pub fn read_package(bytes: &[u8]) -> Result<PackageMetadata, PackageError> {
+    if !looks_like_epub(bytes) {
+        return Err(PackageError::Container("no EPUB signature".to_owned()));
+    }
+    let mut archive = open_archive(bytes).map_err(PackageError::Container)?;
+    let opf_path = package_path(&mut archive)?;
     let opf = read_entry(&mut archive, &opf_path)?;
-    let document = roxmltree::Document::parse_with_options(&opf, options()).ok()?;
+    let document = parse_xml(&opf)?;
     let metadata = document
         .descendants()
-        .find(|node| node.is_element() && node.tag_name().name() == "metadata")?;
+        .find(|node| node.is_element() && node.tag_name().name() == "metadata")
+        .ok_or_else(|| PackageError::Unreadable("no metadata".to_owned()))?;
     let mut found = PackageMetadata::default();
     for node in metadata.descendants().filter(roxmltree::Node::is_element) {
         if node.tag_name().namespace() != Some("http://purl.org/dc/elements/1.1/") {
@@ -365,15 +441,37 @@ pub fn package_metadata(bytes: &[u8]) -> Option<PackageMetadata> {
             _ => {}
         }
     }
-    Some(found)
+    Ok(found)
 }
 
-/// One archive entry as text, at most [`MAX_META_BYTES`]; `None` if absent or unreadable.
-fn read_entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
-    let entry = archive.by_name(name).ok()?;
-    let mut text = String::new();
-    entry.take(MAX_META_BYTES).read_to_string(&mut text).ok()?;
-    Some(text)
+/// One archive entry as text (UTF-8, or UTF-16 with a byte-order mark; the mark is
+/// dropped), at most [`MAX_META_BYTES`].
+fn read_entry(
+    archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+) -> Result<String, PackageError> {
+    let entry = archive.by_name(name).map_err(|_| PackageError::Missing)?;
+    let mut bytes = Vec::new();
+    let unreadable = |why: &str| PackageError::Unreadable(why.to_owned());
+    entry
+        .take(MAX_META_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| PackageError::Unreadable(e.to_string()))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_META_BYTES {
+        return Err(unreadable("larger than 1 MiB"));
+    }
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        String::from_utf16(&units).map_err(|_| unreadable("invalid UTF-16"))
+    };
+    match bytes.as_slice() {
+        [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => {
+            String::from_utf8(rest.to_vec()).map_err(|_| unreadable("invalid UTF-8"))
+        }
+        _ => String::from_utf8(bytes).map_err(|_| unreadable("invalid UTF-8")),
+    }
 }
 
 /// Decodes the `X-File-Name` header (percent-encoded UTF-8) into a safe plain file name:
@@ -677,6 +775,56 @@ mod tests {
         assert_eq!(meta.rights.as_deref(), Some("Domaine public"));
         // No metadata to read: an empty record, not an error.
         assert_eq!(package_metadata(&epub()), None, "the minimal fixture has no <metadata>");
+    }
+
+    #[test]
+    fn an_unreadable_package_document_is_an_error_not_an_absence() {
+        let opf = |title: &str| {
+            format!(
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title><dc:identifier>urn:isbn:9782070360024</dc:identifier></metadata></package>"#
+            )
+        };
+        let book = |content: &[u8]| {
+            zip_of(&[
+                ("mimetype", b"application/epub+zip", false),
+                ("META-INF/container.xml", CONTAINER_XML.as_bytes(), true),
+                ("OEBPS/package.opf", content, true),
+            ])
+        };
+        let isbns = |bytes: &[u8]| read_package(bytes).map(|m| m.identifiers.len());
+        assert_eq!(isbns(&book(opf("Un").as_bytes())), Ok(1));
+        // UTF-16, allowed by the EPUB specification.
+        let utf16: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain(opf("Un").encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(isbns(&book(&utf16)), Ok(1));
+        let padded = opf(&format!("Un<!--{}-->", "x".repeat(1 << 20)));
+        for unreadable in [padded.as_bytes(), b"\xff\xfe\x00", b"<package", b"<package/>"] {
+            assert!(
+                matches!(isbns(&book(unreadable)), Err(PackageError::Unreadable(_))),
+                "{:?}",
+                isbns(&book(unreadable))
+            );
+        }
+        let none = zip_of(&[
+            ("mimetype", b"application/epub+zip", false),
+            ("META-INF/container.xml", CONTAINER_XML.as_bytes(), true),
+        ]);
+        assert_eq!(isbns(&none), Err(PackageError::Missing));
+    }
+
+    #[test]
+    fn archives_with_very_many_entries_are_refused_before_they_are_listed() {
+        let mut crowded = epub();
+        for _ in 0..=MAX_ENTRIES {
+            crowded.extend_from_slice(b"PK\x01\x02");
+        }
+        assert!(
+            matches!(sniff(&crowded), Err(UploadError::InvalidEpub(why)) if why.contains("entries"))
+        );
+        assert_eq!(package_metadata(&crowded), None);
+        assert!(retailer_marks(&crowded).is_empty());
     }
 
     #[test]

@@ -1,0 +1,5 @@
+shared key id: e8e9248f1224b094
+shared signature: hmac-sha256=bfd3eb652a49f9581aa0aa8a698316c9f8c77c09933ff42aa1c1ffe51a3a3406
+ed25519 key id: 9efdb818e0a2aa6a
+ed25519 signature: ed25519=c58a10c33e0c780e6c6c4feee97ba8d8557170cc0823bc9b631243bacb5b5da5d2feb2dac747e7bad75207b08ddf537163d9b083e4f9c509c71a2c0ba71cae01
+redirect: https://store.example/activer?ebc_gift=g_1&ebc_order=ORD-1&ebc_ts=1800000000&ebc_key=e8e9248f1224b094&ebc_sig=69f698385de64a8b18d1b8900da8107d16b46d9863eb4389aa0de12ae8dba156

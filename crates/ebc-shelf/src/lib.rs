@@ -8,19 +8,20 @@
 //! It creates `partner_file` gifts and answers the core's signed link requests on each
 //! claim with a short-lived download link on its own host (§4.5).
 //!
-//! The shelf is the part that is a **host** in law (DSA art. 6, French LCEN art. 6), so
-//! the hosting duties live here (`docs/research/09-legal-gifting-and-commerce.md` §2–§3,
-//! §9):
+//! The shelf is the part that is a **host** in law when it stores other people's files (DSA
+//! art. 6), so the hosting duties live here (`docs/juridique/01-etude-droit-francais.md`
+//! §7, `docs/research/09-legal-gifting-and-commerce.md` §2–§3):
 //!
-//! * accounts by verified e-mail (sign-in links), with the identification data the LCEN
-//!   asks hosts to keep;
+//! * accounts by verified e-mail (sign-in links), by invitation, with identification;
 //! * an upload gate through `ebc-epub` (sniffing, DRM refusal, size limit), a mandatory
-//!   rights declaration recorded with time and account, a blocklist by SHA-256 and ISBN,
-//!   quotas;
-//! * notice and action (DSA art. 16), statements of reasons (art. 17), an internal
-//!   complaint, a repeat-infringer policy, terms, contact points and a legal notice;
-//! * retention periods for identity, connection data, declarations, notices and
-//!   delivery logs.
+//!   rights declaration recorded with time and account, a blocklist, quotas, and a review
+//!   by a person for doubtful uploads;
+//! * notice and action (DSA art. 16), decisions that can be undone until they are final,
+//!   statements of reasons (art. 17), complaints without signing in, a repeat-infringer
+//!   policy, terms, contact points and a legal notice;
+//! * retention periods for every kind of record.
+//!
+//! **Gift codes are never stored**: cards and codes are asked from the core each time.
 //!
 //! Like the core it is a library plus a thin binary:
 //!
@@ -33,9 +34,9 @@
 //! # Map
 //!
 //! * [`config`] — environment variables; [`store`] — records, [`MemoryStore`],
-//!   [`FileStore`]; [`core`] — the signed client of the core's partner API;
-//!   [`mail`] — sign-in links and notices by SMTP; [`clock`] — injected time and
-//!   randomness; [`crypto`] — signatures.
+//!   [`FileStore`]; [`core`] — the signed client of the core's partner API (the protocol
+//!   itself is the crate `ebc-partner`); [`mail`] — mail by SMTP; [`clock`] — injected time
+//!   and randomness.
 //! * [`app`] — the router; [`serve`] — serving it with time-outs and a connection cap.
 //!
 //! What the code does **not** settle (counsel, operator): see the crate's README.
@@ -43,9 +44,9 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+mod codes;
 pub mod config;
 pub mod core;
-pub mod crypto;
 pub mod mail;
 mod pages;
 mod routes;
@@ -56,7 +57,7 @@ pub mod store;
 mod text;
 
 pub use clock::{Clock, Entropy, FnClock, ManualClock, OsEntropy, SystemClock};
-pub use config::{Config, LegalInfo, Mode, Retention};
+pub use config::{Config, Invitations, LegalInfo, MULTI_ACKNOWLEDGEMENT, Mode, Retention};
 pub use mail::{Mailer, MemoryMailer, OutgoingMail, SmtpMailer};
 pub use routes::app;
 pub use serve::serve;

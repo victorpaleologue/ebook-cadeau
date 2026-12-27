@@ -1,398 +1,18 @@
-//! The shelf over HTTP, in process, against a small mock of the core's partner API that
-//! checks every signature: sign-in, own mode, form tokens, identity, the upload gate,
-//! gifts, the §4.5 endpoint and its download links, notice and action, the
-//! repeat-infringer policy, complaints and retention.
+//! The shelf over HTTP, in process, against a mock core that checks every signature:
+//! sign-in, own mode, form tokens, identity, the upload gate, gifts, the §4.5 endpoint and
+//! its download links, notice and action, the repeat-infringer policy, complaints and
+//! retention.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
-use std::io::{Cursor, Write};
-use std::sync::{Arc, Mutex};
+mod common;
 
-use axum::Router;
-use axum::body::{Body, Bytes};
-use axum::extract::State;
-use axum::http::{HeaderMap, Request, StatusCode};
-use axum::response::IntoResponse;
-use axum::routing::{get, post};
-use ebc_shelf::{AppState, Config, ManualClock, MemoryMailer, MemoryStore, Mode, crypto};
-use http_body_util::BodyExt;
-use tower::ServiceExt;
-
-const T0: i64 = 1_794_441_600;
-const OPERATOR: &str = "moderation@etagere.test";
-
-// ----- fixtures -------------------------------------------------------------------------
-
-fn epub(title: &str, isbn: Option<&str>, extra: &[(&str, &[u8])]) -> Vec<u8> {
-    use zip::write::SimpleFileOptions;
-    use zip::{CompressionMethod, ZipWriter};
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    let stored = SimpleFileOptions::DEFAULT.compression_method(CompressionMethod::Stored);
-    let deflated = SimpleFileOptions::DEFAULT.compression_method(CompressionMethod::Deflated);
-    zip.start_file("mimetype", stored).unwrap();
-    zip.write_all(b"application/epub+zip").unwrap();
-    zip.start_file("META-INF/container.xml", deflated).unwrap();
-    zip.write_all(br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#).unwrap();
-    let identifier =
-        isbn.map_or(String::new(), |i| format!("<dc:identifier>urn:isbn:{i}</dc:identifier>"));
-    let opf = format!(
-        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title>{identifier}<dc:language>fr</dc:language></metadata></package>"#
-    );
-    zip.start_file("OEBPS/package.opf", deflated).unwrap();
-    zip.write_all(opf.as_bytes()).unwrap();
-    zip.start_file("OEBPS/text.xhtml", deflated).unwrap();
-    zip.write_all(format!("<html><body><p>{title}</p></body></html>").as_bytes()).unwrap();
-    for (name, content) in extra {
-        zip.start_file(*name, deflated).unwrap();
-        zip.write_all(content).unwrap();
-    }
-    zip.finish().unwrap().into_inner()
-}
-
-// ----- the mock core --------------------------------------------------------------------
-
-#[derive(Clone, Default)]
-struct Core {
-    secret: String,
-    calls: Arc<Mutex<Vec<String>>>,
-    gifts: Arc<Mutex<Vec<(String, String)>>>, // (core id, status)
-    down: Arc<Mutex<bool>>,
-}
-
-fn verify(core: &Core, headers: &HeaderMap, method: &str, path: &str, body: &[u8]) -> bool {
-    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
-    let ts: i64 = text("x-ebc-timestamp").parse().unwrap_or(0);
-    text("x-ebc-partner") == "etagere"
-        && text("x-ebc-signature")
-            == crypto::request_signature(&core.secret, ts, method, path, body)
-}
-
-async fn core_create(
-    State(core): State<Core>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> axum::response::Response {
-    if *core.down.lock().unwrap() {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
-    assert!(verify(&core, &headers, "POST", "/api/partner/v1/gifts", &body), "unsigned creation");
-    let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(request["delivery"]["type"], "partner_file");
-    assert_eq!(
-        headers.get("idempotency-key").unwrap().to_str().unwrap(),
-        request["order_ref"].as_str().unwrap()
-    );
-    let mut gifts = core.gifts.lock().unwrap();
-    let id = format!("g_{}", gifts.len() + 1);
-    gifts.push((id.clone(), "created".to_owned()));
-    core.calls
-        .lock()
-        .unwrap()
-        .push(format!("create {id} {}", request["order_ref"].as_str().unwrap()));
-    let code = ebc_model::GiftCode::from_payload(1_000 + gifts.len() as u64).unwrap();
-    let answer = serde_json::json!({"id": id, "code": code.compact(), "code_display": code.grouped(), "claim_url": format!("http://core.test/k/{}", code.compact()), "status": "created"});
-    (StatusCode::CREATED, axum::Json(answer)).into_response()
-}
-
-async fn core_action(
-    State(core): State<Core>,
-    axum::extract::Path((id, action)): axum::extract::Path<(String, String)>,
-    axum::extract::RawQuery(query): axum::extract::RawQuery,
-    headers: HeaderMap,
-    body: Bytes,
-) -> axum::response::Response {
-    let path = match &query {
-        Some(q) => format!("/api/partner/v1/gifts/{id}/{action}?{q}"),
-        None => format!("/api/partner/v1/gifts/{id}/{action}"),
-    };
-    assert!(verify(&core, &headers, "POST", &path, &body), "unsigned {action}");
-    core.calls.lock().unwrap().push(format!("{action} {id}"));
-    if action == "cancel" {
-        for gift in core.gifts.lock().unwrap().iter_mut().filter(|g| g.0 == id) {
-            gift.1 = "cancelled".to_owned();
-        }
-        return axum::Json(serde_json::json!({"id": id, "status": "cancelled"})).into_response();
-    }
-    let code = ebc_model::GiftCode::from_payload(999).unwrap();
-    axum::Json(serde_json::json!({"code": code.compact(), "code_display": code.grouped(), "claim_url": format!("http://core.test/k/{}", code.compact())})).into_response()
-}
-
-async fn core_card(
-    State(core): State<Core>,
-    headers: HeaderMap,
-    uri: axum::http::Uri,
-) -> axum::response::Response {
-    let path = uri.path_and_query().unwrap().as_str().to_owned();
-    assert!(verify(&core, &headers, "GET", &path, b""), "unsigned card");
-    (
-        [("content-type", "application/pdf"), ("x-ebc-card-warnings", "cover_credit_missing")],
-        b"%PDF-1.7 card".to_vec(),
-    )
-        .into_response()
-}
-
-async fn start_core(secret: &str) -> (String, Core) {
-    let core = Core { secret: secret.to_owned(), ..Core::default() };
-    let router = Router::new()
-        .route("/api/partner/v1/gifts", post(core_create))
-        .route("/api/partner/v1/gifts/{id}/card.pdf", get(core_card))
-        .route("/api/partner/v1/gifts/{id}/{action}", post(core_action))
-        .with_state(core.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (base, core)
-}
-
-// ----- the shelf under test ---------------------------------------------------------------
-
-struct Shelf {
-    state: AppState,
-    router: Router,
-    mail: Arc<MemoryMailer>,
-    clock: Arc<ManualClock>,
-    store: Arc<MemoryStore>,
-    core: Core,
-}
-
-async fn shelf_with(tweak: impl FnOnce(&mut Config)) -> Shelf {
-    let mut config = Config::for_tests();
-    let (base, core) = start_core(&config.partner_secret).await;
-    config.core_url = base.clone();
-    config.core_public_url = base;
-    tweak(&mut config);
-    let mail = Arc::new(MemoryMailer::new());
-    let clock = Arc::new(ManualClock::new(T0));
-    let store = Arc::new(MemoryStore::new());
-    let state = AppState::builder(config)
-        .mailer(mail.clone())
-        .clock(clock.clone())
-        .store(store.clone())
-        .build()
-        .unwrap();
-    Shelf { router: ebc_shelf::app(state.clone()), state, mail, clock, store, core }
-}
-
-async fn shelf() -> Shelf {
-    shelf_with(|_| {}).await
-}
-
-#[derive(Debug)]
-struct Reply {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: Vec<u8>,
-}
-
-impl Reply {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.body).into_owned()
-    }
-    fn header(&self, name: &str) -> &str {
-        self.headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
-    }
-    fn location(&self) -> &str {
-        self.header("location")
-    }
-}
-
-/// A browser: keeps the session cookie, finds the form token on pages.
-struct Browser<'a> {
-    shelf: &'a Shelf,
-    cookie: Option<String>,
-    csrf: Option<String>,
-}
-
-impl<'a> Browser<'a> {
-    fn new(shelf: &'a Shelf) -> Self {
-        Self { shelf, cookie: None, csrf: None }
-    }
-
-    async fn send(&mut self, request: Request<Body>) -> Reply {
-        let response = self.shelf.router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        for value in headers.get_all("set-cookie") {
-            let value = value.to_str().unwrap();
-            if let Some(rest) = value.strip_prefix("ebc_shelf=") {
-                let token = rest.split(';').next().unwrap();
-                self.cookie = (!token.is_empty()).then(|| token.to_owned());
-            }
-        }
-        let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
-        let reply = Reply { status, headers, body };
-        if let Some(token) = find_csrf(&reply.text()) {
-            self.csrf = Some(token);
-        }
-        reply
-    }
-
-    fn request(&self, method: &str, path: &str) -> axum::http::request::Builder {
-        let peer: std::net::SocketAddr = "192.0.2.10:5000".parse().unwrap();
-        let mut builder =
-            Request::builder().method(method).uri(path).extension(axum::extract::ConnectInfo(peer));
-        if let Some(cookie) = &self.cookie {
-            builder = builder.header("cookie", format!("ebc_shelf={cookie}"));
-        }
-        builder
-    }
-
-    async fn get(&mut self, path: &str) -> Reply {
-        let request = self.request("GET", path).body(Body::empty()).unwrap();
-        self.send(request).await
-    }
-
-    async fn post(&mut self, path: &str, fields: &[(&str, &str)]) -> Reply {
-        let mut all: Vec<(String, String)> =
-            fields.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        if let Some(csrf) = &self.csrf
-            && !fields.iter().any(|(k, _)| *k == "csrf")
-        {
-            all.push(("csrf".to_owned(), csrf.clone()));
-        }
-        let body = serde_urlencoded(&all);
-        let request = self
-            .request("POST", path)
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(Body::from(body))
-            .unwrap();
-        self.send(request).await
-    }
-
-    async fn upload(&mut self, fields: &[(&str, &str)], file: (&str, &[u8])) -> Reply {
-        let boundary = "----shelf-test-boundary";
-        let mut body = Vec::new();
-        let csrf = self.csrf.clone().unwrap_or_default();
-        let mut all: Vec<(&str, &str)> = vec![("csrf", csrf.as_str())];
-        all.extend_from_slice(fields);
-        for (name, value) in all {
-            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
-        }
-        body.extend_from_slice(
-            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n", file.0).as_bytes(),
-        );
-        body.extend_from_slice(file.1);
-        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-        let request = self
-            .request("POST", "/livres")
-            .header("content-type", format!("multipart/form-data; boundary={boundary}"))
-            .body(Body::from(body))
-            .unwrap();
-        self.send(request).await
-    }
-}
-
-fn serde_urlencoded(fields: &[(String, String)]) -> String {
-    let enc = |v: &str| {
-        percent_encoding::utf8_percent_encode(v, percent_encoding::NON_ALPHANUMERIC).to_string()
-    };
-    fields.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
-}
-
-fn find_csrf(html: &str) -> Option<String> {
-    let at = html.find("name=\"csrf\" value=\"")?;
-    let rest = &html[at + 19..];
-    Some(rest[..rest.find('"')?].to_owned())
-}
-
-fn sign_in_link(shelf: &Shelf, email: &str) -> String {
-    let mail = shelf.mail.sent_to(email).pop().expect("a sign-in mail");
-    let line = mail
-        .text
-        .lines()
-        .find(|l| l.contains("/connexion/"))
-        .expect("a link in the mail")
-        .trim()
-        .to_owned();
-    line.split_once("/connexion/").map(|(_, token)| format!("/connexion/{token}")).unwrap()
-}
-
-/// Signs in as `email` and fills the identification form.
-async fn signed_in<'a>(shelf: &'a Shelf, email: &str) -> Browser<'a> {
-    let mut browser = Browser::new(shelf);
-    let asked = browser.post("/connexion", &[("email", email)]).await;
-    assert_eq!(asked.status, StatusCode::OK, "{}", asked.text());
-    assert!(asked.text().contains("id=\"link-sent\""));
-    let link = sign_in_link(shelf, email);
-    let confirm = browser.get(&link).await;
-    assert!(confirm.text().contains("id=\"confirm-signin\""));
-    let done = browser.post(&link, &[]).await;
-    assert_eq!(done.status, StatusCode::SEE_OTHER);
-    assert!(
-        done.header("set-cookie").contains("HttpOnly")
-            && done.header("set-cookie").contains("SameSite=Strict")
-    );
-    browser.get("/compte").await;
-    let saved = browser
-        .post(
-            "/compte/identite",
-            &[
-                ("kind", "person"),
-                ("name", "Jeanne Roy"),
-                ("address", "12 rue des Lilas, 69003 Lyon"),
-            ],
-        )
-        .await;
-    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.text());
-    browser.get("/livres/nouveau").await;
-    browser
-}
-
-async fn upload_ok(browser: &mut Browser<'_>, title: &str, isbn: &str, bytes: &[u8]) -> String {
-    browser.get("/livres/nouveau").await;
-    let reply = browser
-        .upload(
-            &[
-                ("title", title),
-                ("author", "Jeanne Roy"),
-                ("isbn", isbn),
-                ("basis", "own_work"),
-                ("declared", "1"),
-            ],
-            ("livre.epub", bytes),
-        )
-        .await;
-    assert_eq!(
-        reply.status,
-        StatusCode::SEE_OTHER,
-        "{} {}",
-        reply.header("x-ebc-refusal"),
-        reply.text()
-    );
-    reply.location().trim_start_matches("/livres/").to_owned()
-}
-
-async fn make_gift(browser: &mut Browser<'_>, book: &str) -> (String, String, String) {
-    browser.get(&format!("/livres/{book}")).await;
-    let reply = browser
-        .post(
-            &format!("/livres/{book}/cadeaux"),
-            &[("count", "1"), ("recipient", "Sacha"), ("locale", "fr")],
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
-    let shelf = browser.shelf;
-    let gift = shelf.state.snapshot().gifts.into_iter().rfind(|g| g.book_id == book).unwrap();
-    (gift.id, gift.core_id.unwrap(), gift.code.unwrap())
-}
-
-/// The core's signed link request for a gift.
-async fn link_request(shelf: &Shelf, core_id: &str, order: &str, ts: i64, secret: &str) -> Reply {
-    let sig = crypto::link_request_signature(secret, core_id, order, ts);
-    let mut browser = Browser::new(shelf);
-    browser
-        .get(&format!(
-            "/api/ebc/link?ebc_gift={core_id}&ebc_order={order}&ebc_ts={ts}&ebc_sig={sig}"
-        ))
-        .await
-}
-
-fn path_of(url: &str) -> String {
-    let rest = url.split_once("://").unwrap().1;
-    rest[rest.find('/').unwrap()..].to_owned()
-}
-
-// ----- tests ----------------------------------------------------------------------------
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use common::*;
+use ebc_partner::{Purpose, sha256_hex};
+use ebc_shelf::Mode;
+use ebc_shelf::store::{AccountStatus, GiftState};
 
 #[tokio::test]
 async fn pages_work_without_scripts_and_carry_the_security_headers() {
@@ -407,11 +27,13 @@ async fn pages_work_without_scripts_and_carry_the_security_headers() {
             "{path}: {csp}"
         );
         assert_eq!(reply.header("x-content-type-options"), "nosniff");
-        assert_eq!(reply.header("referrer-policy"), "no-referrer");
+        assert_eq!(reply.header("referrer-policy"), "same-origin");
+        assert_eq!(reply.header("tdm-reservation"), "1");
         assert_eq!(reply.header("x-robots-tag"), "noindex, nofollow");
         assert!(!reply.text().to_lowercase().contains("<script"), "{path}");
         assert!(reply.text().contains("lang=\"fr\""), "French by default: {path}");
     }
+    assert_eq!(browser.get("/healthz").await.text(), "ok");
     let terms = browser.get("/conditions").await.text();
     assert!(
         terms.contains("id=\"draft\"")
@@ -429,38 +51,44 @@ async fn pages_work_without_scripts_and_carry_the_security_headers() {
 async fn sign_in_links_are_single_use_short_lived_and_hashed() {
     let shelf = shelf().await;
     let mut browser = Browser::new(&shelf);
-    assert_eq!(
-        browser.post("/connexion", &[("email", "not-an-address")]).await.status,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    browser.post("/connexion", &[("email", "Autrice@Exemple.FR")]).await;
-    let link = sign_in_link(&shelf, "autrice@exemple.fr");
+    let odd = browser.ask_link("not-an-address").await;
+    assert_eq!(odd.status, StatusCode::UNPROCESSABLE_ENTITY);
+    browser.ask_link("Autrice@Exemple.FR").await;
+    let link = link_in_mail(&shelf, AUTHOR, "/connexion/");
     let token = link.trim_start_matches("/connexion/").to_owned();
-    let db = shelf.state.snapshot();
-    assert!(!serde_json::to_string(&db).unwrap().contains(&token), "only the hash is stored");
+    assert_eq!(token.len(), 64, "256 bits");
+    let stored = serde_json::to_string(&shelf.state.snapshot()).unwrap();
+    assert!(!stored.contains(&token) && stored.contains(&sha256_hex(token.as_bytes())));
     // A GET does not use the link up (mail scanners follow links).
     assert_eq!(browser.get(&link).await.status, StatusCode::OK);
-    assert_eq!(browser.get(&link).await.status, StatusCode::OK);
+    // A second link asked in between ends with the first one that is used.
+    browser.ask_link(AUTHOR).await;
+    let second = link_in_mail(&shelf, AUTHOR, "/connexion/");
+    browser.get(&link).await;
     assert_eq!(browser.post(&link, &[]).await.status, StatusCode::SEE_OTHER);
-    let mut other = Browser::new(&shelf);
-    assert_eq!(other.post(&link, &[]).await.status, StatusCode::GONE, "single use");
+    let mut other = Browser::at(&shelf, "203.0.113.1");
+    other.get("/connexion").await;
+    for used in [&link, &second] {
+        assert_eq!(other.get(used).await.status, StatusCode::GONE);
+        assert_eq!(other.post(used, &[]).await.status, StatusCode::GONE, "single use");
+    }
     // Expired.
-    let mut late = Browser::new(&shelf);
-    late.post("/connexion", &[("email", "autre@exemple.fr")]).await;
-    let link = sign_in_link(&shelf, "autre@exemple.fr");
+    let mut late = Browser::at(&shelf, "203.0.113.2");
+    late.ask_link("autre@exemple.fr").await;
+    let link = link_in_mail(&shelf, "autre@exemple.fr", "/connexion/");
+    late.get(&link).await;
     shelf.clock.advance(15 * 60 + 1);
     assert_eq!(late.post(&link, &[]).await.status, StatusCode::GONE);
-    // Rate limit per address.
-    for _ in 0..4 {
-        late.post("/connexion", &[("email", "flood@exemple.fr")]).await;
+    // Rate limit per client network.
+    let mut flood = Browser::at(&shelf, "198.51.100.7");
+    for _ in 0..5 {
+        assert_eq!(flood.ask_link("flood@exemple.fr").await.status, StatusCode::OK);
     }
-    assert_eq!(
-        late.post("/connexion", &[("email", "flood@exemple.fr")]).await.status,
-        StatusCode::TOO_MANY_REQUESTS
-    );
+    let limited = flood.ask_link("flood@exemple.fr").await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
     // A forged session cookie is nobody.
     let mut forged = Browser::new(&shelf);
-    forged.cookie = Some("ab".repeat(32));
+    forged.cookies.push(("ebc_shelf".to_owned(), "ab".repeat(32)));
     assert_eq!(forged.get("/compte").await.location(), "/connexion");
 }
 
@@ -468,7 +96,7 @@ async fn sign_in_links_are_single_use_short_lived_and_hashed() {
 async fn own_mode_refuses_a_second_account() {
     let shelf = shelf_with(|c| c.mode = Mode::Own).await;
     let mut stranger = Browser::new(&shelf);
-    let reply = stranger.post("/connexion", &[("email", "autre@exemple.fr")]).await;
+    let reply = stranger.ask_link("autre@exemple.fr").await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     assert!(reply.text().contains("n’ouvre pas de compte"));
     assert!(shelf.mail.sent_to("autre@exemple.fr").is_empty(), "no mail");
@@ -495,12 +123,10 @@ async fn forms_need_the_session_token_and_the_same_origin() {
         .unwrap();
     assert_eq!(browser.send(request).await.status, StatusCode::FORBIDDEN);
     // Identity is required before uploading.
-    let mut fresh = Browser::new(&shelf);
-    fresh.post("/connexion", &[("email", "nouveau@exemple.fr")]).await;
-    let link = sign_in_link(&shelf, "nouveau@exemple.fr");
-    fresh.post(&link, &[]).await;
+    let mut fresh = signed_in_at(&shelf, "nouveau@exemple.fr", "203.0.113.3").await;
     let page = fresh.get("/compte").await.text();
     assert!(page.contains("id=\"identity-missing\"") && !page.contains("id=\"upload-link\""));
+    assert!(!page.contains("birth") && !page.contains("phone"), "not asked");
     assert_eq!(fresh.get("/livres/nouveau").await.location(), "/compte");
     let refused = fresh
         .post(
@@ -616,7 +242,7 @@ async fn the_upload_gate_refuses_what_it_must_and_records_the_declaration() {
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
     let db = shelf.state.snapshot();
     let stored = &db.books[0];
-    assert_eq!(stored.sha256, crypto::sha256_hex(&book));
+    assert_eq!(stored.sha256, sha256_hex(&book));
     assert_eq!(shelf.store.blob_names(), vec![stored.sha256.clone()]);
     assert_eq!(stored.file_name, "le-horla.epub");
     assert_eq!(stored.isbn13.as_deref(), Some("9782070360024"));
@@ -630,15 +256,18 @@ async fn the_upload_gate_refuses_what_it_must_and_records_the_declaration() {
         stored.declaration.declarant.contains("Jeanne Roy")
             && stored.declaration.declarant.contains("autrice@exemple.fr")
     );
-    assert_eq!(db.content_log[0].operation, "upload");
+    let event = db.content_log.last().unwrap();
+    assert_eq!((event.operation.as_str(), event.port), ("upload", Some(5_000)));
+    assert_eq!(event.protocol.as_deref(), Some("http (HTTP/1.1)"));
+    assert!(event.connection.is_some());
     let page = browser.get(reply.location()).await.text();
     assert!(page.contains("id=\"declaration\"") && page.contains("Le Horla"));
 
     // Quota per account: a second, different file no longer fits once full.
-    let shelf = shelf_with(|c| c.account_quota_bytes = 3_000).await;
+    let shelf = shelf_with(|c| c.account_quota_bytes = 3_500).await;
     let mut browser = signed_in(&shelf, "autrice@exemple.fr").await;
     let small = epub("Un", None, &[]);
-    assert!(small.len() < 1_500);
+    assert!(small.len() < 1_700);
     upload_ok(&mut browser, "Un", "", &small).await;
     let mut noise = Vec::new();
     let mut x: u32 = 12_345;
@@ -653,79 +282,142 @@ async fn the_upload_gate_refuses_what_it_must_and_records_the_declaration() {
 }
 
 #[tokio::test]
-async fn gifts_are_created_at_the_core_and_the_link_endpoint_checks_its_signature() {
+async fn gifts_are_created_at_the_core_and_their_codes_are_shown_but_not_kept() {
     let shelf = shelf().await;
-    let mut browser = signed_in(&shelf, "autrice@exemple.fr").await;
+    let mut browser = signed_in(&shelf, AUTHOR).await;
     let bytes = epub("Les Vagues du soir", None, &[]);
     let book = upload_ok(&mut browser, "Les Vagues du soir", "", &bytes).await;
-    let (gift, core_id, code) = make_gift(&mut browser, &book).await;
+    browser.get(&format!("/livres/{book}")).await;
+    let fields = [
+        ("count", "2"),
+        ("giver", "Camille"),
+        ("recipient", "Sacha"),
+        ("message", "Pour toi"),
+        ("locale", "fr"),
+    ];
+    let made = browser.post(&format!("/livres/{book}/cadeaux"), &fields).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.text());
+    assert_eq!(made.header("cache-control"), "no-store");
+    let gifts = shelf.state.snapshot().gifts;
+    for gift in &gifts {
+        let code = shelf.core.code(gift.core_id.as_deref().unwrap());
+        let page = made.text();
+        assert!(page.contains(&code.grouped()) && page.contains(&code.compact()));
+        // The designer link keeps the code out of the query string.
+        let marker = format!("id=\"designer-{}\" href=\"", gift.id);
+        let designer = page.split(&marker).nth(1).unwrap().split('"').next().unwrap();
+        let in_fragment = format!("/app/#code={}", code.grouped().replace('-', "%2D"));
+        assert!(designer.contains(&in_fragment) && !designer.contains('?'), "{designer}");
+        assert!(designer.contains("&amp;title=Les%20Vagues%20du%20soir"), "{designer}");
+    }
+    // The core got the names and the message; the shelf keeps the recipient's name only.
+    let sent = shelf.core.gifts.lock().unwrap()[0].body.clone();
+    assert_eq!((&sent["giver_name"], &sent["message"]), (&"Camille".into(), &"Pour toi".into()));
+    assert!(gifts.iter().all(|g| g.recipient_name.as_deref() == Some("Sacha")
+        && g.giver_name.is_none()
+        && g.message.is_none()));
+    // The book page shows no code; it is asked from the core when the owner wants it.
+    let (gift, core_id) = (gifts[0].id.clone(), gifts[0].core_id.clone().unwrap());
+    let code = shelf.core.code(&core_id);
     let page = browser.get(&format!("/livres/{book}")).await.text();
-    assert!(page.contains(&format!("id=\"code-{gift}\"")) && page.contains(&code));
-    // The designer link keeps the code out of the query string.
-    let designer = page
-        .split(&format!("id=\"designer-{gift}\" href=\""))
-        .nth(1)
-        .unwrap()
-        .split('"')
-        .next()
-        .unwrap()
-        .to_owned();
-    assert!(
-        designer.contains("/app/#code=")
-            && designer.contains("&amp;title=Les%20Vagues%20du%20soir"),
-        "{designer}"
-    );
-    assert!(designer.contains(&code.replace('-', "%2D")) && !designer.contains('?'), "{designer}");
+    assert!(page.contains(&format!("id=\"show-code-{gift}\"")));
+    assert!(!page.contains(&code.grouped()) && !page.contains(&code.compact()));
+    let shown = browser.post(&format!("/cadeaux/{gift}/code"), &[]).await.text();
+    assert!(shown.contains(&code.grouped()) && shown.contains("id=\"issued-intro\""));
 
-    // The card comes from the core's signed card.pdf.
+    // The card is passed on from the core.
     let card = browser.get(&format!("/cadeaux/{gift}/carte.pdf?profile=home-a4")).await;
     assert_eq!((card.status, card.header("content-type")), (StatusCode::OK, "application/pdf"));
-    assert!(
-        card.body.starts_with(b"%PDF-")
-            && card.header("x-ebc-card-warnings") == "cover_credit_missing"
-    );
+    assert_eq!(card.header("content-length"), card.body.len().to_string());
+    assert!(card.body.starts_with(b"%PDF-"));
+    assert_eq!(card.header("x-ebc-card-warnings"), "cover_credit_missing");
     assert_eq!(
         browser.get(&format!("/cadeaux/{gift}/carte.pdf?profile=evil")).await.status,
         StatusCode::NOT_FOUND
     );
 
-    // §4.5: forged, stale, foreign, malformed requests are refused; nothing is counted.
+    // A lost card: a new code, the old one is void.
+    let again = browser.post(&format!("/cadeaux/{gift}/nouveau-code"), &[]).await;
+    let new_code = shelf.core.code(&core_id);
+    assert_ne!(new_code, code);
+    assert!(again.text().contains(&new_code.grouped()) && again.text().contains("issued-note"));
+    // Cancelled: names gone, the core told, no card, no code.
+    let cancelled = browser.post(&format!("/cadeaux/{gift}/annuler"), &[]).await;
+    assert_eq!(cancelled.status, StatusCode::SEE_OTHER);
+    assert_eq!(shelf.core.status(&core_id), "cancelled");
+    let record = shelf.state.snapshot().gift(&gift).unwrap().clone();
+    assert!(matches!(record.state, GiftState::Cancelled { .. }) && record.recipient_name.is_none());
+    let gone = browser.get(&format!("/cadeaux/{gift}/carte.pdf")).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    // Nothing the shelf keeps or mailed holds a code.
+    let kept = serde_json::to_string(&shelf.state.snapshot()).unwrap()
+        + &shelf.mail.sent().iter().map(|m| m.text.clone()).collect::<String>();
+    for code in [code, new_code] {
+        assert!(!kept.contains(&code.compact()) && !kept.contains(&code.grouped()));
+    }
+    let operations: Vec<String> =
+        shelf.state.snapshot().content_log.into_iter().map(|e| e.operation).collect();
+    assert_eq!(operations, ["identity", "upload", "gift", "gift", "reissue", "cancel"]);
+}
+
+#[tokio::test]
+async fn the_link_endpoint_answers_only_the_cores_fresh_requests() {
+    let shelf = shelf().await;
+    let mut browser = signed_in(&shelf, AUTHOR).await;
+    let bytes = epub("Un", None, &[]);
+    let book = upload_ok(&mut browser, "Un", "", &bytes).await;
+    let (gift, core_id, _) = make_gift(&mut browser, &book).await;
     let secret = shelf.state.config.partner_secret.clone();
-    assert_eq!(
-        link_request(&shelf, &core_id, &gift, T0, "wrong-secret-0123456789").await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        link_request(&shelf, &core_id, &gift, T0 - 901, &secret).await.status,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        link_request(&shelf, &core_id, &gift, T0 + 301, &secret).await.status,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        link_request(&shelf, &core_id, "c_other", T0, &secret).await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        link_request(&shelf, "g_999", &gift, T0, &secret).await.status,
-        StatusCode::NOT_FOUND
-    );
+    let wrong = "wrong-secret-0123456789";
+
+    // Forged, stale, for another purpose, foreign, malformed: refused, nothing counted.
+    for (request, status, code) in [
+        (ask(&shelf, wrong, &core_id, &gift, 1, T0), StatusCode::FORBIDDEN, "bad_signature"),
+        (
+            ask(&shelf, &secret, &core_id, &gift, 1, T0 - 61),
+            StatusCode::UNAUTHORIZED,
+            "stale_timestamp",
+        ),
+        (
+            ask(&shelf, &secret, &core_id, &gift, 1, T0 + 61),
+            StatusCode::UNAUTHORIZED,
+            "stale_timestamp",
+        ),
+        (
+            ask_for(&shelf, &secret, Purpose::PartnerRequest, &core_id, &gift, 1, T0),
+            StatusCode::FORBIDDEN,
+            "bad_signature",
+        ),
+        (ask(&shelf, &secret, &core_id, "c_other", 1, T0), StatusCode::NOT_FOUND, "unknown_gift"),
+        (ask(&shelf, &secret, "g_999", &gift, 1, T0), StatusCode::NOT_FOUND, "unknown_gift"),
+    ] {
+        let reply = send_ask(&shelf, "198.51.100.1", &request).await;
+        assert_eq!((reply.status, reply.json()["error"]["code"].as_str()), (status, Some(code)));
+    }
+    let mut tampered = ask(&shelf, &secret, &core_id, &gift, 1, T0);
+    tampered.path = tampered.path.replace("ebc_claim=1", "ebc_claim=2");
+    let reply = send_ask(&shelf, "198.51.100.1", &tampered).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
     let mut raw = Browser::new(&shelf);
     assert_eq!(raw.get("/api/ebc/link?ebc_gift=g_1").await.status, StatusCode::BAD_REQUEST);
     assert_eq!(shelf.state.snapshot().gifts[0].deliveries, 0);
 
     // A good request: a link on the shelf's own host, short-lived.
-    let answer = link_request(&shelf, &core_id, &gift, T0 - 30, &secret).await;
+    let answer = link_request(&shelf, &core_id, &gift, 1).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
-    let json: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    let json = answer.json();
     let url = json["download_url"].as_str().unwrap();
     assert!(url.starts_with("http://127.0.0.1:8104/f/"), "{url}");
     assert_eq!(json["media_type"], "application/epub+zip");
-    assert_eq!(json["sha256"], crypto::sha256_hex(&bytes));
+    assert_eq!(json["sha256"], sha256_hex(&bytes));
     assert_eq!(json["size_bytes"], bytes.len());
     assert_eq!(json["expires_at"], T0 + 300);
-    assert_eq!(shelf.state.snapshot().gifts[0].deliveries, 1, "one claim counted");
+    // The same claim may ask again; it stays one claim.
+    link_request(&shelf, &core_id, &gift, 1).await;
+    assert_eq!(shelf.state.snapshot().gifts[0].deliveries, 1);
+    link_request(&shelf, &core_id, &gift, 2).await;
+    assert_eq!(shelf.state.snapshot().gifts[0].deliveries, 2);
+
     // The file: byte-identical, with Range and HEAD.
     let path = path_of(url);
     let mut device = Browser::new(&shelf);
@@ -734,9 +426,7 @@ async fn gifts_are_created_at_the_core_and_the_link_endpoint_checks_its_signatur
     assert_eq!(full.body, bytes, "delivered unchanged");
     assert!(full.header("content-disposition").starts_with("attachment; filename=\"livre.epub\""));
     assert_eq!(full.header("accept-ranges"), "bytes");
-    let request =
-        Request::builder().uri(&path).header("range", "bytes=0-9").body(Body::empty()).unwrap();
-    let part = device.send(request).await;
+    let part = device.get_with(&path, ("range", "bytes=0-9")).await;
     assert_eq!(part.header("content-range"), format!("bytes 0-9/{}", bytes.len()));
     assert_eq!((part.status, part.body.as_slice()), (StatusCode::PARTIAL_CONTENT, &bytes[..10]));
     let head = device
@@ -744,14 +434,6 @@ async fn gifts_are_created_at_the_core_and_the_link_endpoint_checks_its_signatur
         .await;
     assert_eq!((head.status, head.body.len()), (StatusCode::OK, 0));
     assert_eq!(head.header("content-length"), bytes.len().to_string());
-    // Downloads are logged with a pseudonym, never an address.
-    let deliveries = shelf.state.snapshot().deliveries;
-    assert_eq!(deliveries.len(), 2, "full download and the range from byte 0");
-    assert!(
-        deliveries
-            .iter()
-            .all(|d| d.client.as_deref().is_some_and(|c| c.len() == 16 && !c.contains('.')))
-    );
     // Wrong name, unknown token, expired link.
     assert_eq!(
         device.get(&path.replace("livre.epub", "autre.epub")).await.status,
@@ -764,30 +446,22 @@ async fn gifts_are_created_at_the_core_and_the_link_endpoint_checks_its_signatur
     shelf.clock.advance(301);
     assert_eq!(device.get(&path).await.status, StatusCode::NOT_FOUND);
 
-    // Reissue and cancel go through the core; a cancelled gift gets no link.
-    assert_eq!(
-        browser.post(&format!("/cadeaux/{gift}/nouveau-code"), &[]).await.status,
-        StatusCode::SEE_OTHER
-    );
-    let reissued = ebc_model::GiftCode::from_payload(999).unwrap().grouped();
-    assert_eq!(shelf.state.snapshot().gifts[0].code.as_deref(), Some(reissued.as_str()));
-    assert_eq!(
-        browser.post(&format!("/cadeaux/{gift}/annuler"), &[]).await.status,
-        StatusCode::SEE_OTHER
-    );
-    let calls = shelf.core.calls.lock().unwrap().clone();
-    assert!(
-        calls.iter().any(|c| c == &format!("reissue {core_id}"))
-            && calls.iter().any(|c| c == &format!("cancel {core_id}")),
-        "{calls:?}"
-    );
-    let now = shelf.state.now();
-    assert_eq!(link_request(&shelf, &core_id, &gift, now, &secret).await.status, StatusCode::GONE);
-    let gift_record = &shelf.state.snapshot().gifts[0];
-    assert!(
-        gift_record.recipient_name.is_none() && gift_record.code.is_none(),
-        "personal data dropped on cancellation"
-    );
+    // A cancelled gift gets no link, and the links it had stop.
+    let path = download_path(&shelf, &core_id, &gift).await;
+    browser.post(&format!("/cadeaux/{gift}/annuler"), &[]).await;
+    assert_eq!(link_request(&shelf, &core_id, &gift, 3).await.status, StatusCode::GONE);
+    assert_eq!(device.get(&path).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn both_partner_secrets_are_accepted_during_a_rotation() {
+    let next = "next-secret-etagere-0123456789";
+    let shelf = shelf_with(|c| c.partner_previous_secret = Some(next.to_owned())).await;
+    let mut browser = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut browser, "Un", "", &epub("Un", None, &[])).await;
+    let (gift, core_id, _) = make_gift(&mut browser, &book).await;
+    let request = ask(&shelf, next, &core_id, &gift, 1, T0);
+    assert_eq!(send_ask(&shelf, "198.51.100.1", &request).await.status, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -806,10 +480,9 @@ async fn a_core_outage_leaves_gifts_pending_and_they_can_be_retried() {
     assert!(gifts.iter().all(|g| !g.is_live()));
     *shelf.core.down.lock().unwrap() = false;
     for gift in &gifts {
-        assert_eq!(
-            browser.post(&format!("/cadeaux/{}/reessayer", gift.id), &[]).await.status,
-            StatusCode::SEE_OTHER
-        );
+        let retried = browser.post(&format!("/cadeaux/{}/reessayer", gift.id), &[]).await;
+        assert_eq!(retried.status, StatusCode::OK);
+        assert!(retried.text().contains(&format!("id=\"code-{}\"", gift.id)));
     }
     assert!(shelf.state.snapshot().gifts.iter().all(ebc_shelf::store::Gift::is_live));
     let refused = browser
@@ -819,15 +492,11 @@ async fn a_core_outage_leaves_gifts_pending_and_they_can_be_retried() {
 }
 
 #[tokio::test]
-async fn an_upheld_notice_takes_the_book_down_and_its_hash_and_isbn_stay_out() {
+async fn a_notice_is_filed_without_an_account_and_a_code_locates_the_book() {
     let shelf = shelf().await;
-    let mut author = signed_in(&shelf, "autrice@exemple.fr").await;
-    let bytes = epub("Contrefait", Some("9782070360024"), &[]);
-    let book = upload_ok(&mut author, "Contrefait", "", &bytes).await;
-    let (gift, core_id, code) = make_gift(&mut author, &book).await;
-    assert_eq!(shelf.state.snapshot().books[0].embedded_isbns, vec!["9782070360024".to_owned()]);
-
-    // A notice without an account; the code printed on a card is enough to locate it.
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let (_, _, code) = make_gift(&mut author, &book).await;
     let mut notifier = Browser::new(&shelf);
     let incomplete = notifier
         .post(
@@ -835,144 +504,157 @@ async fn an_upheld_notice_takes_the_book_down_and_its_hash_and_isbn_stay_out() {
             &[("category", "copyright"), ("location", &code), ("explanation", "Mon roman.")],
         )
         .await;
-    assert_eq!(
-        incomplete.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "name, e-mail and good faith are required"
-    );
-    let reply = notifier
-        .post(
-            "/signaler",
-            &[
-                ("category", "copyright"),
-                ("location", &format!("la carte porte le code {}", code.to_lowercase())),
-                ("explanation", "C’est mon roman, publié chez mon éditeur."),
-                ("name", "Ayant Droit"),
-                ("email", "droits@editeur.example"),
-                ("good_faith", "1"),
-            ],
-        )
-        .await;
+    assert_eq!(incomplete.status, StatusCode::UNPROCESSABLE_ENTITY, "name, e-mail, good faith");
+    let typed = format!("la carte porte le code {}", code.to_lowercase());
+    let reply = notice_from(&shelf, "192.0.2.10", &typed, "droits@editeur.example").await;
     assert_eq!(reply.status, StatusCode::OK);
     let notice = shelf.state.snapshot().notices[0].clone();
     assert_eq!(notice.book_id.as_deref(), Some(book.as_str()), "located from the code");
-    let ack = shelf.mail.sent_to("droits@editeur.example");
-    assert!(ack[0].subject.contains(&notice.id), "acknowledged");
-
+    let acknowledged = shelf.mail.sent_to("droits@editeur.example");
+    assert!(acknowledged[0].subject.contains(&notice.id));
+    // The operator is told at once, without the notice's content.
+    let told = shelf.mail.sent_to(OPERATOR).pop().unwrap();
+    assert!(told.text.contains(&format!("/moderation/signalements/{}", notice.id)));
+    assert!(!told.text.contains("editeur.example"));
     // Only the operator reviews.
     assert_eq!(author.get("/moderation").await.status, StatusCode::FORBIDDEN);
     let mut operator = signed_in(&shelf, OPERATOR).await;
     let page = operator.get(&format!("/moderation/signalements/{}", notice.id)).await.text();
-    assert!(
-        page.contains("id=\"resolved\"") && page.contains("Jeanne Roy"),
-        "the uploader is identified"
-    );
+    assert!(page.contains("id=\"resolved\"") && page.contains("Jeanne Roy"), "the uploader");
+    // A notice that is not acted upon.
     let reply = operator
         .post(
             &format!("/moderation/signalements/{}", notice.id),
-            &[
-                ("decision", "uphold"),
-                ("statement", "Œuvre d’un tiers, sous contrat d’édition."),
-                ("false_declaration", "1"),
-            ],
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
-
-    let db = shelf.state.snapshot();
-    assert!(!db.books[0].is_live());
-    assert!(shelf.store.blob_names().is_empty(), "file deleted");
-    assert!(
-        shelf.core.calls.lock().unwrap().contains(&format!("cancel {core_id}")),
-        "gift cancelled at the core"
-    );
-    assert_eq!(
-        link_request(
-            &shelf,
-            &core_id,
-            &gift,
-            shelf.state.now(),
-            &shelf.state.config.partner_secret
-        )
-        .await
-        .status,
-        StatusCode::GONE
-    );
-    assert_eq!(db.blocklist.len(), 2, "hash and ISBN");
-    let account = db.accounts.iter().find(|a| a.email == "autrice@exemple.fr").unwrap();
-    assert_eq!((account.upheld_notices, account.false_declarations), (1, 1));
-    assert!(
-        matches!(account.status, ebc_shelf::store::AccountStatus::Suspended { .. }),
-        "one false declaration suspends"
-    );
-    // Statement of reasons, with the redress options; the notifier is told.
-    let sor = shelf.mail.sent_to("autrice@exemple.fr").pop().unwrap();
-    for needle in
-        ["art. 17", "Contrefait", "Œuvre d’un tiers", "/compte/decisions/", "art. 21", "suspendu"]
-    {
-        assert!(sor.text.contains(needle), "{needle} missing from:\n{}", sor.text);
-    }
-    assert!(shelf.mail.sent_to("droits@editeur.example").pop().unwrap().text.contains("retiré"));
-
-    // Re-upload refused by hash, then by ISBN (another file), for anybody.
-    let mut other = signed_in(&shelf, "autre@exemple.fr").await;
-    other.get("/livres/nouveau").await;
-    let fields =
-        [("title", "Contrefait"), ("author", "X"), ("basis", "own_work"), ("declared", "1")];
-    assert_eq!(
-        other.upload(&fields, ("a.epub", &bytes)).await.header("x-ebc-refusal"),
-        "blocked_file"
-    );
-    let renamed = epub("Contrefait (bis)", Some("9782070360024"), &[]);
-    assert_eq!(
-        other.upload(&fields, ("b.epub", &renamed)).await.header("x-ebc-refusal"),
-        "blocked_isbn"
-    );
-    let declared = [
-        ("title", "Contrefait"),
-        ("author", "X"),
-        ("basis", "own_work"),
-        ("declared", "1"),
-        ("isbn", "978-2-07-036002-4"),
-    ];
-    assert_eq!(
-        other
-            .upload(&declared, ("c.epub", &epub("Autre", None, &[])))
-            .await
-            .header("x-ebc-refusal"),
-        "blocked_isbn"
-    );
-    // The suspended author can no longer upload.
-    let page = author.get("/compte").await.text();
-    assert!(page.contains("id=\"suspended\"") && !page.contains("id=\"upload-link\""));
-
-    // The internal complaint: granted, the strike and the blocklist entries go.
-    let decision = author.get(&format!("/compte/decisions/{}", notice.id)).await.text();
-    assert!(decision.contains("id=\"appeal-form\""));
-    let filed = author
-        .post(
-            &format!("/compte/decisions/{}", notice.id),
-            &[("text", "J’ai les droits : contrat joint.")],
-        )
-        .await;
-    assert_eq!(filed.status, StatusCode::SEE_OTHER);
-    let appeal = shelf.state.snapshot().appeals[0].id.clone();
-    operator.get("/moderation").await;
-    let reply = operator
-        .post(
-            &format!("/moderation/reclamations/{appeal}"),
-            &[("grant", "1"), ("answer", "Contrat vérifié.")],
+            &[("decision", "reject"), ("statement", "Domaine public.")],
         )
         .await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    let answer = shelf.mail.sent_to("droits@editeur.example").pop().unwrap();
+    assert!(answer.text.contains("Domaine public."));
+    assert!(shelf.state.snapshot().book(&book).unwrap().is_live());
+}
+
+/// Upheld, contested from the mail, granted: everything works again.
+#[tokio::test]
+async fn an_upheld_notice_stops_the_book_at_once_and_a_granted_complaint_brings_it_back() {
+    let shelf = shelf().await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let mut operator = signed_in(&shelf, OPERATOR).await;
+    let bytes = epub("Contrefait", Some(ISBN), &[]);
+    let book = upload_reviewed(&mut author, &mut operator, "Contrefait", "", &bytes).await;
+    assert_eq!(shelf.state.snapshot().books[0].embedded_isbns, [ISBN]);
+    let (gift, core_id, _) = make_gift(&mut author, &book).await;
+    let link = download_path(&shelf, &core_id, &gift).await;
+    let extra = [("false_declaration", "1"), ("block_isbn", ISBN)];
+    let notice = uphold(&shelf, &mut operator, &book, &extra).await;
+
+    // At once: no link, no download, the core told, one false declaration suspends.
+    assert_eq!(Browser::new(&shelf).get(&link).await.status, StatusCode::NOT_FOUND);
+    let refused = link_request(&shelf, &core_id, &gift, 1).await;
+    assert_eq!(refused.status, StatusCode::GONE);
+    assert_eq!(refused.json()["error"]["code"], "gift_suspended");
+    assert_eq!(shelf.core.status(&core_id), "suspended");
+    let db = shelf.state.snapshot();
+    assert_eq!(db.blocklist.len(), 2, "hash and ISBN");
+    assert_eq!(shelf.store.blob_names().len(), 1, "kept, out of reach, while contestable");
+    let account = db.accounts.iter().find(|a| a.email == AUTHOR).unwrap();
+    assert_eq!((account.upheld_notices, account.false_declarations), (1, 1));
+    assert!(matches!(account.status, AccountStatus::Suspended { .. }));
+    let page = author.get("/compte").await.text();
+    assert!(page.contains("id=\"suspended\"") && !page.contains("id=\"upload-link\""));
+
+    // Statement of reasons with the redress that exists for a host; the notifier is told.
+    let reasons = shelf.mail.sent_to(AUTHOR).pop().unwrap().text;
+    for needle in ["art. 17", "Contrefait", "Contrefaçon établie", "/decisions/", "suspendu"] {
+        assert!(reasons.contains(needle), "{needle} missing from:\n{reasons}");
+    }
+    assert!(!reasons.contains("art. 21"), "out-of-court bodies are for online platforms");
+    let told = shelf.mail.sent_to("notifiant@exemple.fr").pop().unwrap().text;
+    assert!(told.contains("ne fonctionnent plus") && !told.contains("art. 21"));
+
+    // Refused again by hash, then by ISBN, declared or in the file.
+    let mut other = signed_in(&shelf, "autre@exemple.fr").await;
+    for (file, isbn, code) in [
+        (bytes.clone(), "", "blocked_file"),
+        (epub("Contrefait (bis)", Some(ISBN), &[]), "", "blocked_isbn"),
+        (epub("Autre", None, &[]), "978-2-07-036002-4", "blocked_isbn"),
+    ] {
+        other.get("/livres/nouveau").await;
+        let fields = [OWN_WORK.to_vec(), vec![("isbn", isbn)]].concat();
+        let reply = other.upload(&fields, ("a.epub", &file)).await;
+        assert_eq!(reply.header("x-ebc-refusal"), code);
+    }
+
+    // The complaint, from the link of the mail, without signing in.
+    let path = link_in_mail(&shelf, AUTHOR, "/decisions/");
+    let mut anywhere = Browser::at(&shelf, "203.0.113.9");
+    assert!(anywhere.get(&path).await.text().contains("id=\"appeal-form\""));
+    let filed = anywhere.post(&path, &[("text", "J’ai les droits : contrat joint.")]).await;
+    assert_eq!(filed.location(), path);
+    assert!(anywhere.get(&path).await.text().contains("data-state=\"open\""));
+    assert!(shelf.mail.sent_to(OPERATOR).pop().unwrap().subject.contains(&notice));
+    let appeal = shelf.state.snapshot().appeals[0].id.clone();
+    operator.get("/moderation").await;
+    let answer = [("grant", "1"), ("answer", "Contrat vérifié.")];
+    let reply = operator.post(&format!("/moderation/reclamations/{appeal}"), &answer).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+
     let db = shelf.state.snapshot();
     assert!(db.blocklist.is_empty());
-    let account = db.accounts.iter().find(|a| a.email == "autrice@exemple.fr").unwrap();
-    assert_eq!(
-        (account.upheld_notices, account.false_declarations, account.status.clone()),
-        (0, 0, ebc_shelf::store::AccountStatus::Active)
-    );
-    assert!(shelf.mail.sent_to("autrice@exemple.fr").pop().unwrap().text.contains("acceptée"));
+    let account = db.accounts.iter().find(|a| a.email == AUTHOR).unwrap();
+    assert_eq!((account.upheld_notices, account.false_declarations), (0, 0));
+    assert_eq!(account.status, AccountStatus::Active);
+    assert!(db.book(&book).unwrap().is_deliverable());
+    assert_eq!(shelf.core.status(&core_id), "created", "the card printed before works again");
+    let link = download_path(&shelf, &core_id, &gift).await;
+    assert_eq!(Browser::new(&shelf).get(&link).await.body, bytes);
+    assert!(shelf.mail.sent_to(AUTHOR).pop().unwrap().text.contains("acceptée"));
+}
+
+/// Upheld and not contested in time, or the complaint dismissed: erased for good.
+#[tokio::test]
+async fn a_decision_becomes_final_when_it_can_no_longer_be_contested() {
+    let shelf = shelf_with(|c| c.suspend_after_upheld = 9).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let mut operator = signed_in(&shelf, OPERATOR).await;
+    let mut taken_down = Vec::new();
+    for title in ["Un", "Deux", "Trois"] {
+        let book = upload_ok(&mut author, title, "", &epub(title, None, &[])).await;
+        let (_, core_id, _) = make_gift(&mut author, &book).await;
+        let extra: &[(&str, &str)] = if title == "Trois" { &[("erase_now", "1")] } else { &[] };
+        let notice = uphold(&shelf, &mut operator, &book, extra).await;
+        taken_down.push((book, core_id, notice));
+    }
+    let erased = |book: &str| shelf.state.snapshot().book(book).unwrap().erased_at.is_some();
+    // Erased at once at the operator's explicit choice, and only then.
+    assert!(!erased(&taken_down[0].0) && !erased(&taken_down[1].0) && erased(&taken_down[2].0));
+    assert_eq!(shelf.core.status(&taken_down[2].1), "cancelled");
+    assert_eq!(shelf.store.blob_names().len(), 2);
+    // A dismissed complaint ends the matter.
+    let (book, core_id, notice) = &taken_down[0];
+    author.get("/compte").await;
+    author.get(&format!("/compte/decisions/{notice}")).await;
+    author.post(&format!("/compte/decisions/{notice}"), &[("text", "Non.")]).await;
+    let appeal = shelf.state.snapshot().appeals[0].id.clone();
+    operator.get("/moderation").await;
+    let answer = [("grant", "0"), ("answer", "Aucune preuve.")];
+    operator.post(&format!("/moderation/reclamations/{appeal}"), &answer).await;
+    assert!(erased(book));
+    assert_eq!(shelf.core.status(core_id), "cancelled");
+    // Otherwise the time to complain has to pass.
+    let (book, core_id, notice) = &taken_down[1];
+    shelf.clock.advance(182 * DAY - 60);
+    shelf.state.maintain().await;
+    assert!(!erased(book));
+    assert_eq!(shelf.core.status(core_id), "suspended");
+    shelf.clock.advance(120);
+    shelf.state.maintain().await;
+    assert!(erased(book) && shelf.store.blob_names().is_empty());
+    assert_eq!(shelf.core.status(core_id), "cancelled");
+    let late = Browser::new(&shelf)
+        .get(&link_in_mail(&shelf, AUTHOR, &format!("/decisions/{notice}")))
+        .await;
+    assert!(late.text().contains("data-state=\"closed\""), "too late to complain");
 }
 
 #[tokio::test]
@@ -980,102 +662,42 @@ async fn two_upheld_notices_suspend_and_a_third_bans() {
     let shelf = shelf().await;
     let mut author = signed_in(&shelf, "recidive@exemple.fr").await;
     let mut operator = signed_in(&shelf, OPERATOR).await;
-    let mut takedown = async |n: usize, author: &mut Browser<'_>| {
-        let book =
-            upload_ok(author, &format!("Livre {n}"), "", &epub(&format!("Livre {n}"), None, &[]))
-                .await;
-        let mut notifier = Browser::new(&shelf);
-        notifier
-            .post(
-                "/signaler",
-                &[
-                    ("category", "copyright"),
-                    ("location", &format!("/livres/{book}")),
-                    ("explanation", "x"),
-                    ("name", "N"),
-                    ("email", "n@exemple.fr"),
-                    ("good_faith", "1"),
-                ],
-            )
-            .await;
-        let notice = shelf.state.snapshot().notices.last().unwrap().id.clone();
-        operator.get("/moderation").await;
-        let reply = operator
-            .post(
-                &format!("/moderation/signalements/{notice}"),
-                &[("decision", "uphold"), ("statement", "Contrefaçon.")],
-            )
-            .await;
-        assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
-        book
+    let status = || {
+        let db = shelf.state.snapshot();
+        db.accounts.iter().find(|a| a.email == "recidive@exemple.fr").unwrap().status.clone()
     };
-    let status = |shelf: &Shelf| {
-        shelf
-            .state
-            .snapshot()
-            .accounts
-            .iter()
-            .find(|a| a.email == "recidive@exemple.fr")
-            .unwrap()
-            .status
-            .clone()
-    };
-    takedown(1, &mut author).await;
-    assert_eq!(status(&shelf), ebc_shelf::store::AccountStatus::Active);
-    let kept = upload_ok(&mut author, "Gardé", "", &epub("Gardé", None, &[])).await;
-    takedown(2, &mut author).await;
-    assert!(matches!(status(&shelf), ebc_shelf::store::AccountStatus::Suspended { .. }));
-    // A suspended account's other books keep being delivered; a further upheld notice
-    // (about the kept book) bans the account and removes everything.
-    let mut notifier = Browser::new(&shelf);
-    notifier
-        .post(
-            "/signaler",
-            &[
-                ("category", "other"),
-                ("location", &kept),
-                ("explanation", "x"),
-                ("name", "N"),
-                ("email", "n@exemple.fr"),
-                ("good_faith", "1"),
-            ],
-        )
-        .await;
-    let notice = shelf.state.snapshot().notices.last().unwrap().id.clone();
-    operator.get("/moderation").await;
-    operator
-        .post(
-            &format!("/moderation/signalements/{notice}"),
-            &[("decision", "uphold"), ("statement", "Encore.")],
-        )
-        .await;
-    assert!(matches!(status(&shelf), ebc_shelf::store::AccountStatus::Banned { .. }));
+    let mut books = Vec::new();
+    for title in ["Un", "Deux", "Trois", "Quatre"] {
+        books.push(upload_ok(&mut author, title, "", &epub(title, None, &[])).await);
+    }
+    let (gift, core_id, _) = make_gift(&mut author, &books[3]).await;
+    uphold(&shelf, &mut operator, &books[0], &[]).await;
+    assert_eq!(status(), AccountStatus::Active);
+    uphold(&shelf, &mut operator, &books[1], &[]).await;
+    assert!(matches!(status(), AccountStatus::Suspended { .. }));
+    // The other books of a suspended account keep being delivered.
+    assert_eq!(link_request(&shelf, &core_id, &gift, 1).await.status, StatusCode::OK);
+    // A further one bans: everything stops, sessions end.
+    let last = uphold(&shelf, &mut operator, &books[2], &[]).await;
+    assert!(matches!(status(), AccountStatus::Banned { .. }));
     assert!(shelf.state.snapshot().books.iter().all(|b| !b.is_live()));
+    assert_eq!(link_request(&shelf, &core_id, &gift, 2).await.status, StatusCode::GONE);
     assert_eq!(author.get("/compte").await.location(), "/connexion", "sessions ended");
-    // A rejected notice changes nothing.
-    let mut notifier = Browser::new(&shelf);
-    notifier
-        .post(
-            "/signaler",
-            &[
-                ("category", "other"),
-                ("location", "inconnu"),
-                ("explanation", "x"),
-                ("exception", "1"),
-                ("good_faith", "1"),
-            ],
-        )
-        .await;
-    let notice = shelf.state.snapshot().notices.last().unwrap().clone();
-    assert!(notice.exception && notice.notifier_email.is_empty(), "art. 16(2)(c) exception");
+    // The ban is contested without an account; granting lifts it and brings back the book
+    // that was never complained about.
+    let path = link_in_mail(&shelf, "recidive@exemple.fr", &format!("/decisions/{last}"));
+    let mut anywhere = Browser::new(&shelf);
+    anywhere.get(&path).await;
+    anywhere.post(&path, &[("text", "Ce livre est le mien.")]).await;
+    let appeal = shelf.state.snapshot().appeals[0].id.clone();
     operator.get("/moderation").await;
-    let reply = operator
-        .post(
-            &format!("/moderation/signalements/{}", notice.id),
-            &[("decision", "reject"), ("statement", "Aucun contenu identifié.")],
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    let answer = [("grant", "1"), ("answer", "Vérifié.")];
+    operator.post(&format!("/moderation/reclamations/{appeal}"), &answer).await;
+    assert!(matches!(status(), AccountStatus::Suspended { .. }), "two upheld notices remain");
+    let db = shelf.state.snapshot();
+    assert!(db.book(&books[2]).unwrap().is_live() && db.book(&books[3]).unwrap().is_live());
+    assert!(!db.book(&books[0]).unwrap().is_live());
+    assert_eq!(link_request(&shelf, &core_id, &gift, 2).await.status, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -1095,13 +717,16 @@ async fn retention_purges_what_it_must_when_it_must() {
     assert!(!db.books[0].is_live() && shelf.store.blob_names().is_empty());
     // Connection data after a year; the declaration after the limitation period.
     assert!(
-        db.content_log.iter().any(|e| e.connection.as_deref() == Some("192.0.2.10")),
+        db.content_log.iter().any(|e| e.connection.is_some() && e.port.is_some()),
         "{:?}",
         db.content_log
     );
     shelf.clock.advance(r.connection_days * day);
     shelf.state.purge();
-    assert!(shelf.state.snapshot().content_log.iter().all(|e| e.connection.is_none()));
+    let gone = |e: &ebc_shelf::store::ContentEvent| {
+        e.connection.is_none() && e.port.is_none() && e.protocol.is_none()
+    };
+    assert!(shelf.state.snapshot().content_log.iter().all(gone));
     shelf.clock.advance(r.declaration_days * day);
     shelf.state.purge();
     let db = shelf.state.snapshot();
@@ -1112,23 +737,19 @@ async fn retention_purges_what_it_must_when_it_must() {
     // Sessions expire (seven days); a closed account keeps its identity for the legal
     // period, cannot come back under the same address meanwhile, then is erased.
     assert_eq!(author.get("/compte").await.location(), "/connexion");
-    let mut author = signed_in(&shelf, "autrice@exemple.fr").await;
+    let mut author = signed_in(&shelf, "autre@exemple.fr").await;
     author.get("/compte").await;
     assert_eq!(author.post("/compte/fermer", &[("confirm", "1")]).await.status, StatusCode::OK);
-    assert!(shelf.state.snapshot().accounts[0].identity.is_some(), "kept for the legal period");
-    let mails = shelf.mail.sent_to("autrice@exemple.fr").len();
+    let account = |shelf: &Shelf| {
+        shelf.state.snapshot().accounts.into_iter().find(|a| a.created_at > T0 + DAY).unwrap()
+    };
+    assert!(account(&shelf).identity.is_some(), "kept for the legal period");
+    let mails = shelf.mail.sent_to("autre@exemple.fr").len();
     let mut again = Browser::new(&shelf);
-    assert_eq!(
-        again.post("/connexion", &[("email", "autrice@exemple.fr")]).await.status,
-        StatusCode::OK
-    );
-    assert_eq!(
-        shelf.mail.sent_to("autrice@exemple.fr").len(),
-        mails,
-        "no link for a closed account"
-    );
+    assert_eq!(again.ask_link("autre@exemple.fr").await.status, StatusCode::OK);
+    assert_eq!(shelf.mail.sent_to("autre@exemple.fr").len(), mails, "no link, no word about it");
     shelf.clock.advance(r.identity_days * day + 1);
     shelf.state.purge();
-    let account = shelf.state.snapshot().accounts[0].clone();
+    let account = account(&shelf);
     assert!(account.identity.is_none() && account.email.is_empty() && account.erased_at.is_some());
 }

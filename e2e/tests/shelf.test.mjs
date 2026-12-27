@@ -2,10 +2,12 @@
 // service that hosts rights holders' own files and creates `partner_file` gifts with the
 // core. In Chromium with **JavaScript off**: the author signs in with the link the demo
 // mail sink received (read on the demo webmail), identifies herself, uploads an EPUB she
-// wrote with a rights declaration, and makes a gift; the pages carry no script and pass
-// the accessibility audit. Then (JavaScript on) the gift's designer link opens the card
-// designer with the code, title and author filled in and the code gone from the address
-// bar, and a designer configured with `shelf_url` offers "Host your own book on …".
+// wrote with a rights declaration, asks for a mark in each copy, and makes a gift; the
+// code is shown in the answer, not on the book page, and can be asked for again; the pages
+// carry no script and pass the accessibility audit. Then (JavaScript on) the designer link
+// of the page that shows the code opens the card designer with the code, title and author
+// filled in and the code gone from the address bar, and a designer configured with
+// `shelf_url` offers "Host your own book on …".
 
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,6 +138,8 @@ describe('the shelf (hosts rights holders\' files, a partner of the core)', () =
     await page.fill('#title', TITLE);
     await page.fill('#author', AUTHOR);
     await page.check('#basis-own_work');
+    assert.ok(await page.isChecked('#mark-off'), 'copies are not marked unless asked for');
+    await page.check('#mark-on');
     await page.check('#declared');
     await checkPage(page, 'upload');
     await shot(page, '7-shelf-upload');
@@ -144,6 +148,7 @@ describe('the shelf (hosts rights holders\' files, a partner of the core)', () =
     assert.equal(await text(page, '#book-title'), TITLE);
     assert.equal(await page.getAttribute('#book-status', 'data-state'), 'live');
     assert.match(await text(page, '#declaration'), /auteur/);
+    assert.equal(await page.getAttribute('#mark-form', 'data-state'), 'on');
 
     await page.fill('#recipient', 'Sacha');
     await page.fill('#giver', 'Jeanne');
@@ -154,8 +159,18 @@ describe('the shelf (hosts rights holders\' files, a partner of the core)', () =
     assert.match(gift.code, /^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
     gift.designer = await page.locator('[id^="designer-"]').first().getAttribute('href');
     assert.ok(gift.designer.startsWith(`${world.server}/app/#code=`), gift.designer);
+    await checkPage(page, 'codes');
+    await shot(page, '7-shelf-codes');
+
+    // The shelf does not keep the code: it is not on the book page, and is asked again.
+    await page.click('#back-to-book');
+    await page.waitForSelector('#book-title');
+    assert.ok(!(await page.content()).includes(gift.code), 'no code on the book page');
     await checkPage(page, 'book');
     await shot(page, '7-shelf-book');
+    await page.locator('[id^="show-code-"]').first().click();
+    await page.waitForSelector('#issued');
+    assert.equal(await text(page, '[id^="code-c_"]'), gift.code);
 
     // The code works at the core.
     const claim = await fetch(`${world.server}/k/${gift.code.replace(/-/g, '')}`);

@@ -9,10 +9,10 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::clock::{iso_date, iso_minute};
 use crate::config::{Config, Mode};
-use crate::service::{LICENCES, size_text};
+use crate::service::{Issued, LICENCES, prefix_of, size_text};
 use crate::store::{
-    Account, AccountStatus, Appeal, BlockEntry, BlockKind, Book, Gift, GiftState, Identity, Notice,
-    NoticeCategory, NoticeDecision, PartyKind, Removal, Role,
+    Account, AccountStatus, Appeal, BlockEntry, BlockKind, Book, Gift, GiftState, Identity,
+    Marking, Notice, NoticeCategory, NoticeDecision, PartyKind, Removal, ReviewReason,
 };
 use crate::text::{S, s, sf};
 
@@ -54,6 +54,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) locale: Locale,
     pub(crate) config: &'a Config,
     pub(crate) account: Option<&'a Account>,
+    /// Whether that account is the operator's.
+    pub(crate) operator: bool,
     pub(crate) csrf: Option<&'a str>,
     pub(crate) path: &'a str,
 }
@@ -85,9 +87,9 @@ pub(crate) fn layout(chrome: Chrome<'_>, title: &str, body: Markup) -> String {
                 header {
                     a.name href="/" { (chrome.config.name) }
                     nav {
-                        @if let Some(account) = chrome.account {
+                        @if chrome.account.is_some() {
                             a id="nav-account" href="/compte" { (chrome.t(S::NavAccount)) }
-                            @if account.role == Role::Operator {
+                            @if chrome.operator {
                                 a id="nav-moderation" href="/moderation" { (chrome.t(S::NavModeration)) }
                             }
                             form.inline method="post" action="/deconnexion" {
@@ -159,7 +161,12 @@ pub(crate) fn home(chrome: Chrome<'_>) -> String {
 }
 
 /// `GET /connexion`.
-pub(crate) fn sign_in(chrome: Chrome<'_>, error: Option<&str>, prefill: &str) -> String {
+pub(crate) fn sign_in(
+    chrome: Chrome<'_>,
+    error: Option<&str>,
+    prefill: &str,
+    token: &str,
+) -> String {
     let minutes = (chrome.config.login_ttl_secs / 60).to_string();
     let title = chrome.t(S::SignInTitle);
     layout(
@@ -170,6 +177,7 @@ pub(crate) fn sign_in(chrome: Chrome<'_>, error: Option<&str>, prefill: &str) ->
             @if let Some(error) = error { p.err id="error" role="alert" { (error) } }
             p { (sf(chrome.locale, S::SignInIntro, &[("minutes", &minutes)])) }
             form id="signin-form" method="post" action="/connexion" {
+                input type="hidden" name="csrf" value=(token);
                 label for="email" { (chrome.t(S::EmailLabel)) }
                 input id="email" name="email" type="email" autocomplete="email" required value=(prefill);
                 button id="signin-submit" type="submit" { (chrome.t(S::SendLink)) }
@@ -194,7 +202,7 @@ pub(crate) fn link_sent(chrome: Chrome<'_>) -> String {
 
 /// `GET /connexion/{token}`: a button, so that mail scanners following links do not use
 /// the link up.
-pub(crate) fn confirm_sign_in(chrome: Chrome<'_>, token: &str, email: &str) -> String {
+pub(crate) fn confirm_sign_in(chrome: Chrome<'_>, token: &str, email: &str, csrf: &str) -> String {
     let title = chrome.t(S::SignInTitle);
     layout(
         chrome,
@@ -203,6 +211,7 @@ pub(crate) fn confirm_sign_in(chrome: Chrome<'_>, token: &str, email: &str) -> S
             h1 { (title) }
             p { (sf(chrome.locale, S::ConfirmIntro, &[("email", email)])) }
             form id="confirm-form" method="post" action=(format!("/connexion/{token}")) {
+                input type="hidden" name="csrf" value=(csrf);
                 button id="confirm-signin" type="submit" { (chrome.t(S::ConfirmButton)) }
             }
         },
@@ -213,6 +222,7 @@ fn removal_text(chrome: Chrome<'_>, removal: &Removal) -> &'static str {
     chrome.t(match removal {
         Removal::Deleted => S::RemovedDeleted,
         Removal::TakenDown { .. } => S::RemovedTakenDown,
+        Removal::Banned { .. } => S::RemovedBanned,
         Removal::Expired => S::RemovedExpired,
         Removal::AccountClosed => S::RemovedClosed,
     })
@@ -273,11 +283,15 @@ pub(crate) fn account(
                 }
             }
             h2 { (chrome.t(S::CloseAccount)) }
-            p.note { (chrome.t(S::CloseAccountHelp)) }
-            form id="close-form" method="post" action="/compte/fermer" {
-                (chrome.csrf_field())
-                label.choice { input id="close-confirm" type="checkbox" name="confirm" value="1"; " " (chrome.t(S::CloseConfirm)) }
-                button.alt id="close-submit" type="submit" { (chrome.t(S::CloseAccount)) }
+            @if chrome.operator {
+                p.note id="operator-account" { (chrome.t(S::OperatorAccount)) }
+            } @else {
+                p.note { (chrome.t(S::CloseAccountHelp)) }
+                form id="close-form" method="post" action="/compte/fermer" {
+                    (chrome.csrf_field())
+                    label.choice { input id="close-confirm" type="checkbox" name="confirm" value="1"; " " (chrome.t(S::CloseConfirm)) }
+                    button.alt id="close-submit" type="submit" { (chrome.t(S::CloseAccount)) }
+                }
             }
         },
     )
@@ -292,7 +306,6 @@ pub(crate) fn identity_form(
     let title = chrome.t(S::IdentityTitle);
     let value = |f: fn(&Identity) -> Option<&str>| identity.and_then(f).unwrap_or("").to_owned();
     let organisation = identity.is_some_and(|i| i.kind == PartyKind::Organisation);
-    let optional = chrome.t(S::Optional);
     layout(
         chrome,
         title,
@@ -313,12 +326,6 @@ pub(crate) fn identity_form(
                 input id="representative" name="representative" type="text" maxlength="200" value=(value(|i| i.representative.as_deref()));
                 label for="address" { (chrome.t(S::AddressLabel)) }
                 textarea id="address" name="address" required maxlength="500" { (value(|i| Some(i.postal_address.as_str()))) }
-                label for="phone" { (chrome.t(S::PhoneLabel)) " " (optional) }
-                input id="phone" name="phone" type="text" maxlength="40" value=(value(|i| i.phone.as_deref()));
-                label for="birth_date" { (chrome.t(S::BirthDateLabel)) " " (optional) }
-                input id="birth_date" name="birth_date" type="text" placeholder="AAAA-MM-JJ" maxlength="10" value=(value(|i| i.birth_date.as_deref()));
-                label for="birth_place" { (chrome.t(S::BirthPlaceLabel)) " " (optional) }
-                input id="birth_place" name="birth_place" type="text" maxlength="200" value=(value(|i| i.birth_place.as_deref()));
                 button id="identity-submit" type="submit" { (chrome.t(S::Save)) }
             }
         },
@@ -336,6 +343,7 @@ pub(crate) struct UploadValues {
     pub(crate) death_year: String,
     pub(crate) licence: String,
     pub(crate) licensor: String,
+    pub(crate) mark: bool,
 }
 
 /// `GET /livres/nouveau`.
@@ -393,6 +401,7 @@ pub(crate) fn upload_form(
                     label for="licensor" { (chrome.t(S::LicensorLabel)) }
                     input id="licensor" name="licensor" type="text" maxlength="300" value=(values.licensor);
                 }
+                (marking_choice(chrome, values.mark))
                 label.choice {
                     input id="declared" type="checkbox" name="declared" value="1" required;
                     " " (chrome.t(S::DeclarationText))
@@ -401,6 +410,18 @@ pub(crate) fn upload_form(
             }
         },
     )
+}
+
+/// The choice of the per-gift mark (off unless the rights holder asks for it).
+fn marking_choice(chrome: Chrome<'_>, on: bool) -> Markup {
+    html! {
+        fieldset {
+            legend { (chrome.t(S::MarkLegend)) }
+            p.note { (chrome.t(S::MarkHelp)) }
+            label.choice { input id="mark-off" type="radio" name="mark" value="0" checked[!on]; " " (chrome.t(S::MarkOffLabel)) }
+            label.choice { input id="mark-on" type="radio" name="mark" value="1" checked[on]; " " (chrome.t(S::MarkOnLabel)) }
+        }
+    }
 }
 
 fn basis_text(locale: Locale, basis: RightsBasis) -> &'static str {
@@ -419,13 +440,15 @@ fn gift_state_text(chrome: Chrome<'_>, gift: &Gift) -> &'static str {
     chrome.t(match gift.state {
         GiftState::Live => S::GiftLive,
         GiftState::Pending { .. } => S::GiftPending,
+        GiftState::Suspended { .. } => S::GiftSuspended,
         GiftState::CancelPending { .. } | GiftState::Cancelled { .. } => S::GiftCancelled,
     })
 }
 
 /// The designer link for a gift: the core's card designer with the code, title and
 /// author in the URL **fragment**, which browsers never send to a server, so the code
-/// stays out of every access log (`web/README.md`, "Prefilled from a link").
+/// stays out of every access log (`web/README.md`, "Prefilled from a link"). It exists only
+/// on the page that shows the code: nothing kept here could rebuild it.
 pub(crate) fn designer_link(
     core_public_url: &str,
     code: &str,
@@ -441,6 +464,117 @@ pub(crate) fn designer_link(
         enc(&book.author),
         locale.code()
     )
+}
+
+/// The links to the card PDFs of a gift.
+fn card_links(chrome: Chrome<'_>, gift_id: &str) -> Markup {
+    html! {
+        a id=(format!("card-home-{gift_id}")) href=(format!("/cadeaux/{gift_id}/carte.pdf?profile=home-a4")) { (chrome.t(S::CardHome)) } br;
+        a id=(format!("card-pro-{gift_id}")) href=(format!("/cadeaux/{gift_id}/carte.pdf?profile=pro")) { (chrome.t(S::CardPro)) } br;
+    }
+}
+
+/// A button that posts to a gift action.
+fn gift_button(chrome: Chrome<'_>, gift_id: &str, action: &str, id: &str, text: S) -> Markup {
+    html! {
+        form.inline method="post" action=(format!("/cadeaux/{gift_id}/{action}")) {
+            (chrome.csrf_field())
+            button.alt id=(format!("{id}-{gift_id}")) type="submit" { (chrome.t(text)) }
+        }
+    }
+}
+
+/// The page that shows codes: the answer to a creation, a reissue, or "show the code".
+pub(crate) fn issued(
+    chrome: Chrome<'_>,
+    book: &Book,
+    gift_locale: &str,
+    issued: &[Issued],
+    note: Option<&str>,
+    error: Option<&str>,
+) -> String {
+    let title = chrome.t(S::IssuedTitle);
+    let locale = Locale::from_tag(gift_locale).unwrap_or_default();
+    let core = &chrome.config.core_public_url;
+    layout(
+        chrome,
+        title,
+        html! {
+            h1 id="issued" { (title) }
+            p { (book.title) }
+            @if let Some(error) = error { p.err id="error" role="alert" { (error) } }
+            @if let Some(note) = note { p.ok id="issued-note" { (note) } }
+            p.note id="issued-intro" { (chrome.t(S::IssuedIntro)) }
+            table id="codes" {
+                @for gift in issued {
+                    tr id=(format!("gift-{}", gift.gift_id)) {
+                        td {
+                            (chrome.t(S::CodeLabel)) " " span.code id=(format!("code-{}", gift.gift_id)) { (gift.code) } br;
+                            span.note id=(format!("claim-{}", gift.gift_id)) { (gift.claim_url) }
+                        }
+                        td {
+                            (card_links(chrome, &gift.gift_id))
+                            a id=(format!("designer-{}", gift.gift_id)) href=(designer_link(core, &gift.code, book, locale)) rel="noreferrer" { (chrome.t(S::Designer)) }
+                        }
+                    }
+                }
+            }
+            p { a id="back-to-book" href=(format!("/livres/{}", book.id)) { (chrome.t(S::BackToBook)) } }
+        },
+    )
+}
+
+/// Why a book is held, in the words shown to its uploader or, with more, to the operator.
+fn review_reasons(chrome: Chrome<'_>, reasons: &[ReviewReason]) -> Vec<String> {
+    let locale = chrome.locale;
+    reasons
+        .iter()
+        .map(|reason| match reason {
+            ReviewReason::ForeignIsbn { isbn } => sf(locale, S::HeldIsbn, &[("isbn", isbn)]),
+            ReviewReason::RetailerMark { kind, entry } => {
+                sf(locale, S::HeldMark, &[("kind", kind), ("entry", entry)])
+            }
+            ReviewReason::Distributor => chrome.t(S::HeldDistributor).to_owned(),
+            ReviewReason::FirstUpload => chrome.t(S::HeldFirst).to_owned(),
+            ReviewReason::HostedByAnother { book_id } if chrome.operator => {
+                sf(locale, S::HeldElsewhere, &[("book", book_id)])
+            }
+            // What other accounts host is nobody else's business.
+            ReviewReason::HostedByAnother { .. } => chrome.t(S::HeldOther).to_owned(),
+        })
+        .collect()
+}
+
+/// The operator's form for a book held for review.
+fn review_form(chrome: Chrome<'_>, book: &Book) -> Markup {
+    let mut prefixes: Vec<String> = Vec::new();
+    for reason in &book.review {
+        if let ReviewReason::ForeignIsbn { isbn } = reason
+            && let Some(prefix) = prefix_of(isbn)
+            && !prefixes.contains(&prefix)
+        {
+            prefixes.push(prefix);
+        }
+    }
+    let action = format!("/moderation/livres/{}", book.id);
+    html! {
+        h2 { (chrome.t(S::ReviewHead)) }
+        p.note { (chrome.t(S::ReviewHelp)) }
+        form id="review-form" method="post" action=(action) {
+            (chrome.csrf_field())
+            @for prefix in &prefixes {
+                label.choice { input id=(format!("own-prefix-{prefix}")) type="checkbox" name="own_prefix" value=(prefix); " " (sf(chrome.locale, S::OwnPrefix, &[("prefix", prefix)])) }
+            }
+            button id="review-approve" type="submit" name="decision" value="approve" { (chrome.t(S::ApproveReview)) }
+        }
+        form id="refuse-form" method="post" action=(action) {
+            (chrome.csrf_field())
+            label for="statement" { (chrome.t(S::StatementLabel)) }
+            textarea id="statement" name="statement" required maxlength="5000" {}
+            label.choice { input id="false_declaration" type="checkbox" name="false_declaration" value="1"; " " (chrome.t(S::FalseDeclLabel)) }
+            button.alt id="review-refuse" type="submit" name="decision" value="refuse" { (chrome.t(S::RefuseReview)) }
+        }
+    }
 }
 
 /// `GET /livres/{id}`.
@@ -474,61 +608,46 @@ pub(crate) fn book(
             @if let Some(removal) = &book.removed {
                 p.err id="book-status" data-state="removed" { (sf(locale, S::BookRemoved, &[("reason", removal_text(chrome, removal))])) }
             } @else {
-                p.note id="book-status" data-state="live" {
+                @if !book.review.is_empty() {
+                    p.err id="review-status" { (chrome.t(S::BookHeld)) }
+                    ul id="review-reasons" { @for reason in review_reasons(chrome, &book.review) { li { (reason) } } }
+                }
+                p.note id="book-status" data-state=(if book.review.is_empty() { "live" } else { "review" }) {
                     (sf(locale, S::BookFile, &[("name", &book.file_name), ("size", &size_text(locale, book.size_bytes)), ("hash", &book.sha256[..16])]))
                 }
             }
             p.note id="declaration" { (sf(locale, S::BookDeclared, &[("date", &iso_minute(book.declaration.declared_at)), ("basis", &declaration)])) }
+            @if chrome.operator && book.is_live() && !book.review.is_empty() { (review_form(chrome, book)) }
             h2 { (chrome.t(S::Gifts)) }
             @if gifts.is_empty() {
                 p { (chrome.t(S::NoGifts)) }
             } @else {
                 table id="gifts" {
                     @for gift in gifts {
-                        tr id=(format!("gift-{}", gift.id)) data-state=(match gift.state { GiftState::Live => "live", GiftState::Pending { .. } => "pending", _ => "cancelled" }) {
+                        tr id=(format!("gift-{}", gift.id)) data-state=(match gift.state { GiftState::Live => "live", GiftState::Pending { .. } => "pending", GiftState::Suspended { .. } => "suspended", _ => "cancelled" }) {
                             td {
                                 @if let Some(recipient) = &gift.recipient_name { (chrome.t(S::RecipientLabel)) " " (recipient) br; }
                                 (gift_state_text(chrome, gift))
                                 " · " (sf(locale, S::Deliveries, &[("n", &gift.deliveries.to_string())]))
                             }
                             td {
-                                @if let Some(code) = &gift.code {
-                                    (chrome.t(S::CodeLabel)) " " span.code id=(format!("code-{}", gift.id)) { (code) } br;
-                                }
-                                @if let Some(url) = &gift.claim_url { span.note id=(format!("claim-{}", gift.id)) { (url) } }
-                            }
-                            td {
                                 @if owner && gift.is_live() {
-                                    a id=(format!("card-home-{}", gift.id)) href=(format!("/cadeaux/{}/carte.pdf?profile=home-a4", gift.id)) { (chrome.t(S::CardHome)) } br;
-                                    a id=(format!("card-pro-{}", gift.id)) href=(format!("/cadeaux/{}/carte.pdf?profile=pro", gift.id)) { (chrome.t(S::CardPro)) } br;
-                                    @if let Some(code) = &gift.code {
-                                        a id=(format!("designer-{}", gift.id)) href=(designer_link(&chrome.config.core_public_url, code, book, Locale::from_tag(&gift.locale).unwrap_or_default())) rel="noreferrer" { (chrome.t(S::Designer)) } br;
-                                    }
-                                    form.inline method="post" action=(format!("/cadeaux/{}/nouveau-code", gift.id)) {
-                                        (chrome.csrf_field())
-                                        button.alt id=(format!("reissue-{}", gift.id)) type="submit" { (chrome.t(S::Reissue)) }
-                                    }
-                                    form.inline method="post" action=(format!("/cadeaux/{}/annuler", gift.id)) {
-                                        (chrome.csrf_field())
-                                        button.alt id=(format!("cancel-{}", gift.id)) type="submit" { (chrome.t(S::CancelGift)) }
-                                    }
+                                    (card_links(chrome, &gift.id))
+                                    (gift_button(chrome, &gift.id, "code", "show-code", S::ShowCode))
+                                    (gift_button(chrome, &gift.id, "nouveau-code", "reissue", S::Reissue))
                                 }
-                                @if owner && matches!(gift.state, GiftState::Pending { .. }) && book.is_live() {
-                                    form.inline method="post" action=(format!("/cadeaux/{}/reessayer", gift.id)) {
-                                        (chrome.csrf_field())
-                                        button.alt id=(format!("retry-{}", gift.id)) type="submit" { (chrome.t(S::Retry)) }
-                                    }
-                                    form.inline method="post" action=(format!("/cadeaux/{}/annuler", gift.id)) {
-                                        (chrome.csrf_field())
-                                        button.alt id=(format!("cancel-{}", gift.id)) type="submit" { (chrome.t(S::CancelGift)) }
-                                    }
+                                @if owner && can_publish && matches!(gift.state, GiftState::Pending { .. }) && book.is_deliverable() {
+                                    (gift_button(chrome, &gift.id, "reessayer", "retry", S::Retry))
+                                }
+                                @if owner && !gift.is_cancelled() {
+                                    (gift_button(chrome, &gift.id, "annuler", "cancel", S::CancelGift))
                                 }
                             }
                         }
                     }
                 }
             }
-            @if owner && can_publish && book.is_live() {
+            @if owner && can_publish && book.is_deliverable() {
                 h2 { (chrome.t(S::NewGifts)) }
                 form id="gift-form" method="post" action=(format!("/livres/{}/cadeaux", book.id)) {
                     (chrome.csrf_field())
@@ -550,6 +669,14 @@ pub(crate) fn book(
                 }
             }
             @if owner && book.is_live() {
+                @if matches!(book.marking, Marking::Impossible { .. }) {
+                    p.err id="mark-impossible" { (chrome.t(S::MarkImpossible)) }
+                }
+                form id="mark-form" data-state=(match book.marking { Marking::Off => "off", Marking::On => "on", Marking::Impossible { .. } => "impossible" }) method="post" action=(format!("/livres/{}/exemplaires", book.id)) {
+                    (chrome.csrf_field())
+                    (marking_choice(chrome, book.marking == Marking::On))
+                    button.alt id="mark-submit" type="submit" { (chrome.t(S::Save)) }
+                }
                 h2 { (chrome.t(S::DeleteBook)) }
                 p.note { (chrome.t(S::DeleteBookHelp)) }
                 form id="delete-form" method="post" action=(format!("/livres/{}/supprimer", book.id)) {
@@ -622,19 +749,25 @@ pub(crate) fn notice_received(chrome: Chrome<'_>, id: &str) -> String {
     )
 }
 
-/// `GET /compte/decisions/{id}`: the statement of reasons and the complaint form.
+/// The statement of reasons and the complaint form, for one of the accounts a decision
+/// affects. `deadline` is set while a complaint can be filed; it goes to `action`.
 pub(crate) fn decision(
     chrome: Chrome<'_>,
     notice: &Notice,
     title: &str,
     appeal: Option<&Appeal>,
-    deadline: i64,
-    now: i64,
+    deadline: Option<i64>,
+    action: &str,
 ) -> String {
     let locale = chrome.locale;
     let heading = sf(locale, S::DecisionTitle, &[("id", &notice.id)]);
     let NoticeDecision::Upheld { at, statement, .. } = &notice.decision else {
         return message(chrome, &heading, &[], None);
+    };
+    let answered = |appeal: &Appeal, text: S| {
+        let date = iso_date(appeal.decided_at.unwrap_or(appeal.filed_at));
+        let answer = appeal.answer.as_deref().unwrap_or("");
+        sf(locale, text, &[("date", &date), ("answer", answer)])
     };
     layout(
         chrome,
@@ -643,36 +776,43 @@ pub(crate) fn decision(
             h1 { (heading) }
             p id="decision-summary" { (sf(locale, S::DecisionUpheld, &[("title", title), ("date", &iso_date(*at))])) }
             p id="decision-reasons" { (sf(locale, S::Reasons, &[("statement", statement)])) }
-            @match appeal {
-                Some(appeal) => {
+            @match (appeal, deadline) {
+                (Some(appeal), _) => {
                     @match appeal.granted {
                         None => p id="appeal-status" data-state="open" { (sf(locale, S::AppealFiled, &[("date", &iso_date(appeal.filed_at))])) },
-                        Some(true) => p.ok id="appeal-status" data-state="granted" { (sf(locale, S::AppealGranted, &[("date", &iso_date(appeal.decided_at.unwrap_or(now))), ("answer", appeal.answer.as_deref().unwrap_or(""))])) },
-                        Some(false) => p id="appeal-status" data-state="dismissed" { (sf(locale, S::AppealDismissed, &[("date", &iso_date(appeal.decided_at.unwrap_or(now))), ("answer", appeal.answer.as_deref().unwrap_or(""))])) },
+                        Some(true) => p.ok id="appeal-status" data-state="granted" { (answered(appeal, S::AppealGranted)) },
+                        Some(false) => p id="appeal-status" data-state="dismissed" { (answered(appeal, S::AppealDismissed)) },
                     }
                 }
-                None if now <= deadline => {
+                (None, Some(deadline)) => {
                     p { (sf(locale, S::AppealIntro, &[("date", &iso_date(deadline))])) }
-                    form id="appeal-form" method="post" action=(format!("/compte/decisions/{}", notice.id)) {
+                    form id="appeal-form" method="post" action=(action) {
                         (chrome.csrf_field())
                         label for="text" { (chrome.t(S::AppealLabel)) }
                         textarea id="text" name="text" required maxlength="5000" {}
                         button id="appeal-submit" type="submit" { (chrome.t(S::SendAppeal)) }
                     }
                 }
-                None => p id="appeal-status" data-state="closed" { (chrome.t(S::AppealClosed)) },
+                (None, None) => p id="appeal-status" data-state="closed" { (chrome.t(S::AppealClosed)) },
             }
         },
     )
 }
 
-/// One row of the moderation overview.
+/// The moderation overview.
 pub(crate) struct ModerationView<'a> {
+    pub(crate) reviews: Vec<&'a Book>,
     pub(crate) open: Vec<&'a Notice>,
     pub(crate) decided: Vec<&'a Notice>,
     pub(crate) appeals: Vec<(&'a Appeal, Option<&'a Notice>)>,
     pub(crate) blocklist: &'a [BlockEntry],
     pub(crate) suspended: Vec<&'a Account>,
+    /// Mails waiting, those given up included.
+    pub(crate) mails: usize,
+    pub(crate) failed_mails: usize,
+    /// Gifts whose state the core does not know yet.
+    pub(crate) core_waiting: usize,
+    pub(crate) error: Option<&'a str>,
 }
 
 fn decision_word(chrome: Chrome<'_>, notice: &Notice) -> &'static str {
@@ -692,6 +832,20 @@ pub(crate) fn moderation(chrome: Chrome<'_>, view: &ModerationView<'_>) -> Strin
         title,
         html! {
             h1 { (title) }
+            @if let Some(error) = view.error { p.err id="error" role="alert" { (error) } }
+            @if view.mails > 0 || view.core_waiting > 0 {
+                p.err id="waiting" { (sf(locale, S::Waiting, &[("mails", &view.mails.to_string()), ("failed", &view.failed_mails.to_string()), ("gifts", &view.core_waiting.to_string())])) }
+            }
+            h2 { (chrome.t(S::OpenReviews)) }
+            @if view.reviews.is_empty() { p { (chrome.t(S::NothingOpen)) } }
+            ul id="open-reviews" {
+                @for book in &view.reviews {
+                    li {
+                        a id=(format!("review-{}", book.id)) href=(format!("/livres/{}", book.id)) { (book.title) }
+                        ul { @for reason in review_reasons(chrome, &book.review) { li { (reason) } } }
+                    }
+                }
+            }
             h2 { (chrome.t(S::OpenNotices)) }
             @if view.open.is_empty() { p id="no-open-notices" { (chrome.t(S::NothingOpen)) } }
             ul id="open-notices" {
@@ -727,28 +881,103 @@ pub(crate) fn moderation(chrome: Chrome<'_>, view: &ModerationView<'_>) -> Strin
                 @for account in &view.suspended { li { (account.id) " — " (account.email) " (" (account.upheld_notices) " / " (account.false_declarations) ")" } }
             }
             h2 { (chrome.t(S::Blocklist)) }
+            form id="block-form" method="post" action="/moderation/blocage" {
+                (chrome.csrf_field())
+                input type="hidden" name="action" value="add";
+                label for="block-value" { (chrome.t(S::BlockAddLabel)) }
+                input id="block-value" name="value" type="text" required maxlength="20";
+                button.alt id="block-submit" type="submit" { (chrome.t(S::BlockAdd)) }
+            }
             table id="blocklist" {
                 @for entry in view.blocklist {
-                    tr { td { (match entry.kind { BlockKind::Sha256 => "SHA-256", BlockKind::Isbn => "ISBN" }) } td.code { (entry.value) } td { (entry.notice_id) } td { (iso_date(entry.added_at)) } }
+                    @let (kind, name) = match entry.kind {
+                        BlockKind::Sha256 => ("sha256", "SHA-256"),
+                        BlockKind::Isbn => ("isbn", "ISBN"),
+                        BlockKind::IsbnPrefix => ("isbn_prefix", "ISBN…"),
+                    };
+                    tr {
+                        td { (name) } td.code { (entry.value) } td { (entry.notice_id) } td { (iso_date(entry.added_at)) }
+                        td {
+                            form.inline method="post" action="/moderation/blocage" {
+                                (chrome.csrf_field())
+                                input type="hidden" name="action" value="remove";
+                                input type="hidden" name="kind" value=(kind);
+                                input type="hidden" name="value" value=(entry.value);
+                                button.alt type="submit" { (chrome.t(S::BlockRemove)) }
+                            }
+                        }
+                    }
                 }
             }
         },
     )
 }
 
-/// `GET /moderation/signalements/{id}`.
-pub(crate) fn moderation_notice(
-    chrome: Chrome<'_>,
-    notice: &Notice,
-    book: Option<&Book>,
-    uploader: Option<&Account>,
-    error: Option<&str>,
-) -> String {
+/// Another hosted book with the same file or ISBN as the noticed one.
+pub(crate) struct OtherCopy<'a> {
+    pub(crate) book: &'a Book,
+    pub(crate) owner: Option<&'a Account>,
+    /// Its gifts that can be used.
+    pub(crate) gifts: usize,
+}
+
+/// What the operator needs to decide a notice.
+pub(crate) struct NoticeView<'a> {
+    pub(crate) notice: &'a Notice,
+    pub(crate) book: Option<&'a Book>,
+    pub(crate) uploader: Option<&'a Account>,
+    pub(crate) others: Vec<OtherCopy<'a>>,
+    pub(crate) error: Option<&'a str>,
+}
+
+/// The choices of a removal beyond the noticed book: other copies (never ticked in
+/// advance), ISBNs to block (ticked unless another account hosts one), immediate erasure
+/// (ticked for the notices of art. 16(2)(c), about content that must not be kept).
+fn removal_choices(chrome: Chrome<'_>, view: &NoticeView<'_>, book: &Book) -> Markup {
     let locale = chrome.locale;
-    let title = notice.id.clone();
+    let elsewhere = |isbn: &str| {
+        view.others
+            .iter()
+            .any(|o| o.book.account_id != book.account_id && o.book.isbns().any(|i| i == isbn))
+    };
+    let mut isbns: Vec<&str> = Vec::new();
+    for isbn in book.isbns() {
+        if !isbns.contains(&isbn) {
+            isbns.push(isbn);
+        }
+    }
+    let copyright = view.notice.category == NoticeCategory::Copyright;
+    html! {
+        @if !view.others.is_empty() {
+            p.err id="other-copies" { (chrome.t(S::OtherCopiesIntro)) }
+            @for other in &view.others {
+                @let owner = other.owner.map_or("", |a| a.email.as_str());
+                label.choice {
+                    input id=(format!("also-{}", other.book.id)) type="checkbox" name="also" value=(other.book.id);
+                    " " (sf(locale, S::OtherCopy, &[
+                        ("title", &other.book.title), ("book", &other.book.id), ("owner", owner),
+                        ("date", &iso_date(other.book.created_at)), ("gifts", &other.gifts.to_string()),
+                    ]))
+                }
+            }
+        }
+        @for isbn in isbns {
+            label.choice {
+                input id=(format!("block-{isbn}")) type="checkbox" name="block_isbn" value=(isbn) checked[copyright && !elsewhere(isbn)];
+                " " (sf(locale, S::BlockIsbnLabel, &[("isbn", isbn)]))
+            }
+        }
+        label.choice { input id="erase_now" type="checkbox" name="erase_now" value="1" checked[view.notice.exception]; " " (chrome.t(S::EraseNowLabel)) }
+    }
+}
+
+/// `GET /moderation/signalements/{id}`.
+pub(crate) fn moderation_notice(chrome: Chrome<'_>, view: &NoticeView<'_>) -> String {
+    let locale = chrome.locale;
+    let NoticeView { notice, book, uploader, error, .. } = *view;
     layout(
         chrome,
-        &title,
+        &notice.id,
         html! {
             h1 { (chrome.t(S::NoticeTitle)) " " (notice.id) }
             @if let Some(error) = error { p.err id="error" role="alert" { (error) } }
@@ -756,7 +985,7 @@ pub(crate) fn moderation_notice(
                 (match notice.category { NoticeCategory::Copyright => chrome.t(S::CategoryCopyright), NoticeCategory::OtherIllegal => chrome.t(S::CategoryOther) }) }
             p id="notice-location" { (sf(locale, S::LocationIs, &[("location", &notice.location)])) }
             p id="notice-explanation" { (notice.explanation) }
-            p { @if notice.exception { (chrome.t(S::NotifierException)) } @else { (sf(locale, S::NotifierIs, &[("name", &notice.notifier_name), ("email", &notice.notifier_email)])) } }
+            @if notice.own_initiative { p { (chrome.t(S::FactsReview)) } } @else { p { @if notice.exception { (chrome.t(S::NotifierException)) } @else { (sf(locale, S::NotifierIs, &[("name", &notice.notifier_name), ("email", &notice.notifier_email)])) } } }
             @if let Some(book) = book {
                 p id="resolved" { (sf(locale, S::ResolvedTo, &[("title", &book.title), ("id", &book.id)])) }
                 p.note { (sf(locale, S::BookDeclared, &[("date", &iso_minute(book.declaration.declared_at)), ("basis", &format!("{} {}", basis_text(locale, book.declaration.basis), book.declaration.details))])) }
@@ -785,6 +1014,7 @@ pub(crate) fn moderation_notice(
                         label for="statement" { (chrome.t(S::StatementLabel)) }
                         textarea id="statement" name="statement" required maxlength="5000" {}
                         label.choice { input id="false_declaration" type="checkbox" name="false_declaration" value="1"; " " (chrome.t(S::FalseDeclLabel)) }
+                        @if let Some(book) = book { (removal_choices(chrome, view, book)) }
                         button id="decision-submit" type="submit" { (chrome.t(S::Decide)) }
                     }
                 }
@@ -815,7 +1045,7 @@ pub(crate) fn terms(chrome: Chrome<'_>) -> String {
             h2 { (chrome.t(S::TermsWhatHead)) } p { (chrome.t(S::TermsWhat)) }
             h2 { (chrome.t(S::TermsWhoHead)) } p { (chrome.t(S::TermsWho)) } p.note { (chrome.t(S::NotPurchases)) }
             h2 { (chrome.t(S::TermsChecksHead)) } p { (sf(locale, S::TermsChecks, &[("max", &size_text(locale, config.max_file_bytes))])) }
-            h2 { (chrome.t(S::TermsModerationHead)) } p { (chrome.t(S::TermsModeration)) }
+            h2 { (chrome.t(S::TermsModerationHead)) } p { (sf(locale, S::TermsModeration, &[("days", &config.appeal_days.to_string())])) }
             h2 { (chrome.t(S::TermsRepeatHead)) }
             p id="repeat-policy" { (sf(locale, S::TermsRepeat, &[("upheld", &config.suspend_after_upheld.to_string()), ("false", &config.suspend_after_false_declarations.to_string())])) }
             h2 { (chrome.t(S::TermsDataHead)) }
@@ -823,13 +1053,14 @@ pub(crate) fn terms(chrome: Chrome<'_>) -> String {
                 ("identity", &days(r.identity_days)), ("connection", &days(r.connection_days)),
                 ("declaration", &days(r.declaration_days)), ("notices", &days(r.notice_days)),
                 ("security", &days(r.security_log_days)), ("idle", &days(r.idle_file_days)),
+                ("recipient", &days(r.recipient_days)), ("inactive", &days(r.inactive_account_days)),
             ])) }
             @if let Some(email) = &config.contact_email { p { (sf(locale, S::ContactText, &[("email", email)])) } }
         },
     )
 }
 
-/// `GET /mentions-legales` (LCEN art. 6 III).
+/// `GET /mentions-legales` (LCEN art. 1-1, formerly art. 6 III).
 pub(crate) fn legal(chrome: Chrome<'_>) -> String {
     let legal = &chrome.config.legal;
     let title = chrome.t(S::LegalTitle);
@@ -899,6 +1130,9 @@ mod tests {
             created_at: 0,
             removed: None,
             removed_at: None,
+            erased_at: None,
+            review: Vec::new(),
+            marking: Marking::Off,
         }
     }
 
@@ -915,8 +1149,14 @@ mod tests {
     #[test]
     fn pages_escape_what_users_typed() {
         let config = Config::for_tests();
-        let chrome =
-            Chrome { locale: Locale::Fr, config: &config, account: None, csrf: None, path: "/" };
+        let chrome = Chrome {
+            locale: Locale::Fr,
+            config: &config,
+            account: None,
+            operator: false,
+            csrf: None,
+            path: "/",
+        };
         let page =
             super::book(chrome, &book(), &[], false, false, Some("<script>alert(1)</script>"));
         assert!(!page.contains("<script>"));

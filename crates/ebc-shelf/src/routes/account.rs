@@ -4,12 +4,12 @@ use axum::Form;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use ebc_partner::ct_eq;
 use serde::Deserialize;
 
 use super::{Visitor, bad_form, forbidden, not_found, page, see_other, server_error};
-use crate::clock::parse_iso_date;
 use crate::pages;
-use crate::service::{DecideError, clean};
+use crate::service::{DecideError, can_complain, clean, complaint_deadline};
 use crate::state::AppState;
 use crate::store::{Identity, NoticeDecision, PartyKind};
 use crate::text::{S, s};
@@ -40,12 +40,13 @@ pub(crate) async fn account(State(state): State<AppState>, visitor: Visitor) -> 
         return see_other("/connexion");
     };
     let (books, decisions, used) = state.read(|db| {
-        let mut books: Vec<_> = db.books.iter().filter(|b| b.account_id == account.id).cloned().collect();
+        let mut books: Vec<_> =
+            db.books.iter().filter(|b| b.account_id == account.id).cloned().collect();
         books.sort_by_key(|b| std::cmp::Reverse(b.created_at));
         let decisions: Vec<_> = db
             .notices
             .iter()
-            .filter(|n| matches!(&n.decision, NoticeDecision::Upheld { account_id, .. } if *account_id == account.id))
+            .filter(|n| n.affected_accounts().contains(&account.id.as_str()))
             .cloned()
             .collect();
         (books, decisions, db.used_bytes(Some(&account.id)))
@@ -76,12 +77,6 @@ pub(crate) struct IdentityForm {
     representative: String,
     #[serde(default)]
     address: String,
-    #[serde(default)]
-    phone: String,
-    #[serde(default)]
-    birth_date: String,
-    #[serde(default)]
-    birth_place: String,
 }
 
 fn identity_of(form: &IdentityForm, now: i64) -> Option<Identity> {
@@ -96,25 +91,11 @@ fn identity_of(form: &IdentityForm, now: i64) -> Option<Identity> {
     if kind == PartyKind::Organisation && representative.is_none() {
         return None;
     }
-    let phone = opt(&form.phone, 40)?;
-    if phone
-        .as_deref()
-        .is_some_and(|p| !p.chars().all(|c| c.is_ascii_digit() || " +.-()".contains(c)))
-    {
-        return None;
-    }
-    let birth_date = opt(&form.birth_date, 10)?;
-    if birth_date.as_deref().is_some_and(|d| parse_iso_date(d).is_none()) {
-        return None;
-    }
     Some(Identity {
         kind,
         name: clean(&form.name, 200, false)?,
         representative,
         postal_address: clean(&form.address, 500, true)?,
-        phone,
-        birth_date,
-        birth_place: opt(&form.birth_place, 200)?,
         updated_at: now,
     })
 }
@@ -141,9 +122,6 @@ pub(crate) async fn identity_save(
             name: form.name.chars().take(200).collect(),
             representative: Some(form.representative.chars().take(200).collect()),
             postal_address: form.address.chars().take(500).collect(),
-            phone: Some(form.phone.chars().take(40).collect()),
-            birth_date: Some(form.birth_date.chars().take(10).collect()),
-            birth_place: Some(form.birth_place.chars().take(200).collect()),
             updated_at: 0,
         };
         return page(
@@ -155,7 +133,7 @@ pub(crate) async fn identity_save(
             ),
         );
     };
-    match state.save_identity(&account.id, identity) {
+    match state.save_identity(&account.id, identity, &visitor.connection) {
         Ok(()) => see_other("/compte"),
         Err(_) => server_error(&state, &visitor),
     }
@@ -184,7 +162,10 @@ pub(crate) async fn close(
     if form.confirm.as_deref() != Some("1") {
         return see_other("/compte");
     }
-    match state.close_account(&account).await {
+    if visitor.operator {
+        return forbidden(&state, &visitor);
+    }
+    match state.close_account(&account.id).await {
         Ok(()) => {
             let mut anonymous = visitor.clone();
             anonymous.account = None;
@@ -204,6 +185,48 @@ pub(crate) async fn close(
     }
 }
 
+/// The page of a decision for one of the accounts it affects; `action` receives the
+/// complaint.
+fn decision_page_for(
+    state: &AppState,
+    visitor: &Visitor,
+    notice_id: &str,
+    account_id: &str,
+    action: &str,
+) -> Response {
+    let now = state.now();
+    let days = state.config.appeal_days;
+    let found = state.read(|db| {
+        let notice = db.notices.iter().find(|n| n.id == notice_id)?;
+        let deadline = complaint_deadline(db, notice, account_id, days)?;
+        let NoticeDecision::Upheld { book_id, account_id: noticed, others, .. } = &notice.decision
+        else {
+            return None;
+        };
+        let mine = std::iter::once((book_id, noticed))
+            .chain(others.iter().map(|o| (&o.book_id, &o.account_id)))
+            .filter(|(_, owner)| *owner == account_id)
+            .filter_map(|(book, _)| db.book(book).map(|b| b.title.clone()));
+        let titles = mine.collect::<Vec<_>>().join(", ");
+        let appeal = db
+            .appeals
+            .iter()
+            .find(|a| a.notice_id == notice.id && a.account_id == account_id)
+            .cloned();
+        let open = can_complain(db, notice, account_id, days, now);
+        // The mail is still on its way: the full time is left.
+        let deadline = deadline.min(now + days * 86_400);
+        Some((notice.clone(), titles, appeal, open.then_some(deadline)))
+    });
+    let Some((notice, titles, appeal, deadline)) = found else {
+        return not_found(state, visitor);
+    };
+    page(
+        StatusCode::OK,
+        pages::decision(visitor.chrome(state), &notice, &titles, appeal.as_ref(), deadline, action),
+    )
+}
+
 /// `GET /compte/decisions/{id}`: statement of reasons and complaint form.
 pub(crate) async fn decision_page(
     State(state): State<AppState>,
@@ -213,34 +236,57 @@ pub(crate) async fn decision_page(
     let Some(account) = visitor.account.as_ref() else {
         return see_other("/connexion");
     };
-    let found = state.read(|db| {
-        let notice = db.notices.iter().find(|n| n.id == id)?.clone();
-        let NoticeDecision::Upheld { at, book_id, account_id, .. } = &notice.decision else {
-            return None;
-        };
-        if *account_id != account.id {
-            return None;
-        }
-        let title = db.book(book_id).map(|b| b.title.clone()).unwrap_or_default();
-        let appeal = db.appeals.iter().find(|a| a.notice_id == notice.id).cloned();
-        let decided = *at;
-        Some((notice, title, appeal, decided))
-    });
-    let Some((notice, title, appeal, decided)) = found else {
+    let action = format!("/compte/decisions/{id}");
+    decision_page_for(&state, &visitor, &id, &account.id, &action)
+}
+
+/// Whether the address is one the shelf wrote in a statement of reasons.
+fn genuine(state: &AppState, notice: &str, account: &str, key: &str) -> bool {
+    ct_eq(state.decision_key(notice, account).as_bytes(), key.as_bytes())
+}
+
+/// `GET /decisions/{notice}/{account}/{key}`: the same page, from the link of the mail,
+/// without signing in.
+pub(crate) async fn contest_page(
+    State(state): State<AppState>,
+    visitor: Visitor,
+    Path((notice, account, key)): Path<(String, String, String)>,
+) -> Response {
+    if !genuine(&state, &notice, &account, &key) {
         return not_found(&state, &visitor);
-    };
-    let deadline = decided + state.config.appeal_days * 86_400;
-    page(
-        StatusCode::OK,
-        pages::decision(
-            visitor.chrome(&state),
-            &notice,
-            &title,
-            appeal.as_ref(),
-            deadline,
-            state.now(),
-        ),
-    )
+    }
+    let action = state.decision_path(&notice, &account);
+    decision_page_for(&state, &visitor, &notice, &account, &action)
+}
+
+/// `POST /decisions/{notice}/{account}/{key}`: the complaint. The key in the address is
+/// what a form token would prove.
+pub(crate) async fn contest(
+    State(state): State<AppState>,
+    visitor: Visitor,
+    Path((notice, account, key)): Path<(String, String, String)>,
+    Form(form): Form<AppealForm>,
+) -> Response {
+    if !genuine(&state, &notice, &account, &key) {
+        return not_found(&state, &visitor);
+    }
+    let path = state.decision_path(&notice, &account);
+    file(&state, &visitor, &account, &notice, &form.text, &path).await
+}
+
+async fn file(
+    state: &AppState,
+    visitor: &Visitor,
+    account_id: &str,
+    notice_id: &str,
+    text: &str,
+    back: &str,
+) -> Response {
+    match state.file_appeal(account_id, notice_id, text).await {
+        Ok(()) => see_other(back),
+        Err(DecideError::Invalid) => forbidden(state, visitor),
+        Err(DecideError::Internal) => server_error(state, visitor),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,9 +310,6 @@ pub(crate) async fn appeal(
     if !visitor.csrf_ok(form.csrf.as_deref()) {
         return bad_form(&state, &visitor);
     }
-    match state.file_appeal(account, &id, &form.text) {
-        Ok(()) => see_other(&format!("/compte/decisions/{id}")),
-        Err(DecideError::Invalid) => forbidden(&state, &visitor),
-        Err(DecideError::Internal) => server_error(&state, &visitor),
-    }
+    let path = format!("/compte/decisions/{id}");
+    file(&state, &visitor, &account.id, &id, &form.text, &path).await
 }

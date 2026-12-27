@@ -1,16 +1,21 @@
-//! Records and their persistence: one JSON snapshot (`db.json`, replaced atomically on
-//! every change) and the files under `files/<sha256>` — or both in memory for tests.
+//! Records ([`Db`]) and where they live ([`Store`]: [`FileStore`], [`MemoryStore`]).
 //!
-//! Secrets are never stored in clear: sign-in links and sessions are kept as SHA-256 of
-//! the token. Gift codes **are** kept (the rights holder needs them to print cards); they
-//! are the partner's own data, as a store keeps its orders.
+//! **No gift code is ever stored**, nor anything it can be derived from: a gift is known
+//! here by its identifiers, and its card or code is asked from the core each time. Sign-in
+//! links and sessions are kept as SHA-256 of the token.
+//!
+//! [`Db::migrate`] brings the records of an older version to the present form; the fields
+//! that no longer exist (gift codes, claim URLs, telephone, date and place of birth) are
+//! not read, and disappear from the disk with the write that follows.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::collections::BTreeMap;
 
 use ebc_epub::{FileKind, RightsBasis};
 use serde::{Deserialize, Serialize};
+
+mod files;
+
+pub use files::{Blob, FileStore, MemoryStore, Store};
 
 /// A persistence failure.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -24,22 +29,24 @@ pub enum StoreError {
         /// The operating system's message.
         message: String,
     },
-    /// The snapshot cannot be parsed.
+    /// The disk (or the quota of the service's user) is full.
+    #[error("no space left for {path}")]
+    Full {
+        /// The file.
+        path: String,
+    },
+    /// Another process already uses the data directory.
+    #[error("{path} is in use by another process: only one shelf may run on a data directory")]
+    InUse {
+        /// The lock file.
+        path: String,
+    },
+    /// The snapshot cannot be parsed, or is missing where one is expected.
     #[error("the database is corrupt: {0}")]
     Corrupt(String),
     /// A blob name that is not a SHA-256.
     #[error("invalid file name")]
     InvalidBlobName,
-}
-
-/// What an account may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    /// The operator: moderates notices; in `own` mode the only account.
-    Operator,
-    /// A rights holder (author, publisher, distributor).
-    RightsHolder,
 }
 
 /// Natural person or organisation.
@@ -52,8 +59,10 @@ pub enum PartyKind {
     Organisation,
 }
 
-/// The identification data the LCEN asks hosts to keep about content providers (art. 6
-/// II; décret 2021-1362 — the field list is **to confirm with counsel**).
+/// The identification data of a content provider. The LCEN (art. 6, V since the SREN law
+/// of 21 May 2024) and décret 2021-1362 oblige a host to **keep** what it collects; they do
+/// not oblige it to collect a telephone number or a date of birth, and the shelf does not
+/// (`docs/juridique/01-etude-droit-francais.md` §7.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     /// Person or organisation.
@@ -64,12 +73,6 @@ pub struct Identity {
     pub representative: Option<String>,
     /// Postal address.
     pub postal_address: String,
-    /// Telephone number (optional).
-    pub phone: Option<String>,
-    /// Date of birth (`YYYY-MM-DD`, optional unless counsel says otherwise).
-    pub birth_date: Option<String>,
-    /// Place of birth (optional unless counsel says otherwise).
-    pub birth_place: Option<String>,
     /// When it was last changed.
     pub updated_at: i64,
 }
@@ -91,11 +94,15 @@ pub enum AccountStatus {
         /// When.
         at: i64,
     },
-    /// Repeat-infringer policy, recurrence after a suspension: books removed, gifts
-    /// cancelled, no sign-in; identity kept for the legal period, then erased.
+    /// Repeat-infringer policy, recurrence after a suspension: no sign-in, books no longer
+    /// delivered (erased once the decision can no longer be contested); identity kept for
+    /// the legal period, then erased.
     Banned {
         /// When.
         at: i64,
+        /// The notice whose decision closed the account.
+        #[serde(default)]
+        notice_id: Option<String>,
     },
 }
 
@@ -106,8 +113,6 @@ pub struct Account {
     pub id: String,
     /// Verified e-mail address (lower case); empty once erased.
     pub email: String,
-    /// Operator or rights holder.
-    pub role: Role,
     /// When the account was created (= first verified sign-in).
     pub created_at: i64,
     /// When the address was verified (the first sign-in link used).
@@ -125,6 +130,28 @@ pub struct Account {
     /// When the identity and e-mail were erased (retention).
     #[serde(default)]
     pub erased_at: Option<i64>,
+    /// The last sign-in.
+    #[serde(default)]
+    pub last_seen_at: i64,
+    /// When the holder was warned that the account will be closed for inactivity.
+    #[serde(default)]
+    pub inactivity_warned_at: Option<i64>,
+    /// ISBN prefixes (digits up to the registrant) the operator confirmed as this
+    /// account's own.
+    #[serde(default)]
+    pub isbn_prefixes: Vec<String>,
+    /// Pseudonyms of the last networks this account signed in from: a stranger who spends
+    /// the sign-in budget of the address does not lock them out.
+    #[serde(default)]
+    pub known_networks: Vec<String>,
+}
+
+impl Account {
+    /// Whether the operator confirmed the prefix of this ISBN as the account's own.
+    #[must_use]
+    pub fn owns_isbn(&self, isbn13: &str) -> bool {
+        self.isbn_prefixes.iter().any(|p| !p.is_empty() && isbn13.starts_with(p.as_str()))
+    }
 }
 
 /// A single-use sign-in link (stored as the SHA-256 of its token).
@@ -175,15 +202,66 @@ pub struct Declaration {
 pub enum Removal {
     /// Deleted by its rights holder.
     Deleted,
-    /// Removed after an upheld notice.
+    /// Removed by a decision of the operator; can be restored on appeal until the file is
+    /// erased ([`Book::erased_at`]).
     TakenDown {
         /// The notice.
+        notice_id: String,
+    },
+    /// The account was banned; can be restored like [`Removal::TakenDown`].
+    Banned {
+        /// The notice whose decision banned the account.
         notice_id: String,
     },
     /// Every gift was cancelled and the idle period passed.
     Expired,
     /// The account was closed.
     AccountClosed,
+}
+
+/// Why a person must look at an upload before it can be given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum ReviewReason {
+    /// An ISBN (declared, or written in the file) whose prefix is not known to be the
+    /// account's own.
+    ForeignIsbn {
+        /// ISBN-13 digits.
+        isbn: String,
+    },
+    /// Another account hosts the same file or the same ISBN.
+    HostedByAnother {
+        /// That account's book.
+        book_id: String,
+    },
+    /// A trace a store or a delivery system may have left (`ebc_epub::retailer_marks`, a
+    /// heuristic).
+    RetailerMark {
+        /// Which kind of trace.
+        kind: String,
+        /// Where in the file.
+        entry: String,
+    },
+    /// The uploader is not the rights holder but claims a licence from them.
+    Distributor,
+    /// The first book of an account (`EBC_SHELF_REVIEW_FIRST_UPLOAD`).
+    FirstUpload,
+}
+
+/// Whether delivered copies carry the identifier of their gift.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "marking", rename_all = "snake_case")]
+pub enum Marking {
+    /// No: every copy is the uploaded file, byte for byte.
+    #[default]
+    Off,
+    /// Yes, at the rights holder's request.
+    On,
+    /// Asked for, but this file cannot be marked: it is delivered unchanged.
+    Impossible {
+        /// Why (technical, English).
+        reason: String,
+    },
 }
 
 /// An uploaded book.
@@ -220,13 +298,48 @@ pub struct Book {
     pub removed: Option<Removal>,
     /// When it stopped being hosted.
     pub removed_at: Option<i64>,
+    /// When the file of a removed book was erased. A book removed by a decision keeps its
+    /// file, out of reach, while the decision can be contested.
+    #[serde(default)]
+    pub erased_at: Option<i64>,
+    /// Not empty while the book waits for the operator's review: it cannot be given yet.
+    #[serde(default)]
+    pub review: Vec<ReviewReason>,
+    /// Per-gift mark in delivered copies.
+    #[serde(default)]
+    pub marking: Marking,
 }
 
 impl Book {
-    /// Whether the file is hosted and may be delivered.
+    /// Whether the book is hosted (it may still be waiting for a review).
     #[must_use]
     pub fn is_live(&self) -> bool {
         self.removed.is_none()
+    }
+
+    /// Whether the book may be given and delivered.
+    #[must_use]
+    pub fn is_deliverable(&self) -> bool {
+        self.is_live() && self.review.is_empty()
+    }
+
+    /// Whether the stored file is still needed.
+    #[must_use]
+    pub fn keeps_file(&self) -> bool {
+        self.erased_at.is_none()
+    }
+
+    /// The notice whose decision removed the book, while the file still exists.
+    #[must_use]
+    pub fn restorable_after(&self) -> Option<&str> {
+        match &self.removed {
+            Some(Removal::TakenDown { notice_id } | Removal::Banned { notice_id })
+                if self.keeps_file() =>
+            {
+                Some(notice_id)
+            }
+            _ => None,
+        }
     }
 
     /// Every ISBN this book is known by (declared and embedded).
@@ -235,18 +348,28 @@ impl Book {
     }
 }
 
-/// Where a gift stands at the core.
+/// Where a gift stands. This is what the shelf applies at once, on every link request;
+/// [`Gift::core_pending`] says whether the core still has to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum GiftState {
     /// Recorded here, not (yet) confirmed by the core: creation is retried with the same
     /// `Idempotency-Key`.
     Pending {
-        /// The core's last refusal, if any.
+        /// The last failure, if any.
         error: Option<String>,
+        /// The core answered and refused: no such gift exists there. Otherwise it may
+        /// exist, its answer having been lost.
+        #[serde(default)]
+        refused: bool,
     },
     /// Created at the core; the code works.
     Live,
+    /// Stopped by a decision that can still be contested; works again if it is reversed.
+    Suspended {
+        /// Since when.
+        at: i64,
+    },
     /// Cancelled here; the core is still to be told (retried by maintenance).
     CancelPending {
         /// Since when.
@@ -259,10 +382,12 @@ pub enum GiftState {
     },
 }
 
-/// One gift (one card) of a book.
+/// One gift (one card) of a book. **It holds no code**: the core re-derives the code and
+/// renders the card when the rights holder asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gift {
-    /// `c_` + 16 hex digits; also the `order_ref` and `Idempotency-Key` at the core.
+    /// `c_` + 16 hex digits; also the `order_ref` and `Idempotency-Key` at the core, and
+    /// the identifier written in marked copies.
     pub id: String,
     /// The book.
     pub book_id: String,
@@ -270,15 +395,12 @@ pub struct Gift {
     pub account_id: String,
     /// The core's gift id (`g_…`), once created.
     pub core_id: Option<String>,
-    /// The code as printed (`XXXX-XXXX-XXXX`), once created; blanked when cancelled.
-    pub code: Option<String>,
-    /// The claim URL, once created; blanked when cancelled.
-    pub claim_url: Option<String>,
-    /// Giver's name (optional).
+    /// Giver's name: only until the core has confirmed the gift.
     pub giver_name: Option<String>,
-    /// Recipient's name (optional).
+    /// Recipient's name, so that the rights holder can tell the cards apart; deleted
+    /// after `EBC_SHELF_RETAIN_RECIPIENT_DAYS`.
     pub recipient_name: Option<String>,
-    /// Message (optional).
+    /// Message: only until the core has confirmed the gift.
     pub message: Option<String>,
     /// Locale of the card and pages.
     pub locale: String,
@@ -288,9 +410,16 @@ pub struct Gift {
     pub created_at: i64,
     /// State.
     pub state: GiftState,
-    /// Download links handed to the core (one per claim).
+    /// The core is still to be told of a suspension or its end.
+    #[serde(default)]
+    pub core_pending: bool,
+    /// Claims that were given a download link.
     pub deliveries: u32,
-    /// Last claim.
+    /// The highest claim number the core gave with a link request: a second request for the
+    /// same claim is not a second delivery.
+    #[serde(default)]
+    pub last_claim: u32,
+    /// Last link request.
     pub last_delivery_at: Option<i64>,
 }
 
@@ -306,6 +435,12 @@ impl Gift {
     pub fn is_cancelled(&self) -> bool {
         matches!(self.state, GiftState::Cancelled { .. } | GiftState::CancelPending { .. })
     }
+
+    /// Whether the core does not know the present state yet.
+    #[must_use]
+    pub fn awaits_core(&self) -> bool {
+        self.core_pending || matches!(self.state, GiftState::CancelPending { .. })
+    }
 }
 
 /// What a notice is about (DSA art. 16(2)(a)).
@@ -316,6 +451,19 @@ pub enum NoticeCategory {
     Copyright,
     /// Other illegal content.
     OtherIllegal,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A book removed together with the noticed one, by the operator's choice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffectedBook {
+    /// The book.
+    pub book_id: String,
+    /// Its owner.
+    pub account_id: String,
 }
 
 /// The operator's decision on a notice.
@@ -338,6 +486,16 @@ pub enum NoticeDecision {
         false_declaration: bool,
         /// Whether the account was suspended as a result.
         suspended: bool,
+        /// Whether the decision counts in the repeat-infringer policy.
+        #[serde(default = "yes")]
+        strike: bool,
+        /// Other books the operator chose to remove with it.
+        #[serde(default)]
+        others: Vec<AffectedBook>,
+        /// The files were erased at once (manifestly illegal content, court order): an
+        /// appeal cannot bring them back.
+        #[serde(default)]
+        erased: bool,
     },
     /// The notice was not acted upon.
     Rejected {
@@ -359,7 +517,7 @@ pub struct Notice {
     pub locale: String,
     /// Copyright or other.
     pub category: NoticeCategory,
-    /// The exact location as given (URL, book or gift id, code printed on a card).
+    /// The location as given (URL, book or gift id, title), **gift codes masked**.
     pub location: String,
     /// The book it was resolved to, when it could be.
     pub book_id: Option<String>,
@@ -375,6 +533,31 @@ pub struct Notice {
     pub good_faith: bool,
     /// The decision.
     pub decision: NoticeDecision,
+    /// Not a notice: the operator refused an upload held for review, and the record
+    /// carries the statement of reasons and the complaint.
+    #[serde(default)]
+    pub own_initiative: bool,
+    /// When each affected account was sent its statement of reasons (account id → time):
+    /// the time to complain runs from there.
+    #[serde(default)]
+    pub told: BTreeMap<String, i64>,
+}
+
+impl Notice {
+    /// The accounts whose books this decision removed, the noticed one first.
+    #[must_use]
+    pub fn affected_accounts(&self) -> Vec<&str> {
+        let NoticeDecision::Upheld { account_id, others, .. } = &self.decision else {
+            return Vec::new();
+        };
+        let mut all = vec![account_id.as_str()];
+        for other in others {
+            if !all.contains(&other.account_id.as_str()) {
+                all.push(&other.account_id);
+            }
+        }
+        all
+    }
 }
 
 /// An internal complaint against a decision.
@@ -406,38 +589,75 @@ pub enum BlockKind {
     Sha256,
     /// ISBN-13.
     Isbn,
+    /// The first digits of an ISBN-13 (a publisher's prefix).
+    IsbnPrefix,
 }
+
+/// [`BlockEntry::notice_id`] of an entry the operator added without a notice.
+pub const BLOCKED_BY_OPERATOR: &str = "operator";
 
 /// A blocked file or ISBN.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockEntry {
     /// Kind.
     pub kind: BlockKind,
-    /// The hash or the ISBN-13 digits.
+    /// The hash, the ISBN-13 digits or their beginning.
     pub value: String,
     /// Since when.
     pub added_at: i64,
-    /// The upheld notice behind it.
+    /// The upheld notice behind it, or [`BLOCKED_BY_OPERATOR`].
     pub notice_id: String,
 }
 
-/// One content-creation event, kept for the LCEN identification duty (décret 2021-1362,
-/// as recalled: connection identifier, content identifier, operation, time, account).
+/// One content event, kept for the LCEN identification duty (décret 2021-1362, art. 5 as
+/// reported by the study: connection identifier, content identifier, operation, time,
+/// account, protocol).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentEvent {
     /// When.
     pub at: i64,
     /// Who.
     pub account_id: String,
-    /// The book or gift id.
+    /// The book, gift or account id.
     pub content_id: String,
-    /// `upload`, `delete`, `gift`.
+    /// `upload`, `modify`, `delete`, `gift`, `cancel`, `reissue`, `identity`.
     pub operation: String,
     /// IP address of the connection; erased after the retention period.
     pub connection: Option<String>,
+    /// Source port of the connection (needed to tell subscribers behind a shared address
+    /// apart), when known; erased with the address.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Protocol, e.g. `https (HTTP/1.1)`; erased with the address.
+    #[serde(default)]
+    pub protocol: Option<String>,
 }
 
-/// One download of a gift's file.
+/// A mail waiting to be sent. Written together with the change it announces, sent as soon
+/// as possible and retried by maintenance, so that an outage loses none. Sign-in links are
+/// never here: they are secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxMail {
+    /// `m_` + a counter.
+    pub id: String,
+    /// Recipient.
+    pub to: String,
+    /// Subject.
+    pub subject: String,
+    /// Body.
+    pub text: String,
+    /// When it was written.
+    pub created_at: i64,
+    /// Failed attempts.
+    pub attempts: u32,
+    /// Not before.
+    pub next_at: i64,
+    /// `(notice, account)` when this is the statement of reasons of a decision.
+    pub statement_for: Option<(String, String)>,
+}
+
+/// One download of a gift's file: one record per link and client network, whatever the
+/// method (`GET`, `HEAD`, a `Range`), written when the first byte is asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryEvent {
     /// When the file was served.
@@ -447,11 +667,26 @@ pub struct DeliveryEvent {
     /// HMAC of the client's network (IPv4 /24, IPv6 /56) under the shelf secret — a
     /// pseudonym, never the address; erased after the security-log period.
     pub client: Option<String>,
+    /// The first 8 hex digits of the link's hash: which link.
+    #[serde(default)]
+    pub link: String,
+    /// The core's number of the claim (from 1; 0 in older records).
+    #[serde(default)]
+    pub claim: u32,
+    /// `GET`, `HEAD`, or `GET range`.
+    #[serde(default)]
+    pub method: String,
+    /// Whether the copy carried the gift's identifier.
+    #[serde(default)]
+    pub marked: bool,
 }
 
 /// The whole data set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Db {
+    /// Version of the records ([`Db::VERSION`]); 0 before versions existed.
+    #[serde(default)]
+    pub version: u32,
     /// Accounts.
     #[serde(default)]
     pub accounts: Vec<Account>,
@@ -480,12 +715,56 @@ pub struct Db {
     /// LCEN content-creation log.
     #[serde(default)]
     pub content_log: Vec<ContentEvent>,
-    /// Delivery log.
+    /// Mails waiting to be sent.
     #[serde(default)]
+    pub outbox: Vec<OutboxMail>,
+    /// Counter behind [`OutboxMail::id`].
+    #[serde(default)]
+    pub mail_seq: u64,
+    /// Notices the operator was not mailed about one by one (see the hourly limit).
+    #[serde(default)]
+    pub unannounced_notices: u32,
+    /// Delivery log. Not part of the snapshot: the store appends each record to its own
+    /// file, so that a download does not rewrite everything.
+    #[serde(default, skip_serializing)]
     pub deliveries: Vec<DeliveryEvent>,
 }
 
 impl Db {
+    /// The present version of the records.
+    pub const VERSION: u32 = 2;
+
+    /// Brings the records of an older version to the present form; `true` if anything was
+    /// changed (the caller then saves them). See the module documentation.
+    pub fn migrate(&mut self, now: i64) -> bool {
+        if self.version >= Self::VERSION {
+            return false;
+        }
+        // Texts typed by third parties could quote the code printed on a card.
+        for notice in &mut self.notices {
+            notice.location = crate::codes::mask(&notice.location);
+            notice.explanation = crate::codes::mask(&notice.explanation);
+        }
+        for appeal in &mut self.appeals {
+            appeal.text = crate::codes::mask(&appeal.text);
+        }
+        for gift in self.gifts.iter_mut().filter(|g| !matches!(g.state, GiftState::Pending { .. }))
+        {
+            gift.giver_name = None;
+            gift.message = None;
+        }
+        // The older version erased a file as soon as its book was removed.
+        for book in self.books.iter_mut().filter(|b| b.removed.is_some()) {
+            book.erased_at = book.erased_at.or(book.removed_at).or(Some(now));
+        }
+        // Inactivity counts from the first start that measures it.
+        for account in &mut self.accounts {
+            account.last_seen_at = account.last_seen_at.max(now);
+        }
+        self.version = Self::VERSION;
+        true
+    }
+
     /// The account with this id.
     #[must_use]
     pub fn account(&self, id: &str) -> Option<&Account> {
@@ -509,263 +788,47 @@ impl Db {
         self.gifts.iter().find(|g| g.id == id)
     }
 
-    /// Whether a hash or ISBN is blocked.
+    /// The entry that blocks a file hash or an ISBN-13 (as such or by its prefix).
     #[must_use]
     pub fn blocked(&self, kind: BlockKind, value: &str) -> Option<&BlockEntry> {
-        self.blocklist.iter().find(|e| e.kind == kind && e.value == value)
+        self.blocklist.iter().find(|e| {
+            (e.kind == kind && e.value == value)
+                || (kind == BlockKind::Isbn
+                    && e.kind == BlockKind::IsbnPrefix
+                    && !e.value.is_empty()
+                    && value.starts_with(e.value.as_str()))
+        })
     }
 
-    /// Bytes of live files of an account.
+    /// Puts a mail in the outbox.
+    pub(crate) fn push_mail(
+        &mut self,
+        mail: crate::mail::OutgoingMail,
+        now: i64,
+        statement_for: Option<(String, String)>,
+    ) {
+        self.mail_seq += 1;
+        self.outbox.push(OutboxMail {
+            id: format!("m_{}", self.mail_seq),
+            to: mail.to,
+            subject: mail.subject,
+            text: mail.text,
+            created_at: now,
+            attempts: 0,
+            next_at: now,
+            statement_for,
+        });
+    }
+
+    /// Bytes of the files kept for an account (or for all).
     #[must_use]
     pub fn used_bytes(&self, account_id: Option<&str>) -> u64 {
         // A file uploaded twice by the same account is stored once but counted twice:
         // simple, and errs on the safe side.
         self.books
             .iter()
-            .filter(|b| b.is_live() && account_id.is_none_or(|id| b.account_id == id))
+            .filter(|b| b.keeps_file() && account_id.is_none_or(|id| b.account_id == id))
             .map(|b| b.size_bytes)
             .sum()
-    }
-}
-
-/// A stored file.
-#[derive(Debug, Clone)]
-pub enum Blob {
-    /// In memory (tests).
-    Memory(Arc<Vec<u8>>),
-    /// On disk.
-    File {
-        /// Where.
-        path: PathBuf,
-        /// Length.
-        len: u64,
-    },
-}
-
-impl Blob {
-    /// Length in bytes.
-    #[must_use]
-    pub fn len(&self) -> u64 {
-        match self {
-            Self::Memory(bytes) => u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-            Self::File { len, .. } => *len,
-        }
-    }
-
-    /// Whether it is empty.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-}
-
-/// Where records and files live.
-pub trait Store: Send + Sync + 'static {
-    /// Loads the data set (empty on first start).
-    ///
-    /// # Errors
-    /// When the snapshot is unreadable or corrupt.
-    fn load(&self) -> Result<Db, StoreError>;
-
-    /// Persists the data set.
-    ///
-    /// # Errors
-    /// When it cannot be written.
-    fn save(&self, db: &Db) -> Result<(), StoreError>;
-
-    /// Stores a file under its SHA-256. Idempotent.
-    ///
-    /// # Errors
-    /// [`StoreError::InvalidBlobName`] or an I/O failure.
-    fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError>;
-
-    /// Opens a stored file.
-    ///
-    /// # Errors
-    /// [`StoreError::InvalidBlobName`] or an I/O failure.
-    fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError>;
-
-    /// Deletes a stored file (missing is fine).
-    ///
-    /// # Errors
-    /// [`StoreError::InvalidBlobName`] or an I/O failure.
-    fn delete_blob(&self, sha256: &str) -> Result<(), StoreError>;
-}
-
-fn check_blob_name(sha256: &str) -> Result<(), StoreError> {
-    if sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        Ok(())
-    } else {
-        Err(StoreError::InvalidBlobName)
-    }
-}
-
-/// Everything in memory (tests and demos).
-#[derive(Debug, Default)]
-pub struct MemoryStore {
-    blobs: Mutex<HashMap<String, Arc<Vec<u8>>>>,
-}
-
-impl MemoryStore {
-    /// An empty store.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn blobs(&self) -> MutexGuard<'_, HashMap<String, Arc<Vec<u8>>>> {
-        self.blobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Hashes of the stored files (for tests).
-    #[must_use]
-    pub fn blob_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.blobs().keys().cloned().collect();
-        names.sort();
-        names
-    }
-}
-
-impl Store for MemoryStore {
-    fn load(&self) -> Result<Db, StoreError> {
-        Ok(Db::default())
-    }
-
-    fn save(&self, _db: &Db) -> Result<(), StoreError> {
-        Ok(())
-    }
-
-    fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
-        check_blob_name(sha256)?;
-        self.blobs().entry(sha256.to_owned()).or_insert_with(|| Arc::new(bytes.to_vec()));
-        Ok(())
-    }
-
-    fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError> {
-        check_blob_name(sha256)?;
-        Ok(self.blobs().get(sha256).cloned().map(Blob::Memory))
-    }
-
-    fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
-        check_blob_name(sha256)?;
-        self.blobs().remove(sha256);
-        Ok(())
-    }
-}
-
-/// `db.json` and `files/<sha256>` under a directory.
-#[derive(Debug)]
-pub struct FileStore {
-    dir: PathBuf,
-}
-
-fn io_error(path: &Path, error: &std::io::Error) -> StoreError {
-    StoreError::Io { path: path.display().to_string(), message: error.to_string() }
-}
-
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, bytes).map_err(|e| io_error(&temporary, &e))?;
-    std::fs::rename(&temporary, path).map_err(|e| io_error(path, &e))
-}
-
-impl FileStore {
-    /// Opens (creating if needed) the data directory.
-    ///
-    /// # Errors
-    /// When the directories cannot be created.
-    pub fn open(dir: impl Into<PathBuf>) -> Result<Self, StoreError> {
-        let dir = dir.into();
-        let files = dir.join("files");
-        std::fs::create_dir_all(&files).map_err(|e| io_error(&files, &e))?;
-        Ok(Self { dir })
-    }
-
-    /// The data directory.
-    #[must_use]
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-
-    fn blob_path(&self, sha256: &str) -> Result<PathBuf, StoreError> {
-        check_blob_name(sha256)?;
-        Ok(self.dir.join("files").join(sha256))
-    }
-}
-
-impl Store for FileStore {
-    fn load(&self) -> Result<Db, StoreError> {
-        let path = self.dir.join("db.json");
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| StoreError::Corrupt(format!("{}: {e}", path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Db::default()),
-            Err(e) => Err(io_error(&path, &e)),
-        }
-    }
-
-    fn save(&self, db: &Db) -> Result<(), StoreError> {
-        let bytes = serde_json::to_vec(db).map_err(|e| StoreError::Corrupt(e.to_string()))?;
-        write_atomically(&self.dir.join("db.json"), &bytes)
-    }
-
-    fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
-        let path = self.blob_path(sha256)?;
-        if path.is_file() {
-            return Ok(());
-        }
-        write_atomically(&path, bytes)
-    }
-
-    fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError> {
-        let path = self.blob_path(sha256)?;
-        match std::fs::metadata(&path) {
-            Ok(meta) if meta.is_file() => Ok(Some(Blob::File { len: meta.len(), path })),
-            Ok(_) => Ok(None),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io_error(&path, &e)),
-        }
-    }
-
-    fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
-        let path = self.blob_path(sha256)?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(io_error(&path, &e)),
-        }
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn file_store_round_trips_and_refuses_odd_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = FileStore::open(dir.path()).unwrap();
-        assert_eq!(store.load().unwrap(), Db::default());
-        let mut db = Db::default();
-        db.blocklist.push(BlockEntry {
-            kind: BlockKind::Isbn,
-            value: "9782070360024".to_owned(),
-            added_at: 1,
-            notice_id: "n_1".to_owned(),
-        });
-        store.save(&db).unwrap();
-        assert_eq!(store.load().unwrap(), db);
-        let hash = crate::crypto::sha256_hex(b"book");
-        store.put_blob(&hash, b"book").unwrap();
-        assert_eq!(store.open_blob(&hash).unwrap().unwrap().len(), 4);
-        store.delete_blob(&hash).unwrap();
-        assert!(store.open_blob(&hash).unwrap().is_none());
-        store.delete_blob(&hash).unwrap();
-        for bad in ["../db.json", "", "ABC", &"g".repeat(64), &hash.to_uppercase()] {
-            assert_eq!(store.put_blob(bad, b"x"), Err(StoreError::InvalidBlobName), "{bad}");
-        }
-        std::fs::write(dir.path().join("db.json"), b"{not json").unwrap();
-        assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
     }
 }

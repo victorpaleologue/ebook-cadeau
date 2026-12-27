@@ -1,18 +1,19 @@
 //! The shared state of the service: configuration, records, the core client, the mailer,
 //! the in-memory download links and the rate limits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
+use ebc_partner::{CoreInbox, hex, hmac_sha256};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::clock::{Clock, Entropy, EntropyError, OsEntropy, SystemClock};
 use crate::config::Config;
 use crate::core::{CoreClient, CoreError};
-use crate::crypto;
 use crate::mail::{Mailer, MemoryMailer, NoMailer, SmtpMailer};
-use crate::store::{Db, MemoryStore, Store, StoreError};
+use crate::store::{Account, Db, DeliveryEvent, MemoryStore, Store, StoreError};
 
 /// A problem that stops the service from starting.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,10 +44,18 @@ impl From<std::io::Error> for ShelfError {
 pub(crate) struct Link {
     pub(crate) gift_id: String,
     pub(crate) book_id: String,
+    /// The served file: the uploaded one, or this gift's marked copy.
     pub(crate) sha256: String,
+    /// Whether the served file is a marked copy, deleted with its last link.
+    pub(crate) marked: bool,
+    pub(crate) claim: u32,
     pub(crate) file_name: String,
     pub(crate) media_type: &'static str,
     pub(crate) expires_at: i64,
+    /// Requests answered so far.
+    pub(crate) requests: u32,
+    /// Client networks already written in the delivery log for this link.
+    pub(crate) seen: Vec<String>,
 }
 
 /// Fixed-window counters keyed by client, address or account.
@@ -80,15 +89,80 @@ impl Counters {
         entry.1 += 1;
         Ok(())
     }
+}
 
-    /// Whether `key` already spent its budget (without counting anything).
-    pub(crate) fn spent(&self, key: &str, limit: u32, window: i64, now: i64) -> Option<i64> {
-        if limit == 0 {
-            return None;
+/// Things being worked on, so that two tasks do not send the same mail or tell the core
+/// the same thing twice.
+#[derive(Debug, Default)]
+pub(crate) struct Busy(Mutex<HashSet<String>>);
+
+/// Releases its key when dropped, also when the task is cancelled.
+pub(crate) struct BusyGuard<'a>(&'a Busy, String);
+
+impl Busy {
+    fn set(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Takes `key`, unless somebody else has it.
+    pub(crate) fn take(&self, key: &str) -> Option<BusyGuard<'_>> {
+        self.set().insert(key.to_owned()).then(|| BusyGuard(self, key.to_owned()))
+    }
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set().remove(&self.1);
+    }
+}
+
+/// Uploads one account may have waiting or running.
+const UPLOADS_IN_LINE: u32 = 8;
+
+/// One upload at a time per account, the others in line.
+#[derive(Debug, Default)]
+pub(crate) struct UploadLine(Mutex<HashMap<String, (Arc<Semaphore>, u32)>>);
+
+/// A place in the line; leaves it when dropped.
+pub(crate) struct UploadPlace<'a> {
+    line: &'a UploadLine,
+    account: String,
+    permit: Option<OwnedSemaphorePermit>,
+}
+
+impl UploadLine {
+    fn map(&self) -> MutexGuard<'_, HashMap<String, (Arc<Semaphore>, u32)>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Waits for the account's turn; `None` when too many are waiting already.
+    pub(crate) async fn enter(&self, account: &str) -> Option<UploadPlace<'_>> {
+        let turn = {
+            let mut map = self.map();
+            let entry =
+                map.entry(account.to_owned()).or_insert_with(|| (Arc::new(Semaphore::new(1)), 0));
+            if entry.1 >= UPLOADS_IN_LINE {
+                return None;
+            }
+            entry.1 += 1;
+            Arc::clone(&entry.0)
+        };
+        let mut place = UploadPlace { line: self, account: account.to_owned(), permit: None };
+        place.permit = Some(turn.acquire_owned().await.ok()?);
+        Some(place)
+    }
+}
+
+impl Drop for UploadPlace<'_> {
+    fn drop(&mut self) {
+        self.permit = None;
+        let mut map = self.line.map();
+        if let Some(entry) = map.get_mut(&self.account) {
+            entry.1 = entry.1.saturating_sub(1);
+            if entry.1 == 0 {
+                map.remove(&self.account);
+            }
         }
-        let map = self.map();
-        let (start, count) = map.get(key)?;
-        (now - start < window && *count >= limit).then(|| (start + window - now).max(1))
     }
 }
 
@@ -102,9 +176,23 @@ pub struct Inner {
     pub(crate) entropy: Arc<dyn Entropy>,
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) core: CoreClient,
+    /// Checks the core's link requests (signature, window, single use).
+    pub(crate) inbox: CoreInbox,
     links: Mutex<HashMap<String, Link>>,
     pub(crate) counters: Counters,
-    pub(crate) uploads: Semaphore,
+    /// Uploads read and checked at once.
+    pub(crate) uploads: Arc<Semaphore>,
+    pub(crate) upload_line: UploadLine,
+    /// Marked copies made at once.
+    pub(crate) marking: Semaphore,
+    pub(crate) busy: Busy,
+    /// Whether the last write succeeded, and when the disk was last probed.
+    storage_ok: AtomicBool,
+    probed_at: AtomicI64,
+    /// When the delivery log was last rewritten.
+    pub(crate) log_purged_at: AtomicI64,
+    /// Whether the operator was warned about an undeclared reverse proxy.
+    pub(crate) proxy_warned: AtomicBool,
 }
 
 impl std::fmt::Debug for Inner {
@@ -176,35 +264,88 @@ impl AppStateBuilder {
     /// records cannot be read, [`ShelfError::Core`] when the HTTP client cannot be built.
     pub fn build(self) -> Result<AppState, ShelfError> {
         let config = self.config;
-        if config.secret.chars().count() < 16 {
-            return Err(ShelfError::Config("EBC_SHELF_SECRET: at least 16 characters".to_owned()));
-        }
+        config.check().map_err(|e| ShelfError::Config(e.to_string()))?;
         let store = self.store.unwrap_or_else(|| Arc::new(MemoryStore::new()));
-        let db = store.load().map_err(|e| ShelfError::Storage(e.to_string()))?;
+        let clock = self.clock.unwrap_or_else(|| Arc::new(SystemClock));
+        let entropy: Arc<dyn Entropy> = self.entropy.unwrap_or_else(|| Arc::new(OsEntropy));
+        let storage = |e: StoreError| ShelfError::Storage(e.to_string());
+        let mut db = store.load().map_err(storage)?;
+        prepare(&mut db, store.as_ref(), &config, clock.now_unix()).map_err(storage)?;
         let timeout = Duration::from_millis(config.outbound_timeout_ms.max(1));
-        let core =
-            CoreClient::new(&config.core_url, &config.partner_id, &config.partner_secret, timeout)
-                .map_err(|e| ShelfError::Core(e.to_string()))?;
+        let wrong = |e: crate::config::ConfigError| ShelfError::Config(e.to_string());
+        let core = CoreClient::new(
+            &config.core_url,
+            &config.core_public_url,
+            &config.partner_id,
+            config.signer().map_err(wrong)?,
+            Arc::clone(&entropy),
+            timeout,
+        )
+        .map_err(|e| ShelfError::Core(e.to_string()))?;
+        let inbox = CoreInbox::new(
+            &config.partner_id,
+            &config.public_url,
+            config.keyring().map_err(wrong)?,
+        )
+        .map_err(|e| ShelfError::Config(e.to_string()))?;
         let mailer: Arc<dyn Mailer> = match (self.mailer, &config.smtp_url) {
             (Some(mailer), _) => mailer,
             (None, Some(url)) => Arc::new(SmtpMailer::new(url, &config.mail_from, timeout)),
             (None, None) => Arc::new(NoMailer),
         };
-        let uploads =
-            Semaphore::new(usize::try_from(config.max_concurrent_uploads.max(1)).unwrap_or(1));
+        let uploads = Arc::new(Semaphore::new(
+            usize::try_from(config.max_concurrent_uploads.max(1)).unwrap_or(1),
+        ));
         Ok(AppState(Arc::new(Inner {
             config,
             store,
             db: Mutex::new(db),
-            clock: self.clock.unwrap_or_else(|| Arc::new(SystemClock)),
-            entropy: self.entropy.unwrap_or_else(|| Arc::new(OsEntropy)),
+            clock,
+            entropy,
             mailer,
             core,
+            inbox,
             links: Mutex::new(HashMap::new()),
             counters: Counters::default(),
             uploads,
+            upload_line: UploadLine::default(),
+            marking: Semaphore::new(2),
+            busy: Busy::default(),
+            storage_ok: AtomicBool::new(true),
+            probed_at: AtomicI64::new(i64::MIN),
+            log_purged_at: AtomicI64::new(i64::MIN),
+            proxy_warned: AtomicBool::new(false),
         })))
     }
+}
+
+/// Brings loaded records to the present form and the store in line with them: migrates
+/// (which scrubs what older versions kept, see [`Db::migrate`]), frees the operator's
+/// account from a sanction, deletes files no record uses.
+fn prepare(db: &mut Db, store: &dyn Store, config: &Config, now: i64) -> Result<(), StoreError> {
+    let old_log = db.version < Db::VERSION && !db.deliveries.is_empty();
+    let mut changed = db.migrate(now);
+    for account in db.accounts.iter_mut().filter(|a| a.email == config.operator_email) {
+        // The operator moderates: were the account closed, nobody could any more.
+        if account.status != crate::store::AccountStatus::Active {
+            tracing::warn!("the operator's account was suspended or closed; reopened");
+            account.status = crate::store::AccountStatus::Active;
+            changed = true;
+        }
+    }
+    if old_log {
+        store.replace_deliveries(&db.deliveries)?;
+    }
+    if changed {
+        store.save(db)?;
+    }
+    for name in store.blob_names()? {
+        if !db.books.iter().any(|b| b.keeps_file() && b.sha256 == name) {
+            tracing::info!("a stored file no record uses was deleted");
+            store.delete_blob(&name)?;
+        }
+    }
+    Ok(())
 }
 
 /// Why a write failed.
@@ -250,7 +391,7 @@ impl AppState {
     pub(crate) fn random_hex(&self, n: usize) -> Result<String, EntropyError> {
         let mut bytes = vec![0u8; n];
         self.entropy.fill(&mut bytes)?;
-        Ok(crypto::hex(&bytes))
+        Ok(hex(&bytes))
     }
 
     /// A new record id: `prefix` + 16 hex digits.
@@ -274,51 +415,167 @@ impl AppState {
     }
 
     /// Changes the records: `f` works on a copy, which is persisted and then replaces the
-    /// records; if `f` refuses or the store fails, nothing changes.
+    /// records; if `f` refuses or the store fails, nothing changes. `f` does not see the
+    /// delivery log ([`AppState::append_delivery`], [`AppState::rewrite_deliveries`]).
     pub(crate) fn write<T, E>(
         &self,
         f: impl FnOnce(&mut Db) -> Result<T, E>,
     ) -> Result<T, WriteError<E>> {
         let mut db = self.db();
+        let deliveries = std::mem::take(&mut db.deliveries);
         let mut copy = db.clone();
-        let value = f(&mut copy).map_err(WriteError::Refused)?;
-        self.store.save(&copy).map_err(WriteError::Storage)?;
-        *db = copy;
-        Ok(value)
+        let result = f(&mut copy).map_err(WriteError::Refused).and_then(|value| {
+            let saved = self.store.save(&copy);
+            self.storage_ok.store(saved.is_ok(), Ordering::Relaxed);
+            saved.map(|()| value).map_err(WriteError::Storage)
+        });
+        if result.is_ok() {
+            *db = copy;
+        }
+        db.deliveries = deliveries;
+        result
     }
 
-    /// Records a download link (pruning expired ones).
+    /// Adds a record to the delivery log.
+    pub(crate) fn append_delivery(&self, event: DeliveryEvent) -> Result<(), StoreError> {
+        let mut db = self.db();
+        self.store.append_delivery(&event)?;
+        db.deliveries.push(event);
+        Ok(())
+    }
+
+    /// Changes the delivery log; rewrites it only if `f` says that something changed.
+    pub(crate) fn rewrite_deliveries(
+        &self,
+        f: impl FnOnce(&mut Vec<DeliveryEvent>) -> usize,
+    ) -> Result<usize, StoreError> {
+        let mut db = self.db();
+        let mut copy = db.deliveries.clone();
+        let changed = f(&mut copy);
+        if changed > 0 {
+            self.store.replace_deliveries(&copy)?;
+            db.deliveries = copy;
+        }
+        Ok(changed)
+    }
+
+    /// Whether the shelf can store things: the last write succeeded, and a small probe
+    /// does (at most one every 30 seconds).
+    pub(crate) fn storage_works(&self) -> bool {
+        let now = self.now();
+        let last = self.probed_at.load(Ordering::Relaxed);
+        if now.saturating_sub(last) >= 30 || !self.storage_ok.load(Ordering::Relaxed) {
+            self.probed_at.store(now, Ordering::Relaxed);
+            let probe = self.store.probe();
+            if let Err(error) = &probe {
+                tracing::error!(%error, "the data directory cannot be written");
+            }
+            self.storage_ok.store(probe.is_ok(), Ordering::Relaxed);
+        }
+        self.storage_ok.load(Ordering::Relaxed)
+    }
+
+    /// A keyed value for `purpose` (form tokens, decision links, pseudonyms): each purpose
+    /// has its own label.
+    pub(crate) fn keyed(&self, purpose: &str, text: &str) -> String {
+        hex(&hmac_sha256(self.config.secret.as_bytes(), format!("{purpose}.{text}").as_bytes()))
+    }
+
+    /// The pseudonym of a client network.
+    pub(crate) fn pseudonym(&self, client_network: &str) -> String {
+        self.keyed("client", client_network)[..16].to_owned()
+    }
+
+    /// Whether this is the operator's account. Decided by the configuration on every
+    /// request, never by the records: a former operator has no rights left.
+    pub(crate) fn is_operator(&self, account: &Account) -> bool {
+        !account.email.is_empty() && account.email == self.config.operator_email
+    }
+
+    fn links(&self) -> MutexGuard<'_, HashMap<String, Link>> {
+        self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Drops the links `keep` refuses, with the marked copies no other link uses.
+    fn retain_links(&self, keep: impl Fn(&Link) -> bool) {
+        let mut copies: Vec<String> = Vec::new();
+        self.links().retain(|_, link| {
+            let kept = keep(link);
+            if !kept && link.marked {
+                copies.push(link.sha256.clone());
+            }
+            kept
+        });
+        for sha in copies {
+            self.delete_blob_if_unused(&sha);
+        }
+    }
+
+    /// Deletes a stored file unless a book or a link still needs it.
+    pub(crate) fn delete_blob_if_unused(&self, sha256: &str) {
+        let used = self.links().values().any(|l| l.marked && l.sha256 == sha256)
+            || self.read(|db| db.books.iter().any(|b| b.keeps_file() && b.sha256 == sha256));
+        if !used && let Err(error) = self.store.delete_blob(sha256) {
+            tracing::error!(%error, "cannot delete a stored file");
+        }
+    }
+
+    /// Records a download link.
     pub(crate) fn add_link(&self, token_hash: String, link: Link) {
-        let now = self.now();
-        let mut links = self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        links.retain(|_, l| l.expires_at > now);
-        links.insert(token_hash, link);
+        self.links().insert(token_hash, link);
+        self.drop_expired_links();
     }
 
-    /// The live link behind `token_hash`.
-    pub(crate) fn link(&self, token_hash: &str) -> Option<Link> {
+    /// Forgets expired links.
+    pub(crate) fn drop_expired_links(&self) {
         let now = self.now();
-        let links = self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        links.get(token_hash).filter(|l| l.expires_at > now).cloned()
+        self.retain_links(|l| l.expires_at > now);
     }
 
-    /// Forgets every link to the files of these books (takedown, deletion).
+    /// The live link behind `token_hash`, one request being counted, and whether this
+    /// `client` network is new to it.
+    pub(crate) fn use_link(
+        &self,
+        token_hash: &str,
+        file_name: &str,
+        client: &str,
+    ) -> Option<(Link, bool)> {
+        let now = self.now();
+        let mut links = self.links();
+        let link =
+            links.get_mut(token_hash).filter(|l| l.expires_at > now && l.file_name == file_name)?;
+        link.requests = link.requests.saturating_add(1);
+        let new = !link.seen.iter().any(|c| c == client) && link.seen.len() < 20;
+        if new {
+            link.seen.push(client.to_owned());
+        }
+        Some((link.clone(), new))
+    }
+
+    /// The marked copy already made for a gift that still has a link.
+    pub(crate) fn marked_copy(&self, gift_id: &str) -> Option<String> {
+        let now = self.now();
+        self.links()
+            .values()
+            .find(|l| l.marked && l.gift_id == gift_id && l.expires_at > now)
+            .map(|l| l.sha256.clone())
+    }
+
+    /// Forgets every link to these books (takedown, deletion).
     pub(crate) fn drop_links_of(&self, book_ids: &[String]) {
-        let mut links = self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        links.retain(|_, l| !book_ids.contains(&l.book_id));
+        self.retain_links(|l| !book_ids.contains(&l.book_id));
+    }
+
+    /// Forgets every link of one gift (cancellation).
+    pub(crate) fn drop_links_of_gift(&self, gift_id: &str) {
+        self.retain_links(|l| l.gift_id != gift_id);
     }
 
     /// Number of live download links (tests).
     #[must_use]
     pub fn live_links(&self) -> usize {
         let now = self.now();
-        let links = self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        links.values().filter(|l| l.expires_at > now).count()
-    }
-
-    /// The core client.
-    pub(crate) fn core(&self) -> &CoreClient {
-        &self.core
+        self.links().values().filter(|l| l.expires_at > now).count()
     }
 }
 

@@ -8,16 +8,69 @@ use axum::http::header::{self, HeaderValue};
 use axum::response::Response;
 use serde::Deserialize;
 
-use super::{Visitor, bad_form, page, see_other, server_error, session_cookie_name, too_many};
+use ebc_partner::ct_eq;
+
+use super::{
+    Visitor, bad_form, page, see_other, server_error, session_cookie_name, too_many,
+    visit_cookie_name,
+};
 use crate::pages;
 use crate::service::LoginRequest;
 use crate::state::AppState;
 use crate::text::{S, s};
 
+/// How long a sign-in form stays usable.
+const VISIT_SECONDS: u32 = 3_600;
+
+/// Renders a sign-in page with its form token. Nobody is signed in yet, so the token is
+/// bound to a random cookie of its own: a form on another site has neither.
+fn with_visit(
+    state: &AppState,
+    visitor: &Visitor,
+    status: StatusCode,
+    render: impl FnOnce(&str) -> String,
+) -> Response {
+    let Some(visit) = visitor.visit.clone().or_else(|| state.random_hex(32).ok()) else {
+        return server_error(state, visitor);
+    };
+    let mut response = page(status, render(&state.visit_token(&visit)));
+    let secure = if state.config.is_https() { "; Secure" } else { "" };
+    if let Ok(value) = HeaderValue::from_str(&format!(
+        "{}={visit}; Path=/; HttpOnly; SameSite=Strict; Max-Age={VISIT_SECONDS}{secure}",
+        visit_cookie_name(state)
+    )) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+    response
+}
+
+/// Whether the form comes from a page this browser got from the shelf.
+fn visit_ok(state: &AppState, visitor: &Visitor, token: Option<&str>) -> bool {
+    match (&visitor.visit, token) {
+        (Some(visit), Some(token)) => ct_eq(state.visit_token(visit).as_bytes(), token.as_bytes()),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct EmailForm {
     #[serde(default)]
     email: String,
+    #[serde(default)]
+    csrf: Option<String>,
+}
+
+fn sign_in_form(
+    state: &AppState,
+    visitor: &Visitor,
+    status: StatusCode,
+    error: Option<S>,
+    email: &str,
+) -> Response {
+    let error = error.map(|e| s(visitor.locale, e));
+    with_visit(state, visitor, status, |token| {
+        pages::sign_in(visitor.chrome(state), error, email, token)
+    })
 }
 
 /// `GET /connexion`.
@@ -25,7 +78,7 @@ pub(crate) async fn sign_in_page(State(state): State<AppState>, visitor: Visitor
     if visitor.account.is_some() {
         return see_other("/compte");
     }
-    page(StatusCode::OK, pages::sign_in(visitor.chrome(&state), None, ""))
+    sign_in_form(&state, &visitor, StatusCode::OK, None, "")
 }
 
 /// `POST /connexion`: sends a link (same answer whether or not the address has an
@@ -35,21 +88,21 @@ pub(crate) async fn sign_in(
     visitor: Visitor,
     Form(form): Form<EmailForm>,
 ) -> Response {
-    let locale = visitor.locale;
-    match state.request_login(&form.email, locale, &visitor.client).await {
+    if !visit_ok(&state, &visitor, form.csrf.as_deref()) {
+        let status = StatusCode::FORBIDDEN;
+        return sign_in_form(&state, &visitor, status, Some(S::BadForm), &form.email);
+    }
+    let again =
+        |status, error, email: &str| sign_in_form(&state, &visitor, status, Some(error), email);
+    match state.request_login(&form.email, visitor.locale, &visitor.client).await {
         LoginRequest::Sent => page(StatusCode::OK, pages::link_sent(visitor.chrome(&state))),
-        LoginRequest::Closed => page(
-            StatusCode::FORBIDDEN,
-            pages::sign_in(visitor.chrome(&state), Some(s(locale, S::SignupClosed)), ""),
-        ),
-        LoginRequest::Invalid => page(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            pages::sign_in(visitor.chrome(&state), Some(s(locale, S::InvalidEmail)), &form.email),
-        ),
-        LoginRequest::MailFailed => page(
-            StatusCode::SERVICE_UNAVAILABLE,
-            pages::sign_in(visitor.chrome(&state), Some(s(locale, S::MailFailed)), &form.email),
-        ),
+        LoginRequest::Closed => again(StatusCode::FORBIDDEN, S::SignupClosed, ""),
+        LoginRequest::Invalid => {
+            again(StatusCode::UNPROCESSABLE_ENTITY, S::InvalidEmail, &form.email)
+        }
+        LoginRequest::MailFailed => {
+            again(StatusCode::SERVICE_UNAVAILABLE, S::MailFailed, &form.email)
+        }
         LoginRequest::TooMany(wait) => too_many(&state, &visitor, wait),
         LoginRequest::Internal => server_error(&state, &visitor),
     }
@@ -83,10 +136,9 @@ pub(crate) async fn confirm_page(
         return link_invalid(&state, &visitor);
     }
     match state.login_token(&token) {
-        Some(login) => page(
-            StatusCode::OK,
-            pages::confirm_sign_in(visitor.chrome(&state), &token, &login.email),
-        ),
+        Some(login) => with_visit(&state, &visitor, StatusCode::OK, |csrf| {
+            pages::confirm_sign_in(visitor.chrome(&state), &token, &login.email, csrf)
+        }),
         None => link_invalid(&state, &visitor),
     }
 }
@@ -97,11 +149,17 @@ pub(crate) async fn confirm(
     State(state): State<AppState>,
     visitor: Visitor,
     Path(token): Path<String>,
+    Form(form): Form<CsrfForm>,
 ) -> Response {
     if !plausible(&token) {
         return link_invalid(&state, &visitor);
     }
-    let session = match state.consume_login(&token) {
+    // Without this, a page on another site could sign its visitors in to somebody else's
+    // account, where they would then type their identity and upload their books.
+    if !visit_ok(&state, &visitor, form.csrf.as_deref()) {
+        return bad_form(&state, &visitor);
+    }
+    let session = match state.consume_login(&token, &visitor.client) {
         Ok(Some(session)) => session,
         Ok(None) => return link_invalid(&state, &visitor),
         Err(error) => {

@@ -1,18 +1,21 @@
-//! The client of the core's partner API (`docs/api.md` §4): every request is signed
-//! (§4.1), creations carry an `Idempotency-Key`, nothing follows redirects, every answer
-//! is read with a size cap. Signed URLs are never logged.
+//! The client of the core's partner API (`docs/api.md` §4): every request is signed with
+//! `ebc-partner` (a fresh nonce each), creations carry an `Idempotency-Key`, nothing
+//! follows redirects, every answer is read with a size cap. Failures are described by
+//! their kind; an answer that holds a code is never logged.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use ebc_partner::{Purpose, Request, Signer, audience_of};
 use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::crypto;
+use crate::clock::Entropy;
 
 /// Largest JSON answer read from the core.
 const MAX_JSON_BYTES: usize = 1 << 20;
 /// Largest card PDF read from the core.
-const MAX_PDF_BYTES: usize = 64 << 20;
+const MAX_PDF_BYTES: u64 = 64 << 20;
 
 /// A failed call to the core.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -93,8 +96,9 @@ pub struct NewGift {
     pub delivery: Delivery,
 }
 
-/// The core's answer to a creation or a reissue.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+/// The core's answer to a creation, a reissue, or a request to show the code again. It is
+/// passed to the page that asked and never stored; `Debug` hides it.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 pub struct IssuedCode {
     /// Gift id (creation only).
     #[serde(default)]
@@ -103,6 +107,19 @@ pub struct IssuedCode {
     pub code_display: String,
     /// Claim URL.
     pub claim_url: String,
+}
+
+impl std::fmt::Debug for IssuedCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IssuedCode").field("id", &self.id).finish_non_exhaustive()
+    }
+}
+
+/// `POST /api/partner/v1/lookup`: the gift behind a code.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct FoundGift {
+    /// The core's gift id.
+    pub id: String,
 }
 
 /// `GET /api/partner/v1/gifts/{id}`.
@@ -115,38 +132,58 @@ pub struct CoreGiftStatus {
     pub downloads: Option<u64>,
 }
 
-/// A card PDF and the composer's warnings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A card PDF on its way from the core, and the composer's warnings. The bytes are passed
+/// on as they arrive (at most 64 MiB): the shelf keeps no copy.
+#[derive(Debug)]
 pub struct Card {
     /// The PDF.
-    pub pdf: Vec<u8>,
+    pub pdf: axum::body::Body,
+    /// Its length, when the core announced it.
+    pub length: Option<u64>,
     /// `X-EBC-Card-Warnings`, when present.
     pub warnings: Option<String>,
 }
 
-/// The partner-API client.
-#[derive(Debug, Clone)]
+/// The partner-API client. `Debug` shows no key.
+#[derive(Clone)]
 pub struct CoreClient {
     http: reqwest::Client,
     base: Url,
+    audience: String,
     partner_id: String,
-    secret: String,
+    signer: Arc<Signer>,
+    entropy: Arc<dyn Entropy>,
+}
+
+impl std::fmt::Debug for CoreClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreClient")
+            .field("base", &self.base.as_str())
+            .field("partner_id", &self.partner_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl CoreClient {
-    /// A client of the core at `base` (e.g. `https://ebk.example`).
+    /// A client that connects to the core at `base` and signs for its public address
+    /// `public_url` (they differ when both services run behind one proxy).
     ///
     /// # Errors
     /// [`CoreError::Decode`] for an unusable URL, [`CoreError::Transport`] when the HTTP
     /// client cannot be built.
     pub fn new(
         base: &str,
+        public_url: &str,
         partner_id: &str,
-        secret: &str,
+        signer: Signer,
+        entropy: Arc<dyn Entropy>,
         timeout: Duration,
     ) -> Result<Self, CoreError> {
         // reqwest is built without a bundled TLS provider: install ring once per process.
         // An error only means another component already installed one.
+        // Deprecated for lack of post-quantum key exchange; the alternative needs a C
+        // toolchain, which this workspace excludes.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .timeout(timeout)
@@ -156,7 +193,16 @@ impl CoreClient {
             .build()
             .map_err(|e| CoreError::Transport(e.to_string()))?;
         let base = Url::parse(base).map_err(|e| CoreError::Decode(e.to_string()))?;
-        Ok(Self { http, base, partner_id: partner_id.to_owned(), secret: secret.to_owned() })
+        let audience =
+            audience_of(public_url).ok_or_else(|| CoreError::Decode("no host".to_owned()))?;
+        Ok(Self {
+            http,
+            base,
+            audience,
+            partner_id: partner_id.to_owned(),
+            signer: Arc::new(signer),
+            entropy,
+        })
     }
 
     async fn send(
@@ -169,18 +215,25 @@ impl CoreClient {
     ) -> Result<reqwest::Response, CoreError> {
         let joined = format!("{}{path_and_query}", self.base.as_str().trim_end_matches('/'));
         let url = Url::parse(&joined).map_err(|e| CoreError::Decode(e.to_string()))?;
-        // Sign exactly what goes on the wire.
-        let wire = match url.query() {
-            Some(query) => format!("{}?{query}", url.path()),
-            None => url.path().to_owned(),
-        };
-        let signature = crypto::request_signature(&self.secret, now, method.as_str(), &wire, &body);
-        let mut request = self
-            .http
-            .request(method, url)
-            .header("X-EBC-Partner", &self.partner_id)
-            .header("X-EBC-Timestamp", now.to_string())
-            .header("X-EBC-Signature", signature);
+        // Sign exactly what goes on the wire, for the core's public host.
+        let (_, wire) = Request::target_of(&url);
+        let target = (self.audience.clone(), wire);
+        let mut nonce = [0u8; 16];
+        self.entropy.fill(&mut nonce).map_err(|_| CoreError::Decode("no randomness".to_owned()))?;
+        let unsigned = Request::new(
+            Purpose::PartnerRequest,
+            &self.partner_id,
+            &target,
+            method.as_str(),
+            &body,
+            now,
+            &nonce,
+        );
+        let signed = self.signer.sign(&unsigned).map_err(|e| CoreError::Decode(e.to_string()))?;
+        let mut request = self.http.request(method.clone(), url);
+        for (name, value) in signed.pairs() {
+            request = request.header(name, value);
+        }
         if !body.is_empty() {
             request = request.header(reqwest::header::CONTENT_TYPE, "application/json");
         }
@@ -208,42 +261,83 @@ impl CoreClient {
         Ok(issued)
     }
 
-    /// `POST /api/partner/v1/gifts/{id}/reissue` (a signed `nonce` keeps two reissues
-    /// within one second apart).
+    /// `POST /api/partner/v1/gifts/{id}/reissue`: a new code, the old one is void.
     ///
     /// # Errors
     /// See [`CoreError`].
-    pub async fn reissue(
-        &self,
-        core_id: &str,
-        nonce: &str,
-        now: i64,
-    ) -> Result<IssuedCode, CoreError> {
-        let path = format!("/api/partner/v1/gifts/{}/reissue?nonce={nonce}", segment(core_id)?);
-        let response = self.send(Method::POST, &path, Vec::new(), Some(nonce), now).await?;
-        json(response).await
+    pub async fn reissue(&self, core_id: &str, now: i64) -> Result<IssuedCode, CoreError> {
+        let path = format!("/api/partner/v1/gifts/{}/reissue", segment(core_id)?);
+        json(self.send(Method::POST, &path, Vec::new(), None, now).await?).await
     }
 
-    /// `POST /api/partner/v1/gifts/{id}/cancel`. A gift the core already considers
-    /// cancelled or expired (`409`, `410`) counts as cancelled.
+    /// `GET /api/partner/v1/gifts/{id}/code`: the code of a gift, which the core derives
+    /// again (the shelf does not keep it).
+    ///
+    /// # Errors
+    /// See [`CoreError`].
+    pub async fn code(&self, core_id: &str, now: i64) -> Result<IssuedCode, CoreError> {
+        let path = format!("/api/partner/v1/gifts/{}/code", segment(core_id)?);
+        json(self.send(Method::GET, &path, Vec::new(), None, now).await?).await
+    }
+
+    /// `POST /api/partner/v1/lookup`: which of this shelf's gifts a printed code belongs
+    /// to; `None` when it is not one of them.
+    ///
+    /// # Errors
+    /// See [`CoreError`].
+    pub async fn lookup(&self, code: &str, now: i64) -> Result<Option<FoundGift>, CoreError> {
+        let body = serde_json::to_vec(&serde_json::json!({ "code": code }))
+            .map_err(|e| CoreError::Decode(e.to_string()))?;
+        let response = self.send(Method::POST, "/api/partner/v1/lookup", body, None, now).await?;
+        if matches!(response.status(), StatusCode::NOT_FOUND | StatusCode::GONE) {
+            return match api_error(response).await {
+                // The route itself is missing: an older core.
+                CoreError::Api { code, .. } if code.starts_with("http_") => {
+                    Err(CoreError::Decode("no lookup".to_owned()))
+                }
+                _ => Ok(None),
+            };
+        }
+        json(response).await.map(Some)
+    }
+
+    /// `POST /api/partner/v1/gifts/{id}/{action}` for an action that may be repeated.
+    async fn act(&self, core_id: &str, action: &str, now: i64) -> Result<(), CoreError> {
+        let path = format!("/api/partner/v1/gifts/{}/{action}", segment(core_id)?);
+        let response = self.send(Method::POST, &path, Vec::new(), None, now).await?;
+        if response.status().is_success() { Ok(()) } else { Err(api_error(response).await) }
+    }
+
+    /// `POST …/suspend`: the gift stops until [`CoreClient::resume`].
+    ///
+    /// # Errors
+    /// See [`CoreError`].
+    pub async fn suspend(&self, core_id: &str, now: i64) -> Result<(), CoreError> {
+        self.act(core_id, "suspend", now).await
+    }
+
+    /// `POST …/resume`.
+    ///
+    /// # Errors
+    /// See [`CoreError`].
+    pub async fn resume(&self, core_id: &str, now: i64) -> Result<(), CoreError> {
+        self.act(core_id, "resume", now).await
+    }
+
+    /// `POST …/cancel`: for good. A gift the core already considers cancelled or expired
+    /// (`409`, `410`) counts as cancelled.
     ///
     /// # Errors
     /// See [`CoreError`].
     pub async fn cancel(&self, core_id: &str, now: i64) -> Result<(), CoreError> {
-        let path = format!("/api/partner/v1/gifts/{}/cancel", segment(core_id)?);
-        let response = self.send(Method::POST, &path, Vec::new(), None, now).await?;
-        let status = response.status();
-        if status.is_success() || status == StatusCode::GONE {
-            return Ok(());
-        }
-        let error = api_error(response).await;
-        match &error {
-            CoreError::Api { status: 409, code }
+        match self.act(core_id, "cancel", now).await {
+            Err(CoreError::Api { status: 410, .. }) => Ok(()),
+            Err(CoreError::Api { status: 409, code })
                 if code.contains("cancel") || code.contains("gone") =>
             {
                 Ok(())
             }
-            _ => Err(error),
+            other => other,
         }
     }
 
@@ -271,6 +365,7 @@ impl CoreClient {
             "/api/partner/v1/gifts/{}/card.pdf?format={format}&profile={profile}",
             segment(core_id)?
         );
+        // The type and the size are checked before a byte goes to the browser.
         let response = self.send(Method::GET, &path, Vec::new(), None, now).await?;
         if !response.status().is_success() {
             return Err(api_error(response).await);
@@ -280,11 +375,21 @@ impl CoreClient {
             .get("x-ebc-card-warnings")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let pdf = read_capped(response, MAX_PDF_BYTES).await?;
-        if !pdf.starts_with(b"%PDF-") {
+        let is_pdf = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/pdf"));
+        if !is_pdf {
             return Err(CoreError::Decode("card.pdf is not a PDF".to_owned()));
         }
-        Ok(Card { pdf, warnings })
+        let length = response.content_length();
+        if length.is_some_and(|l| l > MAX_PDF_BYTES) {
+            return Err(CoreError::Decode("answer too large".to_owned()));
+        }
+        let cap = usize::try_from(MAX_PDF_BYTES).unwrap_or(usize::MAX);
+        let pdf = http_body_util::Limited::new(reqwest::Body::from(response), cap);
+        Ok(Card { pdf: axum::body::Body::new(pdf), length, warnings })
     }
 }
 
@@ -293,7 +398,8 @@ async fn json<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Re
         return Err(api_error(response).await);
     }
     let body = read_capped(response, MAX_JSON_BYTES).await?;
-    serde_json::from_slice(&body).map_err(|e| CoreError::Decode(e.to_string()))
+    // The parser's message could quote the answer, which may hold a code.
+    serde_json::from_slice(&body).map_err(|_| CoreError::Decode("not the expected JSON".to_owned()))
 }
 
 async fn api_error(response: reqwest::Response) -> CoreError {

@@ -51,7 +51,8 @@ fichiers bloqués.
   donné, par un lien valable cinq minutes.
 - Le fichier est remis **à l'identique**, sans DRM ni marquage ajouté. Une copie qui circule ne dira pas d'où
   elle vient. Si cela vous gêne, l'étagère n'est pas faite pour vous.
-- Chaque code permet ___ téléchargements (de 1 à 10 ; 5 par défaut). La carte est au porteur. La limite ne
+- Chaque code permet ___ accès (de 1 à 10 ; 5 par défaut) ; un accès dure 15 minutes au plus et peut servir
+  plusieurs fois pendant ce temps. La carte est au porteur. La limite ne
   porte pas sur les copies faites ensuite par le lecteur.
 - L'envoi par courriel vers une liseuse est fermé, sauf demande écrite de votre part. S'il est activé, le cœur
   relaie le fichier en mémoire, sans l'enregistrer sur disque.
@@ -61,15 +62,16 @@ fichiers bloqués.
 
 Vous pouvez donner vos codes. Si vous les **vendez**, c'est vous le vendeur : prix public du livre numérique
 identique partout, information et rétractation de l'acheteur, factures, TVA. Les textes du
-[document 06](06-textes-prets-pour-le-revendeur.md) peuvent vous aider. Nous n'encaissons rien pour vous et ne
+[document 06](06-textes-prets-pour-le-revendeur.md) peuvent vous aider ; **n'y promettez cinq ans à vos acheteurs que
+si vous pouvez les tenir sans nous** (article 10). Nous n'encaissons rien pour vous et ne
 versons aucun droit d'auteur : l'étagère ne vous rapporte rien par elle-même.
 
 ## 5. Vos droits restent les vôtres
 
-Vous nous autorisez seulement à composer la carte et à répondre aux codes que vous avez créés et, en situation B,
-à stocker vos fichiers et à les remettre, le temps nécessaire. Aucune cession, aucune exclusivité. Nous n'utilisons ni vos livres,
-ni vos couvertures, ni vos textes pour entraîner ou alimenter une intelligence artificielle ou pour la fouille de
-textes et de données. Nous ne démarchons pas vos lecteurs.
+Vous nous autorisez seulement à composer la carte et à répondre aux codes que vous avez créés et, en situation B, à
+stocker vos fichiers et à les remettre, le temps nécessaire. Aucune cession, aucune exclusivité. Nous n'utilisons ni
+vos livres, ni vos couvertures, ni vos textes pour entraîner ou alimenter une intelligence artificielle ou pour la
+fouille de textes et de données. Nous ne démarchons pas vos lecteurs.
 
 La carte porte le titre et votre nom en texte. Une couverture n'est imprimée que si vous déclarez en avoir le droit.
 
@@ -93,9 +95,13 @@ Contact : [À COMPLÉTER]. Délai visé, non garanti : un jour ouvré.
 *Situation A* : ces devoirs ne visent pas vos propres fichiers, mais vous devez publier vos mentions légales, et le
 cœur peut suspendre un code après un signalement étayé.
 
-## 8. Vos données (B)
+## 8. Données personnelles
 
-Nous sommes responsables des données de votre compte. Nous demandons vos nom ou raison sociale, courriel et adresse
+**Prénoms et message de vos cadeaux (A et B).** Vous en êtes responsable ; nous les traitons pour vous. L'[annexe
+04](04-annexe-rgpd-article-28.md) s'applique entre nous, vous y tenez la place du Revendeur. La notice montrée au lecteur
+porte **votre nom et un contact** : choisissez-le en conséquence.
+
+**Votre compte (B).** Nous sommes responsables de ses données. Nous demandons vos nom ou raison sociale, courriel et adresse
 postale, pour savoir avec qui nous contractons et garder la preuve de votre déclaration.
 
 | Donnée | Durée |
@@ -106,9 +112,7 @@ postale, pour savoir avec qui nous contractons et garder la preuve de votre déc
 | Signalements et décisions | [proposition : cinq ans] |
 | Trace pseudonymisée des téléchargements | Six mois |
 
-Prénoms et message des cadeaux : mêmes durées que dans l'[annexe 04](04-annexe-rgpd-article-28.md), paragraphe 3,
-et même notice pour le lecteur, à votre nom. Si vous agissez comme professionnel, cette annexe s'applique entre
-nous. Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL ; contact ci-dessus.
+Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL ; contact ci-dessus.
 
 ## 9. Service, prix et responsabilité
 
@@ -123,10 +127,12 @@ nous. Vos droits : accès, correction, effacement, limitation, réclamation à l
 ## 10. Arrêter
 
 Vous pouvez partir à tout moment. Nous pouvons arrêter l'étagère avec **douze mois** de préavis, hors contenu
-illicite. Dans les deux cas nous vous rendons vos fichiers et la liste de vos cadeaux. Vous choisissez alors : transférer
-vos cadeaux vers une étagère que vous faites fonctionner, ou les annuler. Si vous partez sans continuer à servir
-vos fichiers, vos codes ne donneront plus accès au livre : prévenez vos lecteurs. L'adresse imprimée sur vos cartes
-reste celle du cœur ; l'article 18 du contrat s'applique à elle.
+illicite. Dans les deux cas nous vous rendons vos fichiers et la liste de vos cadeaux. Vous choisissez alors :
+transférer vos cadeaux vers une étagère que vous faites fonctionner, ou les annuler. Si vous partez sans continuer à
+servir vos fichiers, vos codes ne donneront plus accès au livre : prévenez vos lecteurs. L'adresse imprimée sur vos
+cartes reste celle du cœur ; l'article 18 du contrat s'applique à elle. **L'engagement de cinq ans pris envers les
+revendeurs ne vous est pas donné** : au-delà des douze mois, nous n'assurons que le renvoi de vos codes vers
+l'adresse que vous indiquez, tant que le cœur fonctionne.
 
 Le reste (droit français, règlement amiable, modifications acceptées par écrit) suit l'article 20 du contrat.
 

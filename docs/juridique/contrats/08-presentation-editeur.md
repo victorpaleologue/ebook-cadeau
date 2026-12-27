@@ -8,8 +8,9 @@ Un livre numérique s'offre mal : rien à emballer, rien à poser sur l'étagèr
 carte de la taille d'un livre, avec un dos de 10 mm, le titre, un mot personnel et un code. L'acheteur la prend chez
 **votre revendeur** ; la personne qui la reçoit saisit le code et obtient le livre **de ce même revendeur**.
 
-**Le circuit ne change pas.** Le revendeur vend au prix que vous fixez, garde le fichier et la protection, et déclare la
-vente. Nous fabriquons le code, la carte et la page d'accueil. Nous ne vendons pas le livre et n'en stockons aucun.
+**Le circuit de vente ne change pas.** Le revendeur vend au prix que vous fixez, garde le fichier et la protection, et
+déclare la vente. Nous fabriquons le code, la carte et la page d'accueil. Ce service ne vend pas le livre et n'en stocke
+aucun. Ce qui peut changer, c'est la **remise** : sur un compte, ou, si c'est accepté, par un fichier sans compte.
 
 ## Ce que cela vous rapporte
 
@@ -24,6 +25,8 @@ vente. Nous fabriquons le code, la carte et la page d'accueil. Nous ne vendons p
   qui aurait eu lieu de toute façon.
 - Pas de nom ni de contact des lecteurs : nous ne vous en fournirons pas.
 - Pas de protection nouvelle : la carte ne rend pas un fichier plus sûr.
+- Pas de vente définitive en cas de remboursement. Un acheteur qui n'a pas renoncé à son droit de rétractation peut être
+  remboursé pendant quatorze jours, **même si le livre a déjà été téléchargé**.
 
 ## Ce que nous vous demandons
 
@@ -36,17 +39,21 @@ vente. Nous fabriquons le code, la carte et la page d'accueil. Nous ne vendons p
 
 Nous ne savons pas si vos contrats actuels suffisent : nous ne les avons pas lus. Votre revendeur doit nous le garantir.
 
-## Ce que nous nous engageons à garantir, dans le contrat avec votre revendeur
+## Ce que nous promettons, dans le contrat avec votre revendeur
+
+Vous ne signez pas ce contrat : c'est le revendeur qui peut nous le faire respecter. Demandez-lui de vous le montrer.
 
 1. Remise sur un **compte** chez le revendeur par défaut. Le téléchargement sans compte n'est ouvert que si le
    revendeur l'active par écrit et en a le droit.
-2. Dans ce cas, **1 à 10 téléchargements** par cadeau, 5 par défaut, avec des liens de courte durée.
+2. Dans ce cas, **1 à 10 accès** par cadeau, 5 par défaut. Un accès dure 15 minutes au plus et peut servir plusieurs
+   fois pendant ce temps.
 3. **Retrait** d'un titre ou d'un préfixe au plus tard le jour ouvré suivant votre demande ; en urgence, les cadeaux
    non encore remis sont bloqués aussi.
 4. **Jamais** de contournement d'une protection, d'usage de vos livres ou couvertures pour l'intelligence
    artificielle, ni de démarchage des lecteurs.
 5. Pas de couverture imprimée sans base de droits déclarée ; pas de logo ; pas de recadrage.
-6. Les cadeaux vendus sont servis au moins cinq ans, même si le contrat avec le revendeur s'arrête.
+6. Les cadeaux vendus sont servis au moins cinq ans, même si le contrat avec le revendeur s'arrête ou si vous retirez le
+   titre sans urgence. Si c'est nous qui disparaissons : voir plus bas.
 
 ## Où nous en sommes, franchement
 
@@ -62,30 +69,32 @@ revendeur avant le premier cadeau réel.
 possède : le revendeur vend un livre neuf et le remet directement au lecteur. Rien ne permet de déposer un livre acheté dans
 le service des librairies.
 
-**Un seul achat peut-il servir à dix personnes ?** Sur un compte, non : le livre va sur un seul compte. Sans compte, celui qui
-tient la carte télécharge, dans la limite choisie ; et un fichier sans DRM peut être copié ensuite, comme après toute vente
-sans DRM. Si ce risque vous gêne, n'acceptez que le mode compte.
+**Un seul achat peut-il servir à dix personnes ?** Sur un compte, le livre ne va que sur un seul, avec les appareils
+que votre revendeur permet déjà. Sans compte, **oui, c'est possible** : la carte est au porteur, chaque accès peut
+servir plusieurs fois, nous ne vérifions ni l'identité ni le pays du lecteur, et un fichier sans DRM peut être copié
+ensuite, comme après toute vente sans DRM. Si ce risque vous gêne, n'acceptez que le mode compte.
 
-**Le fichier passe-t-il chez vous ?** Il n'y est jamais stocké. Il traverse notre mémoire dans un seul cas : l'envoi par courriel
-vers une liseuse, fermé par défaut, ouvert seulement si le revendeur l'active et en a le droit.
+**Le fichier passe-t-il chez vous ?** Il n'y est jamais stocké. Il traverse notre mémoire dans un seul cas : l'envoi
+par courriel vers une liseuse, fermé par défaut, ouvert seulement si le revendeur l'active et en a le droit.
 
-**Pouvez-vous retrouver l'origine d'une fuite ?** Pas nous. Si votre revendeur marque ses fichiers, le marquage mène à une
+**Pouvez-vous retrouver l'origine d'une fuite ?** Non. Si votre revendeur marque ses fichiers, le marquage mène à une
 commande, pas forcément au lecteur.
 
 **Comment savoir que toutes les ventes sont déclarées ?** L'état des cadeaux permet un recoupement, avec l'accord du
 revendeur. Il ne prouve pas la déclaration. Vos droits de contrôle habituels restent votre garantie.
 
-**Et le prix unique ?** Le livre est vendu au prix public, sans remise. La carte à imprimer est gratuite ; la carte imprimée est
-une option payante. Nous pensons ce montage régulier, mais ni le Médiateur du livre ni un juge ne s'est prononcé, à notre
-connaissance.
+**Et le prix unique ?** Le livre est vendu au prix public, sans remise. La carte à imprimer est gratuite ; la carte
+imprimée est une option payante. Nous pensons ce montage régulier, mais ni le Médiateur du livre ni un juge ne s'est
+prononcé, à notre connaissance.
 
-**Et si vous disparaissez ?** C'est le vrai point faible : l'adresse sur la carte est la nôtre. Le revendeur garde donc les codes
-et peut remettre le livre lui-même. Nous devons aussi mettre en place un dépôt chez un tiers, un nom de domaine payé d'avance
-et une reprise par le revendeur. Ces protections ne sont pas encore en place, et leur effet en cas de liquidation reste à
-faire confirmer.
+**Et si vous disparaissez ?** C'est le vrai point faible : l'adresse sur la carte est la nôtre. Le revendeur garde
+donc les codes et peut remettre le livre lui-même. Nous devons aussi mettre en place un dépôt chez un tiers, un nom
+de domaine payé d'avance et une reprise par le revendeur. Ces protections ne sont pas encore en place, et leur effet
+en cas de liquidation reste à faire confirmer.
 
-**Hébergez-vous des livres déposés par des inconnus ?** Non. Un service séparé, l'« étagère », permettra à un auteur ou à un
-éditeur d'offrir ses propres livres. Son ouverture à plusieurs déposants n'est pas commercialisée ; nous vous préviendrions avant.
+**Hébergez-vous des livres déposés par des inconnus ?** Non. Un service séparé, l'« étagère », permettra à un auteur
+ou à un éditeur d'offrir ses propres livres. Son ouverture à plusieurs déposants n'est pas commercialisée ; nous
+vous préviendrions avant.
 
 **Pourquoi signer maintenant ?** Rien ne presse. Le plus utile serait d'essayer avec quelques titres et un revendeur que vous
 connaissez, en mode compte, puis de regarder les chiffres.

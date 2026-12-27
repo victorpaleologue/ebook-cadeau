@@ -11,8 +11,9 @@ composés en texte. Ne la signez que si vous souhaitez y voir vos couvertures.
 
 **1. Ce que nous autorisons.** Reproduire la couverture des titres visés à l'article 2 sur la carte qui
 accompagne la vente du même livre numérique « à offrir » : impression par l'acheteur chez lui ou par un
-imprimeur, affichage de la carte avant impression. Une carte par cadeau vendu, plus les réimpressions en
-cas de perte ou de défaut. **Aucun autre usage** : ni publicité, ni autre objet, ni carte vendue sans le
+imprimeur, affichage de la carte avant impression, vignette du livre dans la liseuse. Une carte par
+cadeau vendu, plus les réimpressions en cas de perte ou de défaut ; rien n'empêche techniquement
+l'acheteur d'en imprimer davantage chez lui. **Aucun autre usage** : ni publicité, ni autre objet, ni carte vendue sans le
 livre, ni intelligence artificielle ou fouille de données.
 
 **2. Titres.** ☐ Liste jointe  ☐ Tous nos titres vendus par le revendeur, sauf : ____________________
@@ -48,6 +49,8 @@ Fait à ______________, le ______________  Nom, fonction, signature : __________
 
 ## Notes de rédaction
 
+- **Vignette** : si une couverture est fournie, le service la montre aussi dans le catalogue qu'il présente à
+  certaines liseuses.
 - **Pourquoi une lettre distincte.** Imprimer une image sur un nouvel objet est une reproduction ; le
   contrat de l'illustrateur ne la prévoit pas forcément. La cession doit délimiter étendue, destination,
   lieu et durée (CPI, art. L131-3 **[M]**) : c'est l'objet des articles 1, 2 et 6.
@@ -55,7 +58,9 @@ Fait à ______________, le ______________  Nom, fonction, signature : __________
   imprimé ; l'autorisation de l'éditeur ne lui est pas opposable. L'article 5 le dit au lieu de promettre
   une garantie que l'éditeur ne peut pas toujours donner. Pour une couverture d'agence, préférer la carte
   en texte sauf réponse écrite de l'agence.
-- **Droit moral** : crédit et respect de l'œuvre (CPI, art. L121-1 **[M]**) ; ils ne se cèdent pas.
+- **Droit moral** : crédit et respect de l'œuvre (CPI, art. L121-1 **[M]**) ; ils ne se cèdent pas. **Le logiciel
+  ne reçoit pas encore le crédit choisi par l'éditeur** : il imprime le nom de l'éditeur ou un crédit général.
+  Ne pas utiliser cette lettre avant cet ajout (liste de [00-LISEZ-MOI.md](00-LISEZ-MOI.md)).
 - **Conversion des couleurs** : l'impression professionnelle exige le passage en CMJN et peut réduire la
   charge d'encre ; la teinte peut légèrement changer. À dire à l'éditeur qui le demande.
 - **Qui agit en cas de retrait** : le revendeur cesse d'envoyer l'image ; l'exploitant cesse de composer de

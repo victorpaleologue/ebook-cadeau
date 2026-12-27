@@ -10,9 +10,10 @@ nommés dans le [contrat](03-contrat-partenaire-revendeur.md). « RGPD » : règ
 Le Revendeur décide de proposer la vente « à offrir », choisit les options de la fiche du partenariat et
 les données qu'il envoie. L'Exploitant traite ces données **pour le compte du Revendeur**.
 
-L'Exploitant est responsable du traitement, pour son propre compte, dans **deux cas seulement** : la
-sécurité de son service (journaux techniques, limitation des essais de codes) et la gestion de sa relation
-avec le Revendeur (contacts, factures). Il n'établit aucune statistique par personne et par titre.
+L'Exploitant est responsable du traitement, pour son propre compte, dans **trois cas seulement** : la
+sécurité de son service (journaux techniques, limitation des essais de codes), le traitement des
+signalements et demandes de retrait qu'il reçoit de tiers, et la gestion de sa relation avec le Revendeur
+(contacts, factures). Il n'établit aucune statistique par personne et par titre.
 
 ## 2. Description du traitement
 
@@ -22,7 +23,7 @@ avec le Revendeur (contacts, factures). Il n'établit aucune statistique par per
 | Nature | Réception, enregistrement, affichage, composition d'un document, transmission, effacement |
 | Finalité | Remettre au Bénéficiaire le livre que l'Acheteur lui offre ; permettre au Revendeur de suivre, d'annuler ou de réémettre le Cadeau |
 | Personnes | Acheteurs ; Bénéficiaires, qui peuvent être mineurs |
-| Données toujours traitées | Référence de commande, titre, auteur, ISBN, date, statut, dates de présentation du Code, prix public si fourni |
+| Données toujours traitées | Référence de commande, titre, auteur, ISBN, date, statut, dates de présentation du Code et d'envoi vers une liseuse, prix public si fourni ; en mode compte, empreinte de la référence de compte que le Revendeur communique |
 | Données facultatives, saisies par l'Acheteur | Prénom de celui qui offre, prénom du Bénéficiaire, message |
 | Si une Carte est postée | Nom et adresse postale du destinataire |
 | Si le livre est envoyé par courriel vers une liseuse | Adresse de l'appareil, saisie par le Bénéficiaire ; le fichier du livre, en mémoire |
@@ -44,7 +45,7 @@ Ces durées valent instruction du Revendeur.
 | Nom et adresse postale | Transmis à l'imprimeur, non conservés dans la fiche du Cadeau ; chez l'imprimeur : [À COMPLÉTER — proposition : 30 jours après l'envoi] |
 | Adresse de la liseuse | Non conservée ; seule la date de l'envoi l'est |
 | Fichier du livre envoyé par courriel | Non enregistré par l'Exploitant ; effacé de la mémoire après l'envoi |
-| Référence de commande, ISBN, dates, statut, empreinte du Code | Tant que le Code est valable ; après annulation ou expiration, [proposition : cinq ans], pour le rapprochement des ventes et la preuve |
+| Référence de commande, ISBN, dates, statut, empreintes du Code et de la référence de compte | Tant que le Code est valable ; après annulation ou expiration, [proposition : cinq ans], pour le rapprochement des ventes et la preuve |
 | Journaux de sécurité de l'Exploitant | Six mois |
 | Sauvegardes | Trente jours glissants : une donnée effacée disparaît des sauvegardes au plus tard trente jours après. L'exemplaire du dépôt de continuité est remplacé chaque mois |
 
@@ -70,8 +71,9 @@ s'y opposer pour un motif lié à la protection des données ; sans solution, il
 changement. L'Exploitant impose à chacun, par contrat, les mêmes obligations que celles-ci et reste
 pleinement responsable de leur exécution envers le Revendeur.
 
-**e) Droits des personnes.** Il aide le Revendeur à répondre aux demandes d'accès, de rectification,
-d'effacement, de limitation et d'opposition : réponse utile sous dix jours. S'il reçoit une demande
+**e) Droits des personnes.** Il aide le Revendeur, par des mesures techniques et
+organisationnelles appropriées, à répondre aux demandes fondées sur le chapitre III du RGPD (accès,
+rectification, effacement, limitation, portabilité, opposition) : réponse utile sous dix jours. S'il reçoit une demande
 directement, il la transmet sous deux jours ouvrés et le dit à la personne. Pour retrouver un Cadeau, il
 faut son Code ou la référence de commande : le prénom seul ne suffit pas à l'identifier.
 
@@ -138,9 +140,9 @@ première visite. La Carte porte : « Vos données : [adresse courte]/donnees »
 > **D'où viennent ces données ?** De la personne qui vous offre ce livre. Elles ne viennent pas d'une source
 > publique.
 >
-> **Lesquelles ?** Le titre offert et, si elle les a indiqués, votre prénom, le sien et son message ; votre nom
-> et votre adresse postale si la carte vous a été envoyée ; le nombre de fois où le livre a été demandé et les
-> dates correspondantes.
+> **Lesquelles ?** Le titre offert, la référence de la commande et, si elle les a indiqués, votre prénom, le sien
+> et son message ; votre nom et votre adresse postale si la carte vous a été envoyée ; le nombre de fois où le
+> livre a été demandé et les dates correspondantes.
 >
 > **Pour quoi faire, et sur quelle base ?** Pour vous remettre ce cadeau. Nous nous fondons sur l'intérêt
 > légitime de la personne qui vous l'offre et du vendeur à ce qu'il vous parvienne (article 6, paragraphe 1,
@@ -151,11 +153,12 @@ première visite. La Carte porte : « Vos données : [adresse courte]/donnees »
 > messagerie puis par le service du fabricant de l'appareil, qui peut se trouver hors de l'Union européenne et
 > applique ses propres règles. Nous ne conservons pas cette adresse.
 >
-> **Combien de temps ?** Les prénoms et le message sont effacés 12 mois après la première demande du livre,
-> 24 mois après la création du cadeau si le livre n'a jamais été demandé, et tout de suite si le cadeau est
-> annulé. Le code reste utilisable après l'effacement, sauf annulation. Les informations de commande sans
-> prénom ni message sont gardées tant que le code est valable, puis [cinq ans]. Les journaux de sécurité, dont
-> eBook Cadeau est responsable, sont gardés six mois.
+> **Combien de temps ?** Les prénoms et le message sont effacés 12 mois après la première demande du livre, 24
+> mois après la création du cadeau si le livre n'a jamais été demandé, et tout de suite si le cadeau est annulé.
+> Le code reste utilisable après l'effacement, sauf annulation. Les informations de commande sans prénom ni
+> message sont gardées tant que le code est valable, puis [cinq ans]. Les journaux de sécurité (adresse IP,
+> heure), dont eBook Cadeau est seul responsable, sont gardés six mois ; pour eux, écrivez à [contact de
+> l'Exploitant].
 >
 > **Vos autres droits.** Vous pouvez demander l'accès à vos données, leur correction, leur effacement ou la
 > limitation de leur utilisation. Le droit à la portabilité ne s'applique pas ici, car le traitement ne repose ni
@@ -171,11 +174,9 @@ Si le Bénéficiaire ouvre un compte chez le Revendeur, celui-ci lui remet sa pr
 
 ## Notes de rédaction (à retirer avant signature)
 
-- **Texte vérifié.** Les articles 14, 21, 28, 32, 33 et 82 du RGPD ont été relus en français le 27 décembre
-  2026 dans la reproduction publiée par la CNIL (cnil.fr, « Le règlement général sur la protection des
-  données », chapitres III, IV et VIII) : EUR-Lex ne répondait pas ce jour-là. L'étude avait lu l'article 28 sur
-  EUR-Lex **[S]**. À recomparer avec EUR-Lex avant signature. Les articles 6, 20 et 30 n'ont pas été
-  relus pour cette annexe **[M]**, sauf l'article 30 § 5 lu par l'étude.
+- **Texte vérifié.** Les articles 14, 20, 21, 28, 30, 33 et 82 du RGPD ont été lus en français sur EUR-Lex le
+  27 décembre 2026 **[S]** ; l'article 32, dans la reproduction de la CNIL (cnil.fr). L'article 6 n'a pas été relu
+  **[M]**.
 - **Correspondance** : art. 28 § 3 a) à h) et dernier alinéa → paragraphe 4 ; § 2 et § 4 → d) et
   paragraphe 5 ; § 9 (forme écrite, y compris électronique) → signature. Art. 33 § 2 n'impose pas de délai
   chiffré au sous-traitant ; 48 heures est un choix, qui laisse au Revendeur une partie des 72 heures de
@@ -185,6 +186,9 @@ Si le Bénéficiaire ouvre un compte chez le Revendeur, celui-ci lui remet sa pr
 - **Rôle de sous-traitant : non certain.** L'Exploitant choisit une bonne part de la présentation et des
   durées ; une autorité pourrait voir une responsabilité conjointe (art. 26). D'où la liste limitative du
   paragraphe 1 et la durée posée comme instruction.
+- **Transferts hors de l'Union.** L'article 14 § 1 f) demande de dire s'il existe une décision d'adéquation ou des
+  garanties. La notice renvoie aux règles du fabricant de la liseuse ; un avocat doit dire si cela suffit.
+- **Portabilité.** Elle est écartée pour le Bénéficiaire, non pour l'Acheteur, lié au Revendeur par un contrat.
 - **Conservation sans terme.** Un Code sans date d'expiration fait garder la référence de commande sans
   limite fixe. Un avocat doit dire s'il faut un terme (par exemple cinq ans après l'achat, puis code servi sur
   demande au Revendeur).
@@ -192,6 +196,7 @@ Si le Bénéficiaire ouvre un compte chez le Revendeur, celui-ci lui remet sa pr
   version. L'étagère en utilise deux, strictement nécessaires.
 - **Journaux** : six mois est la borne basse de la recommandation de la CNIL sur la journalisation **[S]**. Le
   serveur placé devant l'application doit suivre la même règle et ne pas enregistrer les Codes.
-- **Pas encore dans le logiciel au jour de la rédaction** : la notice et son lien sur la Carte ; l'effacement à
-  24 mois ; l'effacement du fichier de la Carte à échéance ; la purge à heure fixe. Voir la liste de
-  [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
+- **Pas encore dans le logiciel au jour de la rédaction** : la notice et son lien sur la Carte ; l'effacement des
+  prénoms et du message sur opposition, sans annuler le Cadeau ; l'effacement de la référence de commande cinq ans
+  après une annulation ; l'effacement à 24 mois ; l'effacement du fichier de la Carte à échéance ; la purge à heure
+  fixe. Voir la liste de [00-LISEZ-MOI.md](00-LISEZ-MOI.md).

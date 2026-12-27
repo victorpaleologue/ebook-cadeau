@@ -50,7 +50,7 @@ Les passages entre [crochets] sont à remplir ou à choisir. Vous restez respons
 
 **S'il ne coche pas** : vendre quand même, mais au choix (1) n'envoyer le code qu'après quatorze jours, en le
 disant, ou (2) l'envoyer tout de suite et accepter le remboursement pendant quatorze jours, même si le livre a
-déjà été téléchargé.
+déjà été téléchargé ; vérifiez que votre contrat avec l'éditeur accepte alors l'annulation de la vente.
 
 **Confirmation à envoyer aussitôt par courriel** (elle est nécessaire, pas facultative) :
 
@@ -88,8 +88,8 @@ défaut. » Sans aucun texte personnel, ne pas employer cette phrase.
 > Un code perdu peut être remplacé sur présentation du numéro de commande. Nous pouvons refuser si le livre a
 > déjà été demandé, sauf erreur ou fraude vraisemblable.
 >
-> Le code et la page du cadeau sont gérés pour nous par le service eBook Cadeau. Vous restez notre client et
-> nous restons seuls vendeurs du livre.
+> Le code et la page du cadeau sont gérés pour nous par le service eBook Cadeau. Ce service ne vous vend
+> rien : pour tout ce qui concerne votre achat, nous restons votre seul interlocuteur.
 
 **Ligne à ajouter à votre politique de confidentialité :**
 
@@ -106,7 +106,7 @@ défaut. » Sans aucun texte personnel, ne pas employer cette phrase.
 |---|---|---|---|
 | Livre numérique « [titre] », ISBN […] — à offrir | 1 | 5,5 % | Au prix public, sans remise |
 | Carte à imprimer chez soi | 1 | — | 0 €, ou aucune ligne |
-| Carte imprimée [et envoi], option | 1 | 20 % | Ligne séparée, au moins à son coût |
+| Carte imprimée [et envoi], option | 1 | 20 % | Ligne séparée ; prix libre, mais risque de prime sous son coût |
 
 Ne pas vendre « livre + carte imprimée » à prix unique. Ne pas offrir la carte imprimée : cela peut être une prime
 interdite. eBook Cadeau n'apparaît pas comme vendeur ; sa facture vous est adressée à part. Déclarer la vente à
@@ -118,7 +118,7 @@ l'éditeur ou au distributeur à la date d'achat, code utilisé ou non.
 |---|---|---|
 | « J'ai perdu la carte » | Commande ; le livre a-t-il été demandé ? | Non : réémettre, envoyer la nouvelle carte. Oui : demander au Bénéficiaire ; réémettre en cas d'erreur ou de fraude vraisemblable |
 | « Le code est refusé » | Faute de frappe (il n'y a que des consonnes) ; code annulé ou remplacé | Redonner le code conservé, ou le nouveau |
-| « Déjà téléchargé » alors que non | Nombre et date des téléchargements | Réémettre et rappeler que la carte est au porteur |
+| « Déjà téléchargé » alors que non | Nombre et date des téléchargements | Réémettre et rappeler que la carte est au porteur. Impossible si la limite est atteinte ou si le livre est déjà sur un compte : décider d'une remise directe |
 | « La limite est atteinte » (mode fichier) | Usage normal ou carte diffusée ? | Usage normal : remettre le livre directement |
 | « Je n'ai pas de liseuse compatible » | Format, appareil | Aider ; sinon, geste commercial |
 | « Je veux être remboursé » | Case cochée **et** confirmation envoyée ? Livre demandé ? | Appliquer le droit ou le geste commercial ; **toujours annuler le Cadeau** en cas de remboursement |

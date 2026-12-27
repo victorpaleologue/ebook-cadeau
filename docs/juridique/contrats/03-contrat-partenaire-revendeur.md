@@ -18,9 +18,9 @@ vide vaut refus.*
 | Remise sur un compte chez le Revendeur (mode « compte ») | ☑ par défaut |
 | Remise par téléchargement d'un fichier, sans compte (mode « fichier ») | ☐ activé |
 | Envoi par courriel vers une liseuse (fichiers sans DRM seulement) | ☐ activé — suppose le mode fichier |
-| Téléchargements par Cadeau, en mode fichier | ____ (de 1 à 10 ; 5 par défaut) |
+| Téléchargements par Cadeau, en mode fichier (au sens de l'article 4) | ____ (de 1 à 10 ; 5 par défaut) |
 | Couverture imprimée sur la Carte | ☐ activée, seulement avec une base de droits déclarée titre par titre |
-| Cartes imprimées et postées par l'Exploitant | ☐ activé — tarif : [À COMPLÉTER] |
+| Cartes imprimées et postées par l'Exploitant | ☐ activé — tarif, délais, pertes et défauts : [À COMPLÉTER ; sans eux, ne pas activer] |
 | Identification des commandes | ☐ clé de signature propre au Revendeur (recommandé)  ☐ secret partagé |
 | Communication à un éditeur de l'état de ses seuls titres (article 11) | ☐ acceptée |
 | Pays où le Revendeur vend « à offrir » | ____________________ |
@@ -31,28 +31,29 @@ vide vaut refus.*
 
 L'Exploitant fournit au Revendeur de quoi vendre un livre numérique à offrir : un **Code**, une **Carte** à
 imprimer qui le porte, et une page où le **Bénéficiaire** présente ce Code pour recevoir le livre du
-Revendeur. Le **Cadeau** est l'ensemble livre, Code et Carte correspondant à une vente.
+Revendeur. Le **Cadeau** est l'ensemble livre, Code et Carte correspondant à une vente ;
+l'**Acheteur** est le client du Revendeur qui la paie.
 
-Aucun Cadeau réel n'est créé avant que l'Exploitant ait remis au Revendeur : la preuve de son
-immatriculation, son attestation d'assurance (article 15), le nom de son hébergeur, l'annexe Sécurité à
-jour, la preuve d'un essai de restauration de sauvegarde et celle du dépôt prévu à l'article 18 ; et avant
-que les deux parties aient réussi un essai complet. À défaut d'ouverture dans les six mois de la
+Aucun Cadeau réel n'est créé avant que l'Exploitant ait remis au Revendeur : la preuve de son immatriculation, son
+attestation d'assurance (article 15), le nom de son hébergeur, l'annexe Sécurité à jour, avec toutes les mesures «
+avant l'ouverture » en place, la preuve d'un essai de restauration de sauvegarde et celle du dépôt prévu à l'article
+18 ; et avant que les deux parties aient réussi un essai complet. À défaut d'ouverture dans les six mois de la
 signature, chacun peut renoncer au contrat sans frais.
 
 ## 2. Qui vend
 
-**Le Revendeur est toujours le vendeur du livre**, envers l'Acheteur, dans son magasin, à ses conditions,
-en son nom ou comme mandataire de l'éditeur selon le contrat qui les lie.
-Il fournit le fichier ou l'accès, applique la protection voulue par l'éditeur, encaisse, facture, déclare la
-vente et répond au client. L'Exploitant ne vend ni le livre ni le Code, n'encaisse pas leur prix et ne
-stocke aucun livre.
+**Le Revendeur est toujours le vendeur du livre**, envers l'Acheteur, dans son magasin, à ses conditions, en son nom
+ou comme mandataire de l'éditeur selon le contrat qui les lie. Il fournit le fichier ou l'accès, applique la
+protection voulue par l'éditeur, encaisse, facture, déclare la vente et répond au client. Pour ce service,
+l'Exploitant ne vend ni le livre ni le Code, n'encaisse pas leur prix et ne stocke aucun livre.
 
 ## 3. Autorisations
 
-Le Revendeur garantit que, pour chaque titre pour lequel il crée un Cadeau, il a le droit de le vendre au
-profit d'un tiers et de le remettre selon les modes activés dans la fiche. L'Exploitant ne peut pas le
-vérifier et ne laisse jamais croire que l'accord d'un éditeur est acquis. S'il manque un accord, le modèle
-de lettre 01 peut servir. Dès que le Revendeur perd ce droit, il cesse de créer des Cadeaux pour le titre.
+Le Revendeur garantit que, pour chaque titre pour lequel il crée un Cadeau, il a le droit de le vendre au profit
+d'un tiers et de le remettre selon les modes activés dans la fiche. L'Exploitant ne peut pas le vérifier et ne
+laisse jamais croire que l'accord d'un éditeur est acquis. S'il manque un accord, le modèle de lettre 01 peut servir
+; ni elle ni la lettre 02 n'obligent l'éditeur à indemniser une erreur de bonne foi : ce risque reste au Revendeur,
+dans la limite de l'article 14. Dès que le Revendeur perd ce droit, il cesse de créer des Cadeaux pour le titre.
 
 L'Exploitant garantit qu'il a le droit d'exploiter le logiciel, les polices et les modèles de Carte.
 
@@ -61,8 +62,8 @@ L'Exploitant garantit qu'il a le droit d'exploiter le logiciel, les polices et l
 - **Mode compte.** L'Exploitant renvoie le Bénéficiaire vers le Revendeur, qui ajoute le livre à son compte.
 - **Mode fichier.** À chaque présentation du Code, l'Exploitant demande au Revendeur un lien de courte
   durée et y renvoie l'appareil. Le Revendeur peut refuser. Chaque présentation acceptée compte pour un
-  téléchargement ; elle ouvre un accès de 15 minutes au plus. La limite ne porte pas sur les copies faites
-  ensuite par le lecteur.
+  téléchargement ; elle ouvre un accès de 15 minutes au plus, qui peut servir plusieurs fois pendant
+  ce temps. La limite ne porte pas sur les copies faites ensuite par le lecteur.
 - **Courriel vers une liseuse.** En activant ce mode, le Revendeur autorise l'Exploitant à recevoir le
   fichier **en mémoire**, sans l'enregistrer sur disque, et à l'envoyer à l'adresse indiquée par le
   Bénéficiaire, sans conversion ni modification. Le Revendeur vérifie que ses propres droits le permettent.
@@ -84,8 +85,9 @@ Cartes au plus tard deux jours ouvrés après une demande de l'éditeur ou du Re
 ## 6. Prix du livre et droits de l'Acheteur
 
 Le Revendeur vend le livre au **prix public fixé par l'éditeur**, sans remise ni avantage déguisé. Une
-Carte à imprimer chez soi reste proposée sans supplément. Une Carte imprimée est une option payante,
-distincte, jamais cochée d'avance, à un prix au moins égal à son coût.
+Carte à imprimer chez soi reste proposée sans supplément. Une Carte imprimée est une option distincte, jamais
+cochée d'avance, dont le Revendeur fixe librement le prix. Offerte ou vendue sous son coût, elle peut être
+jugée prime interdite : ce risque est alors le sien.
 
 Le Revendeur informe l'Acheteur avant l'achat, recueille et confirme son accord sur la perte du droit de
 rétractation, ou respecte ce droit. Les textes du document 06 sont fournis pour l'aider ; il les adapte et
@@ -93,7 +95,7 @@ reste responsable de ses pages.
 
 ## 7. Ce que l'Exploitant s'interdit
 
-L'Exploitant s'interdit, pour lui et ses prestataires :
+L'Exploitant s'interdit, et interdit par contrat à ses prestataires :
 
 1. de contourner, retirer ou modifier une protection ou un marquage, ou de convertir un livre ;
 2. d'utiliser les livres, couvertures, données de titres, prénoms ou messages pour entraîner ou alimenter
@@ -112,7 +114,7 @@ le Bénéficiaire, qui applique ses propres conditions.
   nouveau Cadeau ne peut être créé pour ces titres. Les Cadeaux déjà vendus restent remis.
 - **Retrait urgent.** Si le demandeur le déclare (décision de justice, droits perdus, contenu illicite), les
   Cadeaux déjà émis sont bloqués aussi. Le Revendeur rembourse les Acheteurs dont le Cadeau n'a pas
-  été remis. L'Exploitant prévient l'autre partie aussitôt.
+  été remis et annule ces ventes dans ses relevés. L'Exploitant prévient l'autre partie aussitôt.
 - **Annulation.** Quand le Revendeur rembourse une vente, il annule le Cadeau ; le Code cesse de
   fonctionner et les prénoms et le message sont supprimés. Une annulation ne rappelle pas un livre déjà
   téléchargé.
@@ -126,16 +128,16 @@ L'Exploitant est une petite structure ; il promet ce qui suit, et rien de plus :
 
 - disponibilité des pages des Cadeaux : [proposition : 99 %] par mois, hors maintenance annoncée deux
   jours ouvrés à l'avance et hors panne du Revendeur ou de l'internet ;
-- réponse à un incident bloquant : [proposition : quatre heures ouvrées] les jours ouvrés ; pas d'astreinte
-  garantie la nuit ni le week-end ; dispositif renforcé du 15 au 31 décembre : [À COMPLÉTER] ;
+- réponse à un incident bloquant : [proposition : le jour ouvré suivant] ; pas d'astreinte la nuit, le week-end ni
+  les jours fériés, **donc pas le 25 décembre** ; dispositif renforcé du 15 au 31 décembre : [À COMPLÉTER] ;
 - information du Revendeur dès qu'une panne dépasse une heure ouvrée, puis compte rendu écrit.
 
-Sous la disponibilité promise, la rémunération du mois est réduite de [proposition : 10 % par tranche
-entamée de 1 %], sans demande à faire. Après sept jours consécutifs d'interruption, le Revendeur peut
-quitter le contrat sans préavis et recevoir les données de l'article 18.
+Sous la disponibilité promise, la rémunération du mois est réduite de [proposition : 10 % par tranche entamée de 1
+%], sans demande à faire ; cette somme s'impute sur une éventuelle indemnité. Après sept jours consécutifs
+d'interruption, le Revendeur peut quitter le contrat sans préavis et recevoir les données de l'article 18.
 
-Le Revendeur, de son côté, répond aux demandes de lien ou de compte tant que ses Cadeaux sont
-valables, et prévient l'Exploitant de ses propres pannes.
+Le Revendeur, de son côté, répond aux demandes de lien ou de compte pendant la durée fixée à
+l'article 17, et prévient l'Exploitant de ses propres pannes.
 
 ## 10. Rémunération
 
@@ -158,7 +160,7 @@ droits de l'éditeur et de l'auteur.
 ## 11. État des Cadeaux et vérification
 
 **Un Cadeau égale une vente au prix public, déclarée par le Revendeur à la date d'achat**, dans ses
-relevés habituels, que le Code soit utilisé ou non.
+relevés habituels, que le Code soit utilisé ou non ; elle n'est annulée que si l'Acheteur est remboursé.
 
 Le Revendeur peut exporter à tout moment l'état de ses Cadeaux : référence de commande, ISBN, date,
 statut, prix public s'il l'a fourni. Cet état sert à recouper les relevés. Il ne prouve ni le paiement ni la
@@ -203,8 +205,9 @@ Chacun prend en charge les réclamations qui viennent de son côté :
 
 La partie concernée est prévenue sans délai, dirige la défense avec l'aide de l'autre, et ne conclut aucun
 accord qui engage l'autre sans son consentement. Elle rembourse les condamnations et les frais
-raisonnables, dans la limite, identique pour les deux, de [À COMPLÉTER — proposition : le montant
-garanti par l'assurance de l'Exploitant].
+raisonnables, dans la limite, identique pour les deux, par année et
+toutes réclamations réunies, de [À COMPLÉTER — proposition : un montant en euros que l'assurance de
+l'Exploitant couvre réellement, propriété intellectuelle comprise].
 
 ## 15. Responsabilité et assurance
 
@@ -215,7 +218,8 @@ pour les deux**.
   pas être remis par sa faute, malgré les Codes conservés par le Revendeur, il rembourse à celui-ci le prix
   du livre remboursé à l'Acheteur, dans la limite du plafond, et la rémunération perçue pour ce Cadeau.
 - **Plafond**, par année de contrat, tous dommages confondus hors article 14 : le plus élevé des deux
-  montants suivants : les sommes facturées au titre des douze derniers mois, ou [À COMPLÉTER — un
+  montants suivants : les sommes facturées au titre des douze derniers mois (après la
+  fin du contrat : des douze derniers mois facturés), ou [À COMPLÉTER — un
   plancher réel, au moins égal à la valeur des Cadeaux vendus et non encore remis].
 - **Sans plafond** : la faute lourde ou intentionnelle, le dommage corporel, et ce que la loi interdit de
   limiter. Le plafond ne réduit pas les droits des personnes dont les données sont traitées, ni le partage
@@ -242,8 +246,9 @@ facture impayée.** Ils peuvent l'être, le temps strictement nécessaire, pour 
 
 Quelle que soit la cause de la fin, et sauf retrait urgent ou annulation :
 
-- l'Exploitant continue de servir chaque Cadeau vendu pendant toute sa validité et, si le Code n'a pas de
-  date limite, **au moins cinq ans après sa création**, sans nouveau paiement ;
+- l'Exploitant continue de servir chaque Cadeau vendu, sans nouveau paiement, **pendant cinq ans après sa
+  création**, ou jusqu'à sa date limite si elle est plus proche ; ensuite, le Revendeur sert lui-même les
+  Codes restants, grâce à ceux qu'il a conservés ;
 - le Revendeur continue de remettre le livre pendant la même durée ;
 - les articles 7, 8 et 11 à 15 et les annexes restent en vigueur pour ces Cadeaux ;
 - les parties peuvent convenir de transférer plus tôt ces Cadeaux au Revendeur, qui les sert seul.
@@ -284,7 +289,8 @@ seul :
   écrit, sauf le nom du Revendeur sur la Carte et la page de ses propres Cadeaux.
 - **Évolution technique.** Un changement qui oblige le Revendeur à modifier son intégration est annoncé six
   mois à l'avance, sauf urgence de sécurité.
-- **Modification** : seulement par écrit accepté des deux parties. Le silence ne vaut pas accord.
+- **Modification** : seulement par écrit accepté des deux parties. Le silence ne vaut pas accord. Deux exceptions,
+  avec droit de partir : le prix (article 10) et les autres sous-traitants (annexe Données personnelles, 4 d).
 - **Cession.** L'accord de l'autre partie est nécessaire et ne se refuse pas sans raison sérieuse.
   L'Exploitant peut toutefois transférer le contrat à la société qu'il constitue pour exploiter le service,
   à condition qu'elle reprenne tous ses engagements et remette les pièces de l'article 1.
@@ -316,6 +322,17 @@ Pour l'Exploitant : ____________________  Pour le Revendeur : __________________
   réputée non écrite (C. civ., art. 1170 **[M]**) ; d'où le remboursement et le plancher de l'article 15. Un
   plancher symbolique ferait courir le même risque. Contrat d'adhésion : C. civ., art. 1171 **[M]**. Faute
   lourde : art. 1231-3 **[M]**. Limites réciproques : C. com., art. L442-1 **[M]**.
+- **Prix de la Carte.** Imposer au Revendeur un prix minimal, même pour un service, est interdit (C. com., art.
+  L442-6 **[E]**, version de 2019 ; à relire). L'article 6 l'avertit donc du risque de prime sans fixer de prix.
+- **Préavis et règlement sur les données.** Le règlement (UE) 2023/2854, art. 25 § 2 d) **[S]**, limite à deux
+  mois le préavis du client d'un « service de traitement de données » qui change de fournisseur ; son
+  considérant 81 vise le logiciel à la demande. Aucune exemption des petites entreprises n'y figure dans la
+  version de 2023 ; une révision est en discussion **[E]**. L'application à ce service est incertaine : un avocat
+  doit dire si les trois mois de l'article 16 et la sortie de l'article 18 suffisent.
+- **Tiers.** Bénéficiaires et éditeurs ne signent pas ce contrat. Les plafonds leur seraient opposables s'ils
+  invoquent un manquement au contrat (Cass. com., 3 juill. 2024, n° 21-14.947 **[E]**), pas dans tous les cas.
+- **Coût des cinq ans.** Rien n'est dû après la vente : le prix par Cadeau doit donc payer l'hébergement, le
+  domaine, le dépôt et l'assurance jusqu'à cinq ans après la fin du contrat. À calculer avant de fixer un prix.
 - **Prix unique.** Loi n° 2011-590, art. 3 **[E]** et 4 **[M]**. Pas de position connue du médiateur du livre
   sur la Carte gratuite à imprimer (risque estimé faible) ni sur une Carte vendue sous son coût.
 - **Rétractation.** C. conso., art. L221-28, 13° et L221-13 **[E]** ; directive 2011/83/UE, art. 16 m) **[S,

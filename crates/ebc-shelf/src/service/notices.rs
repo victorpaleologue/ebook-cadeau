@@ -468,7 +468,11 @@ impl AppState {
         for copy in db.books.iter_mut().filter(|b| ids.contains(&b.id)) {
             copy.removed = Some(Removal::TakenDown { notice_id: notice.id.clone() });
             copy.removed_at = Some(now);
-            copy.review.clear();
+            // A refusal is the review; anything else leaves it to be done, should the book
+            // come back.
+            if notice.own_initiative && copy.id == book.id {
+                copy.review.clear();
+            }
         }
         let mut block = |kind: BlockKind, value: &str| {
             if !db.blocklist.iter().any(|e| e.kind == kind && e.value == value) {
@@ -517,7 +521,6 @@ impl AppState {
             for other in live.filter(|b| b.account_id == book.account_id) {
                 other.removed = Some(Removal::Banned { notice_id: notice.id.clone() });
                 other.removed_at = Some(now);
-                other.review.clear();
                 all.push(other.id.clone());
             }
         }
@@ -801,13 +804,24 @@ impl AppState {
                 restored.push(book.id.clone());
             }
         }
+        // A refusal undone is an acceptance by the operator.
+        if main
+            && notice.own_initiative
+            && let Some(account) = db.account_mut(account_id)
+        {
+            account.accepted_at.get_or_insert(now);
+        }
         resume_gifts_of(db, &restored);
     }
 
     /// Makes final the decisions that can no longer be contested: files erased, cards
-    /// cancelled. Returns the number of books.
+    /// cancelled. Returns the number of books. Waits while the clock is not believed: none of
+    /// it can be undone.
     pub(crate) fn finish_decisions(&self) -> usize {
         let now = self.now();
+        if !self.read(|db| db.clock_is_believed(now)) {
+            return 0;
+        }
         let days = self.config.appeal_days;
         let due = self.read(|db| {
             db.books

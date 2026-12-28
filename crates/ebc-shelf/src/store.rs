@@ -144,6 +144,11 @@ pub struct Account {
     /// the sign-in budget of the address does not lock them out.
     #[serde(default)]
     pub known_networks: Vec<String>,
+    /// When the operator first accepted a book of this account. Until then every upload is
+    /// held (`EBC_SHELF_REVIEW_FIRST_UPLOAD`): nothing the account does by itself — deleting
+    /// a held book, having one refused — changes that.
+    #[serde(default)]
+    pub accepted_at: Option<i64>,
 }
 
 impl Account {
@@ -302,7 +307,8 @@ pub struct Book {
     /// file, out of reach, while the decision can be contested.
     #[serde(default)]
     pub erased_at: Option<i64>,
-    /// Not empty while the book waits for the operator's review: it cannot be given yet.
+    /// Not empty while the book waits for the operator's review: it cannot be given yet. Kept
+    /// when the book is removed for another reason, so that it waits again if it comes back.
     #[serde(default)]
     pub review: Vec<ReviewReason>,
     /// Per-gift mark in delivered copies.
@@ -421,6 +427,13 @@ pub struct Gift {
     pub last_claim: u32,
     /// Last link request.
     pub last_delivery_at: Option<i64>,
+    /// The core is still to be told to forget the names and the message.
+    #[serde(default)]
+    pub forget_pending: bool,
+    /// When the core said that the code can no longer be used (used up, expired): the gift
+    /// does not keep an inactive account open.
+    #[serde(default)]
+    pub finished_at: Option<i64>,
 }
 
 impl Gift {
@@ -439,7 +452,9 @@ impl Gift {
     /// Whether the core does not know the present state yet.
     #[must_use]
     pub fn awaits_core(&self) -> bool {
-        self.core_pending || matches!(self.state, GiftState::CancelPending { .. })
+        self.core_pending
+            || matches!(self.state, GiftState::CancelPending { .. })
+            || (self.forget_pending && self.core_id.is_some())
     }
 }
 
@@ -721,6 +736,12 @@ pub struct Db {
     /// Counter behind [`OutboxMail::id`].
     #[serde(default)]
     pub mail_seq: u64,
+    /// When the shelf last looked at the clock ([`Db::clock_is_believed`]).
+    #[serde(default)]
+    pub last_seen_at: i64,
+    /// Nothing is deleted before this time: the clock jumped.
+    #[serde(default)]
+    pub purge_hold_until: Option<i64>,
     /// Notices the operator was not mailed about one by one (see the hourly limit).
     #[serde(default)]
     pub unannounced_notices: u32,
@@ -730,7 +751,57 @@ pub struct Db {
     pub deliveries: Vec<DeliveryEvent>,
 }
 
+/// Longest silence of the clock taken as normal.
+const MAX_CLOCK_STEP_SECS: i64 = 2 * 86_400;
+/// Largest step back taken as a correction, not as a jump.
+const MAX_CORRECTION_SECS: i64 = 3_600;
+/// How long deletions wait after a jump: a wrong clock can be put right, a deletion cannot.
+const HOLD_SECS: i64 = 7 * 86_400;
+
 impl Db {
+    fn clock_jumped(&self, now: i64) -> bool {
+        let step = now.saturating_sub(self.last_seen_at);
+        self.last_seen_at != 0 && !(-MAX_CORRECTION_SECS..=MAX_CLOCK_STEP_SECS).contains(&step)
+    }
+
+    /// Whether something may be deleted for good because of its age at `now`: the time
+    /// follows from the last one noted, also before a restart, and no jump was seen in the
+    /// last seven days.
+    #[must_use]
+    pub fn clock_is_believed(&self, now: i64) -> bool {
+        !self.clock_jumped(now) && self.purge_hold_until.is_none_or(|until| now >= until)
+    }
+
+    /// Only the times, to try [`Db::note_time`] without a write.
+    pub(crate) fn clone_times(&self) -> Self {
+        Self {
+            last_seen_at: self.last_seen_at,
+            purge_hold_until: self.purge_hold_until,
+            ..Self::default()
+        }
+    }
+
+    /// Notes the time, at most once an hour; `true` if the records changed.
+    pub fn note_time(&mut self, now: i64) -> bool {
+        let jumped = self.clock_jumped(now);
+        let over = self.purge_hold_until.is_some_and(|until| now >= until);
+        if !jumped && !over && self.last_seen_at != 0 && now - self.last_seen_at < 3_600 {
+            return false;
+        }
+        if jumped {
+            tracing::error!(
+                seconds = now.saturating_sub(self.last_seen_at),
+                "the clock jumped, or the shelf was stopped for days: nothing is deleted for 7 \
+                 days; check the clock"
+            );
+            self.purge_hold_until = Some(now.saturating_add(HOLD_SECS));
+        } else if over {
+            self.purge_hold_until = None;
+        }
+        self.last_seen_at = now;
+        true
+    }
+
     /// The present version of the records.
     pub const VERSION: u32 = 2;
 

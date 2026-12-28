@@ -17,8 +17,8 @@ use serde_json::json;
 use tower::ServiceExt;
 
 const PROD_URL: &str = "https://ebk.example";
-const STRONG: &str = "8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01";
-const OTHER: &str = "1f9e8d7c6b5a49382716f5e4d3c2b1a09ed5c1f7f0f3644d2eb7a9c5f1c0f8a3";
+static STRONG: Computed = Computed::new(|| codes::hex(&codes::hmac_sha256(b"tests", b"strong")));
+static OTHER: Computed = Computed::new(|| codes::hex(&codes::hmac_sha256(b"tests", b"other")));
 
 fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     let map: std::collections::BTreeMap<String, String> =
@@ -102,7 +102,7 @@ async fn what_the_browser_receives_opens_no_file_endpoint() {
 
 #[tokio::test]
 async fn a_request_signed_for_another_partner_or_another_service_is_refused() {
-    let shared = secret(STRONG);
+    let shared = secret(&STRONG);
     let h = Harness::with(|c| {
         // The registry refuses this (see below); the signature does too.
         let mut a = partner(&["store.example"], None);
@@ -138,7 +138,7 @@ async fn a_request_signed_for_another_partner_or_another_service_is_refused() {
         h.call(Method::GET, path, &elsewhere, Body::empty()).await.status,
         StatusCode::UNAUTHORIZED
     );
-    let toml = format!("{}{}", partner_toml("a", STRONG, ""), partner_toml("b", STRONG, ""));
+    let toml = format!("{}{}", partner_toml("a", &STRONG, ""), partner_toml("b", &STRONG, ""));
     assert!(PartnersFile::parse(&toml, false).unwrap_err().to_string().contains("share a key"));
 }
 
@@ -234,14 +234,22 @@ async fn extreme_timestamps_and_oversized_unsigned_bodies_are_refused_at_once() 
 
 #[test]
 fn production_refuses_weak_published_and_shared_secrets_and_plain_http() {
-    assert!(production(STRONG, &partner_toml("p", OTHER, "")).is_ok(), "control");
+    assert!(production(&STRONG, &partner_toml("p", &OTHER, "")).is_ok(), "control");
     let published = "ebc-test-code-secret-not-for-production";
-    for weak in [published, "aaaaaaaaaaaaaaaa", "0123456789012345", "motdepasse123456"] {
+    for weak in [
+        published,
+        // The one of the test vectors, and the seed of the sample key pair.
+        "8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01",
+        "ebc_sk_9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+        "aaaaaaaaaaaaaaaa",
+        "0123456789012345",
+        "motdepasse123456",
+    ] {
         assert!(production(weak, "").is_err(), "EBC_CODE_SECRET={weak}");
-        assert!(production(STRONG, &partner_toml("p", weak, "")).is_err(), "partner {weak}");
+        assert!(production(&STRONG, &partner_toml("p", weak, "")).is_err(), "partner {weak}");
     }
     let dev = include_str!("../../partners.dev.toml").replace("127.0.0.1", "store.example");
-    assert!(production(STRONG, &dev).is_err(), "the development partners file");
+    assert!(production(&STRONG, &dev).is_err(), "the development partners file");
     for (extra, what) in [
         ("webhook_url = \"http://store.example/hook\"", "http webhook"),
         ("webhook_url = \"https://10.0.0.1/hook\"", "private webhook"),
@@ -251,7 +259,7 @@ fn production_refuses_weak_published_and_shared_secrets_and_plain_http() {
         ("partnerfile = true", "a misspelt member"),
         ("public_key = \"ebc_pk_00\"", "a broken key"),
     ] {
-        assert!(production(STRONG, &partner_toml("p", OTHER, extra)).is_err(), "{what}");
+        assert!(production(&STRONG, &partner_toml("p", &OTHER, extra)).is_err(), "{what}");
     }
     for (name, value) in [
         ("EBC_PRINTER_URL", "http://printer.example"),
@@ -259,7 +267,7 @@ fn production_refuses_weak_published_and_shared_secrets_and_plain_http() {
         ("EBC_PUBLIC_URL", "http://ebk.example"),
         ("EBC_PUBLIC_URL", "https://127.0.0.1"),
     ] {
-        let mut pairs = vec![("EBC_PUBLIC_URL", PROD_URL), ("EBC_CODE_SECRET", STRONG)];
+        let mut pairs = vec![("EBC_PUBLIC_URL", PROD_URL), ("EBC_CODE_SECRET", &STRONG)];
         pairs.push((name, value));
         assert!(Config::from_lookup(env(&pairs)).is_err(), "{name}={value}");
     }
@@ -328,10 +336,10 @@ async fn printed_cards_survive_a_rotation_of_the_code_secret() {
             loopback_partner(c);
         })
     };
-    let old = with_keys(Keyring::new(secret(OTHER)));
+    let old = with_keys(Keyring::new(secret(&OTHER)));
     let (id, code) = redirect_gift(&old, "ORD-1").await;
     drop(old);
-    let new = with_keys(Keyring::with_previous(secret(STRONG), Some(secret(OTHER))));
+    let new = with_keys(Keyring::with_previous(secret(&STRONG), Some(secret(&OTHER))));
     new.state.check_before_serving().unwrap();
     assert_eq!(new.get(&format!("/k/{code}")).await.status, StatusCode::OK);
     // Its card can still be rendered, and a new gift uses the new secret.
@@ -340,22 +348,22 @@ async fn printed_cards_survive_a_rotation_of_the_code_secret() {
     assert_eq!(again.json()["code"], code.as_str());
     let (newer, _) = redirect_gift(&new, "ORD-2").await;
     let key = new.state.db.view(|db| db.gifts[&newer].code_key_id.clone());
-    assert_eq!(key, secret(STRONG).key_id());
+    assert_eq!(key, secret(&STRONG).key_id());
     drop(new);
     // Dropping the old secret too early is refused before a single visitor is told "unknown".
-    let lost = with_keys(Keyring::new(secret(STRONG)));
+    let lost = with_keys(Keyring::new(secret(&STRONG)));
     assert!(lost.state.check_before_serving().unwrap_err().to_string().contains("1 live gifts"));
 }
 
 #[tokio::test]
 async fn a_partner_secret_is_rotated_with_an_overlap() {
-    let toml = partner_toml("p", STRONG, &format!("previous_secret = \"{OTHER}\""));
+    let toml = partner_toml("p", &STRONG, &format!("previous_secret = \"{OTHER}\""));
     let file = PartnersFile::parse(&toml, false).unwrap();
     let h = Harness::with(|c| c.partners = file.partners);
     let path = "/api/partner/v1/gifts/g_unknown";
     for (with, expected) in [
-        (STRONG, StatusCode::NOT_FOUND),
-        (OTHER, StatusCode::NOT_FOUND),
+        (&*STRONG, StatusCode::NOT_FOUND),
+        (&*OTHER, StatusCode::NOT_FOUND),
         (PARTNER_SECRET, StatusCode::UNAUTHORIZED),
     ] {
         let nonce = fresh_nonce();
@@ -380,7 +388,7 @@ fn configuration_errors_and_debug_output_never_quote_a_secret() {
     }
     let error = PartnersFile::parse("[[partners]]\nid = \"p\"\nsecret = oops\n", false);
     assert!(error.unwrap_err().to_string().contains("line 3"));
-    let config = production(STRONG, &partner_toml("p", OTHER, "")).unwrap();
+    let config = production(&STRONG, &partner_toml("p", &OTHER, "")).unwrap();
     let shown = format!("{config:?}");
     assert!(!shown.contains(&STRONG[..16]) && !shown.contains(&OTHER[..16]), "{shown}");
 }

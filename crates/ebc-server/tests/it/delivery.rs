@@ -55,6 +55,9 @@ async fn a_phone_pairs_an_e_reader_with_a_short_single_use_code() {
 
     // One live code per gift: a new one replaces the previous one.
     let first = h.post_form(&format!("/k/{code}/pair"), &[]).await.text_of("pair-code");
+    let again = h.post_form(&format!("/k/{code}/pair"), &[]).await.text_of("pair-code");
+    assert_eq!(first, again, "pressed twice: the same code");
+    h.clock.advance(61);
     let second = h.post_form(&format!("/k/{code}/pair"), &[]).await.text_of("pair-code");
     assert_ne!(first, second);
     assert_eq!(

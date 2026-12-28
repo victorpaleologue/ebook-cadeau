@@ -40,30 +40,37 @@ pub(crate) async fn style() -> Response {
 }
 
 /// The live session behind a token, or the page saying the link is dead (`404` for a
-/// token that never existed or was purged, `410` for one that has just expired).
+/// token that never existed or was purged, `410` for one that has just expired, `403` when
+/// the gift was suspended since).
 fn session_of(
     state: &AppState,
     visitor: &Visitor,
     token: &str,
 ) -> Result<SessionRecord, Box<Response>> {
-    let dead = |status: StatusCode| {
+    let refused = |status: StatusCode, text: S| {
         let chrome = visitor.chrome(state, visitor.locale(), None);
         let locale = chrome.locale;
         let page = pages::message(
             chrome,
             t(locale, Msg::RedeemTitle),
-            &[s(locale, S::SessionExpired).to_owned()],
+            &[s(locale, text).to_owned()],
             Some(("/", s(locale, S::EnterCode))),
         );
         Box::new(html(status, page, None))
     };
+    let dead = |status| refused(status, S::SessionExpired);
     // Tokens are 32 hexadecimal characters; anything else cannot be one.
     if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(dead(StatusCode::NOT_FOUND));
     }
     let key = codes::token_hash(token);
     match state.db.view(|db| db.sessions.get(&key).cloned()) {
-        Some(session) if session.expires_at > state.now() => Ok(session),
+        Some(session) if session.expires_at > state.now() => match state.gift(&session.gift_id) {
+            Some(gift) if state.is_suspended(&gift) => {
+                Err(refused(StatusCode::FORBIDDEN, S::Suspended))
+            }
+            _ => Ok(session),
+        },
         Some(_) => Err(dead(StatusCode::GONE)),
         None => Err(dead(StatusCode::NOT_FOUND)),
     }
@@ -269,6 +276,12 @@ pub(crate) async fn download(
         .await
 }
 
+/// The cover of a gift, if it may be shown: only under a rights basis the partner declared,
+/// as on the card.
+fn shown_cover(gift: GiftRecord) -> Option<crate::store::BlobRef> {
+    (gift.cover_rights != crate::card::CoverRights::None).then_some(gift.cover).flatten()
+}
+
 /// `GET /o/{session}/cover`: the cover the partner supplied, for OPDS clients.
 pub(crate) async fn opds_cover(
     State(state): State<AppState>,
@@ -281,7 +294,7 @@ pub(crate) async fn opds_cover(
         Ok(session) => session,
         Err(page) => return *page,
     };
-    let Some(cover) = state.gift(&session.gift_id).and_then(|gift| gift.cover) else {
+    let Some(cover) = state.gift(&session.gift_id).and_then(shown_cover) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match state.db.store().open_blob(&cover.sha256) {
@@ -387,7 +400,7 @@ pub(crate) async fn opds_atom(
     if let Some(publisher) = &gift.book.publisher {
         xml.push_str(&format!("    <dc:publisher>{}</dc:publisher>\n", xml_escape(publisher)));
     }
-    if let Some(cover) = &gift.cover {
+    if let Some(cover) = &shown_cover(gift.clone()) {
         xml.push_str(&format!(
             "    <link rel=\"http://opds-spec.org/image\" href=\"/o/{token}/cover\" type=\"{}\"/>\n",
             xml_escape(&cover.media_type)

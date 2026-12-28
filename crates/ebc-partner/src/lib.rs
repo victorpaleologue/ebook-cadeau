@@ -37,6 +37,7 @@
 //!   and redirects.
 //! * Keys: [`Secret::generate`], [`Secret::parse`], [`Keyring`], [`SigningKey`].
 //! * URLs: [`check_url`] (https unless development), [`is_public_ip`], [`audience_of`].
+//! * Behind a reverse proxy: [`ProxyHeader`] reads the client's address.
 
 #![forbid(unsafe_code)]
 
@@ -49,10 +50,12 @@ mod nonce;
 pub use bytes::{ct_eq, hex, hmac_sha256, sha256_hex, unhex};
 pub use keys::{KeyError, Keyring, PublicKey, Purpose, Secret, SecretPolicy, SigningKey};
 pub use message::{
-    CoreInbox, Evidence, HEADER_KEY, HEADER_NONCE, HEADER_PARTNER, HEADER_SIGNATURE,
-    HEADER_TIMESTAMP, LINK_REQUEST_WINDOW_SECS, LinkRequest, NONCE_HEX_LEN,
+    CoreInbox, Evidence, HEADER_CONTENT_SHA256, HEADER_KEY, HEADER_NONCE, HEADER_PARTNER,
+    HEADER_SIGNATURE, HEADER_TIMESTAMP, LINK_REQUEST_WINDOW_SECS, LinkRequest, NONCE_HEX_LEN,
     PARTNER_REQUEST_WINDOW_SECS, ProtocolError, REDIRECT_MAX_AGE_SECS, Received, Redirect, Request,
     Signature, SignedHeaders, Signer, Verified, Verifier, WEBHOOK_WINDOW_SECS,
 };
-pub use net::{UrlError, audience_of, check_url, is_loopback_host, is_private_host, is_public_ip};
+pub use net::{
+    ProxyHeader, UrlError, audience_of, check_url, is_loopback_host, is_private_host, is_public_ip,
+};
 pub use nonce::NonceCache;

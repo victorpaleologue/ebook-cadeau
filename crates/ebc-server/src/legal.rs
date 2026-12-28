@@ -78,23 +78,23 @@ texts! {
     ];
     /// Where the data come from.
     PrivacySource => [
-        "La personne qui vous offre le livre a pu indiquer son prénom, le vôtre et un message. Le service note aussi le moment où le code est utilisé et le type d’appareil, sans vous identifier.",
-        "The person giving you the book may have entered their first name, yours and a message. The service also notes when the code is used and the type of device, without identifying you.",
-        "Die schenkende Person hat eventuell ihren Vornamen, Ihren Vornamen und eine Nachricht angegeben. Der Dienst vermerkt außerdem, wann der Code verwendet wird und mit welcher Art von Gerät, ohne Sie zu identifizieren.",
-        "La persona que te regala el libro puede haber indicado su nombre, el tuyo y un mensaje. El servicio anota también cuándo se usa el código y el tipo de dispositivo, sin identificarte.",
-        "Chi ti regala il libro può aver indicato il proprio nome, il tuo e un messaggio. Il servizio annota anche quando il codice viene usato e il tipo di dispositivo, senza identificarti.",
-        "De gever kan een eigen voornaam, jouw voornaam en een bericht hebben ingevuld. De dienst noteert ook wanneer de code wordt gebruikt en het soort apparaat, zonder je te identificeren.",
-        "A pessoa que lhe oferece o livro pode ter indicado o nome dela, o seu e uma mensagem. O serviço regista também quando o código é usado e o tipo de dispositivo, sem o identificar.",
+        "De la personne qui vous offre le livre, par la librairie\u{a0}: le titre, la référence de la commande et, si elle les a indiqués, son prénom, le vôtre et un message\u{a0}; votre nom et votre adresse postale si la carte est postée. Le service note aussi quand le livre est demandé, combien de fois et depuis quel type d’appareil (liseuse, téléphone, ordinateur). Aucune ne vient d’une source publique.",
+        "From the person giving you the book, through the bookshop: the title, the order reference and, if they entered them, their first name, yours and a message; your name and postal address if the card is posted. The service also notes when the book is asked for, how many times and from what type of device (e-reader, phone, computer). None of it comes from a public source.",
+        "Von der schenkenden Person, über die Buchhandlung: Titel, Bestellnummer und, falls angegeben, ihr Vorname, Ihr Vorname und eine Nachricht; Ihr Name und Ihre Postanschrift, wenn die Karte verschickt wird. Der Dienst vermerkt außerdem, wann und wie oft das Buch angefordert wird und mit welcher Art von Gerät (E-Reader, Telefon, Computer). Nichts davon stammt aus öffentlichen Quellen.",
+        "De la persona que te regala el libro, a través de la librería: el título, la referencia del pedido y, si los indicó, su nombre, el tuyo y un mensaje; tu nombre y dirección postal si la tarjeta se envía por correo. El servicio anota también cuándo se pide el libro, cuántas veces y desde qué tipo de dispositivo (lector, teléfono, ordenador). Nada procede de fuentes públicas.",
+        "Dalla persona che ti regala il libro, tramite la libreria: il titolo, il riferimento dell’ordine e, se li ha indicati, il suo nome, il tuo e un messaggio; il tuo nome e indirizzo postale se il biglietto viene spedito. Il servizio annota anche quando il libro viene richiesto, quante volte e da quale tipo di dispositivo (e-reader, telefono, computer). Nulla proviene da fonti pubbliche.",
+        "Van de gever, via de boekhandel: de titel, het bestelnummer en, als die zijn ingevuld, de voornaam van de gever, jouw voornaam en een bericht; je naam en postadres als de kaart per post komt. De dienst noteert ook wanneer en hoe vaak het boek wordt opgevraagd en met welk soort apparaat (e-reader, telefoon, computer). Niets komt uit een openbare bron.",
+        "Da pessoa que lhe oferece o livro, através da livraria: o título, a referência da encomenda e, se os indicou, o nome dela, o seu e uma mensagem; o seu nome e endereço postal se o cartão for enviado pelo correio. O serviço regista também quando o livro é pedido, quantas vezes e com que tipo de dispositivo (leitor, telemóvel, computador). Nada vem de fontes públicas.",
     ];
     /// What is not kept.
     PrivacyNotKept => [
-        "L’adresse saisie pour envoyer le livre vers une liseuse ne sert qu’à cet envoi. Votre adresse IP ne sert qu’à limiter les abus, en mémoire. Ni l’une ni l’autre n’est enregistrée. Aucun cookie, aucun suivi de lecture.",
-        "An address typed to send the book to an e-reader is used for that sending only. Your IP address is used in memory only, to limit abuse. Neither is recorded. No cookie, no tracking of what you read.",
-        "Eine für den Versand an einen E-Reader eingegebene Adresse dient nur diesem Versand. Ihre IP-Adresse wird nur im Arbeitsspeicher gegen Missbrauch genutzt. Beides wird nicht gespeichert. Keine Cookies, keine Verfolgung des Lesens.",
-        "La dirección escrita para enviar el libro a un lector solo sirve para ese envío. Tu dirección IP solo se usa en memoria para limitar abusos. Ninguna se guarda. Sin cookies ni seguimiento de la lectura.",
-        "L’indirizzo inserito per inviare il libro a un e-reader serve solo a quell’invio. Il tuo indirizzo IP è usato solo in memoria per limitare gli abusi. Nessuno dei due viene registrato. Nessun cookie, nessun tracciamento della lettura.",
-        "Een adres dat je invult om het boek naar een e-reader te sturen, wordt alleen daarvoor gebruikt. Je IP-adres wordt alleen in het geheugen gebruikt om misbruik te beperken. Geen van beide wordt bewaard. Geen cookies, geen leesgedrag.",
-        "O endereço escrito para enviar o livro para um leitor só serve para esse envio. O seu endereço IP só é usado em memória para limitar abusos. Nenhum é registado. Sem cookies, sem seguimento da leitura.",
+        "L’adresse saisie pour envoyer le livre vers une liseuse ne sert qu’à cet envoi. L’application n’utilise votre adresse IP qu’en mémoire, contre les abus. Elle n’enregistre ni l’une ni l’autre. Aucun cookie, aucun suivi de lecture.",
+        "An address typed to send the book to an e-reader is used for that sending only. The application uses your IP address in memory only, against abuse. It records neither. No cookie, no tracking of what you read.",
+        "Eine für den Versand an einen E-Reader eingegebene Adresse dient nur diesem Versand. Die Anwendung nutzt Ihre IP-Adresse nur im Arbeitsspeicher gegen Missbrauch. Sie speichert beides nicht. Keine Cookies, keine Verfolgung des Lesens.",
+        "La dirección escrita para enviar el libro a un lector solo sirve para ese envío. La aplicación solo usa tu dirección IP en memoria, contra los abusos. No guarda ninguna de las dos. Sin cookies ni seguimiento de la lectura.",
+        "L’indirizzo inserito per inviare il libro a un e-reader serve solo a quell’invio. L’applicazione usa il tuo indirizzo IP solo in memoria, contro gli abusi. Non registra nessuno dei due. Nessun cookie, nessun tracciamento della lettura.",
+        "Een adres dat je invult om het boek naar een e-reader te sturen, wordt alleen daarvoor gebruikt. De applicatie gebruikt je IP-adres alleen in het geheugen, tegen misbruik. Ze bewaart geen van beide. Geen cookies, geen leesgedrag.",
+        "O endereço escrito para enviar o livro para um leitor só serve para esse envio. A aplicação só usa o seu endereço IP em memória, contra abusos. Não regista nenhum deles. Sem cookies, sem seguimento da leitura.",
     ];
     /// Heading: purposes.
     PrivacyWhyHead => [
@@ -102,13 +102,13 @@ texts! {
     ];
     /// Purposes and legal basis.
     PrivacyWhy => [
-        "Pour composer la carte, vous montrer votre cadeau et vous remettre le livre\u{a0}: c’est l’intérêt légitime de la personne qui offre et du vendeur. Si la carte est imprimée et postée, l’imprimeur reçoit la carte et l’adresse.",
-        "To make the card, show you your gift and hand you the book: this is the legitimate interest of the giver and of the seller. If the card is printed and posted, the printer receives the card and the address.",
-        "Um die Karte zu gestalten, Ihnen das Geschenk zu zeigen und das Buch zu übergeben: Das ist das berechtigte Interesse der schenkenden Person und des Verkäufers. Wird die Karte gedruckt und verschickt, erhält die Druckerei Karte und Adresse.",
-        "Para componer la tarjeta, mostrarte tu regalo y entregarte el libro: es el interés legítimo de quien regala y del vendedor. Si la tarjeta se imprime y se envía por correo, la imprenta recibe la tarjeta y la dirección.",
-        "Per comporre il biglietto, mostrarti il regalo e consegnarti il libro: è il legittimo interesse di chi regala e del venditore. Se il biglietto viene stampato e spedito, la tipografia riceve il biglietto e l’indirizzo.",
-        "Om de kaart te maken, je het cadeau te tonen en je het boek te geven: dat is het gerechtvaardigd belang van de gever en de verkoper. Wordt de kaart gedrukt en verstuurd, dan krijgt de drukker de kaart en het adres.",
-        "Para compor o cartão, mostrar-lhe o presente e entregar-lhe o livro: é o interesse legítimo de quem oferece e do vendedor. Se o cartão for impresso e enviado, a gráfica recebe o cartão e o endereço.",
+        "Pour composer la carte, vous montrer votre cadeau et vous remettre le livre\u{a0}: c’est l’intérêt légitime de la personne qui offre et du vendeur (RGPD, article 6, paragraphe 1, point f). Aucune publicité, aucun profil, aucune décision automatique.",
+        "To make the card, show you your gift and hand you the book: this is the legitimate interest of the giver and of the seller (GDPR, Article 6(1)(f)). No advertising, no profile, no automated decision.",
+        "Um die Karte zu gestalten, Ihnen das Geschenk zu zeigen und das Buch zu übergeben: Das ist das berechtigte Interesse der schenkenden Person und des Verkäufers (DSGVO, Artikel 6 Absatz 1 Buchstabe f). Keine Werbung, kein Profil, keine automatische Entscheidung.",
+        "Para componer la tarjeta, mostrarte tu regalo y entregarte el libro: es el interés legítimo de quien regala y del vendedor (RGPD, artículo 6, apartado 1, letra f). Sin publicidad, sin perfiles, sin decisiones automáticas.",
+        "Per comporre il biglietto, mostrarti il regalo e consegnarti il libro: è il legittimo interesse di chi regala e del venditore (GDPR, articolo 6, paragrafo 1, lettera f). Nessuna pubblicità, nessun profilo, nessuna decisione automatica.",
+        "Om de kaart te maken, je het cadeau te tonen en je het boek te geven: dat is het gerechtvaardigd belang van de gever en de verkoper (AVG, artikel 6, lid 1, onder f). Geen reclame, geen profiel, geen automatische besluiten.",
+        "Para compor o cartão, mostrar-lhe o presente e entregar-lhe o livro: é o interesse legítimo de quem oferece e do vendedor (RGPD, artigo 6.º, n.º 1, alínea f). Sem publicidade, sem perfis, sem decisões automáticas.",
     ];
     /// Heading: durations.
     PrivacyHowLongHead => [
@@ -125,6 +125,71 @@ texts! {
         "De voornamen en het bericht worden {claimed} dagen na het eerste gebruik van de code gewist, of {unclaimed} dagen na de aankoop als niemand die gebruikt, en meteen als het cadeau wordt geannuleerd. Het boek blijft ook zonder beschikbaar.",
         "Os nomes e a mensagem são apagados {claimed} dias após a primeira utilização do código, ou {unclaimed} dias após a compra se ninguém o utilizar, e de imediato se o presente for anulado. O livro continua disponível sem eles.",
     ];
+    /// The right to object, first and apart (GDPR art. 21(4)). Placeholder: `contact`.
+    PrivacyObject => [
+        "Vous pouvez vous opposer à tout moment à l’utilisation de votre prénom et du message, pour une raison qui tient à votre situation. Écrivez à\u{a0}: {contact}, ou donnez-lui le code de la carte. Ces données seront effacées et votre livre restera disponible.",
+        "You may object at any time to the use of your first name and of the message, for a reason that has to do with your situation. Write to: {contact}, or give them the code on the card. These data will be deleted and your book will stay available.",
+        "Sie können der Verwendung Ihres Vornamens und der Nachricht jederzeit aus Gründen widersprechen, die sich aus Ihrer Situation ergeben. Schreiben Sie an: {contact}, oder nennen Sie dort den Code der Karte. Diese Daten werden gelöscht, Ihr Buch bleibt verfügbar.",
+        "Puedes oponerte en cualquier momento al uso de tu nombre y del mensaje por un motivo relacionado con tu situación. Escribe a: {contact}, o dale el código de la tarjeta. Esos datos se borrarán y tu libro seguirá disponible.",
+        "Puoi opporti in qualsiasi momento all’uso del tuo nome e del messaggio per un motivo legato alla tua situazione. Scrivi a: {contact}, o comunica il codice del biglietto. Questi dati saranno cancellati e il libro resterà disponibile.",
+        "Je kunt op elk moment bezwaar maken tegen het gebruik van je voornaam en het bericht, om een reden die met jouw situatie te maken heeft. Schrijf naar: {contact}, of geef daar de code van de kaart door. Deze gegevens worden gewist en je boek blijft beschikbaar.",
+        "Pode opor-se a qualquer momento à utilização do seu nome e da mensagem por um motivo relacionado com a sua situação. Escreva para: {contact}, ou indique-lhe o código do cartão. Esses dados serão apagados e o seu livro continuará disponível.",
+    ];
+    /// Heading: who is responsible.
+    PrivacyWhoHead => [
+        "Qui est responsable", "Who is responsible", "Wer verantwortlich ist",
+        "Quién es responsable", "Chi è responsabile", "Wie verantwoordelijk is",
+        "Quem é responsável",
+    ];
+    /// The controller's address. Placeholder: `address`.
+    PrivacyAddress => [
+        "Adresse\u{a0}: {address}", "Address: {address}", "Anschrift: {address}",
+        "Dirección: {address}", "Indirizzo: {address}", "Adres: {address}",
+        "Morada: {address}",
+    ];
+    /// The controller's data protection officer. Placeholder: `officer`.
+    PrivacyOfficer => [
+        "Délégué à la protection des données\u{a0}: {officer}", "Data protection officer: {officer}",
+        "Datenschutzbeauftragter: {officer}", "Delegado de protección de datos: {officer}",
+        "Responsabile della protezione dei dati: {officer}",
+        "Functionaris voor gegevensbescherming: {officer}",
+        "Encarregado da proteção de dados: {officer}",
+    ];
+    /// Heading: recipients.
+    PrivacyRecipientsHead => [
+        "Qui les reçoit", "Who receives them", "Wer sie erhält", "Quién los recibe",
+        "Chi li riceve", "Wie ze ontvangt", "Quem os recebe",
+    ];
+    /// Recipients.
+    PrivacyRecipients => [
+        "Le vendeur, ce service et son hébergeur\u{a0}; l’imprimeur, si la carte est imprimée et postée. Si vous demandez l’envoi vers votre liseuse, le livre et l’adresse saisie passent par une messagerie, puis par le service du fabricant de l’appareil, qui peut se trouver hors de l’Union européenne et applique ses propres règles.",
+        "The seller, this service and its hosting provider; the printer, if the card is printed and posted. If you ask for the book to be sent to your e-reader, the book and the address you type go through a mail provider, then through the service of the maker of the device, which may be outside the European Union and applies its own rules.",
+        "Der Verkäufer, dieser Dienst und sein Hosting-Anbieter; die Druckerei, wenn die Karte gedruckt und verschickt wird. Wenn Sie den Versand an Ihren E-Reader wünschen, gehen Buch und eingegebene Adresse über einen E-Mail-Anbieter und dann über den Dienst des Geräteherstellers, der außerhalb der Europäischen Union liegen kann und eigene Regeln anwendet.",
+        "El vendedor, este servicio y su proveedor de alojamiento; la imprenta, si la tarjeta se imprime y se envía. Si pides el envío a tu lector, el libro y la dirección escrita pasan por un proveedor de correo y después por el servicio del fabricante del dispositivo, que puede estar fuera de la Unión Europea y aplica sus propias normas.",
+        "Il venditore, questo servizio e il suo fornitore di hosting; la tipografia, se il biglietto viene stampato e spedito. Se chiedi l’invio al tuo e-reader, il libro e l’indirizzo inserito passano per un fornitore di posta e poi per il servizio del produttore del dispositivo, che può trovarsi fuori dall’Unione europea e applica le proprie regole.",
+        "De verkoper, deze dienst en zijn hostingprovider; de drukker, als de kaart wordt gedrukt en verstuurd. Als je het boek naar je e-reader laat sturen, gaan het boek en het ingevulde adres via een mailprovider en daarna via de dienst van de fabrikant, die buiten de Europese Unie kan zitten en eigen regels toepast.",
+        "O vendedor, este serviço e o seu fornecedor de alojamento; a gráfica, se o cartão for impresso e enviado. Se pedir o envio para o seu leitor, o livro e o endereço escrito passam por um fornecedor de correio e depois pelo serviço do fabricante do dispositivo, que pode estar fora da União Europeia e aplica as suas próprias regras.",
+    ];
+    /// Durations of what does not carry a name. Placeholders: `order`, `record` (days).
+    PrivacyHowLongRest => [
+        "La référence de la commande est gardée tant que le code est valable, puis {order} jours au plus après la fin du cadeau. Le reste (titre, dates, type d’appareil), sans aucun nom, est effacé au plus tard {record} jours après. Une panne d’horloge peut retarder un effacement de sept jours.",
+        "The order reference is kept while the code is valid, then at most {order} days after the end of the gift. The rest (title, dates, type of device), without any name, is deleted at most {record} days after it. A clock failure can delay a deletion by seven days.",
+        "Die Bestellnummer wird aufbewahrt, solange der Code gültig ist, danach höchstens {order} Tage nach dem Ende des Geschenks. Der Rest (Titel, Daten, Geräteart), ohne jeden Namen, wird spätestens {record} Tage danach gelöscht. Ein Uhrenfehler kann eine Löschung um sieben Tage verzögern.",
+        "La referencia del pedido se guarda mientras el código es válido y después como máximo {order} días tras el fin del regalo. El resto (título, fechas, tipo de dispositivo), sin ningún nombre, se borra como máximo {record} días después. Un fallo del reloj puede retrasar un borrado siete días.",
+        "Il riferimento dell’ordine è conservato finché il codice è valido, poi al massimo {order} giorni dopo la fine del regalo. Il resto (titolo, date, tipo di dispositivo), senza alcun nome, è cancellato al massimo {record} giorni dopo. Un guasto dell’orologio può ritardare una cancellazione di sette giorni.",
+        "Het bestelnummer wordt bewaard zolang de code geldig is, daarna hoogstens {order} dagen na het einde van het cadeau. De rest (titel, datums, soort apparaat), zonder naam, wordt hoogstens {record} dagen daarna gewist. Een klokstoring kan het wissen zeven dagen vertragen.",
+        "A referência da encomenda é guardada enquanto o código for válido e depois, no máximo, {order} dias após o fim do presente. O resto (título, datas, tipo de dispositivo), sem qualquer nome, é apagado no máximo {record} dias depois. Uma avaria do relógio pode atrasar um apagamento sete dias.",
+    ];
+    /// The logs of the server in front. Placeholders: `days`, `contact`.
+    PrivacyLogs => [
+        "Le serveur qui protège ce service tient un journal de sécurité (adresse IP et heure, sans l’adresse des pages), gardé {days} jours. L’exploitant du service en est seul responsable\u{a0}: {contact}.",
+        "The server that protects this service keeps a security log (IP address and time, without the address of the pages) for {days} days. The operator of the service alone is responsible for it: {contact}.",
+        "Der Server, der diesen Dienst schützt, führt ein Sicherheitsprotokoll (IP-Adresse und Uhrzeit, ohne die Adresse der Seiten), das {days} Tage aufbewahrt wird. Dafür ist allein der Betreiber des Dienstes verantwortlich: {contact}.",
+        "El servidor que protege este servicio lleva un registro de seguridad (dirección IP y hora, sin la dirección de las páginas), que se guarda {days} días. El único responsable es quien opera el servicio: {contact}.",
+        "Il server che protegge questo servizio tiene un registro di sicurezza (indirizzo IP e ora, senza l’indirizzo delle pagine), conservato {days} giorni. Ne è unico responsabile il gestore del servizio: {contact}.",
+        "De server die deze dienst beschermt houdt een beveiligingslogboek bij (IP-adres en tijd, zonder het adres van de pagina’s), dat {days} dagen wordt bewaard. Alleen de beheerder van de dienst is daarvoor verantwoordelijk: {contact}.",
+        "O servidor que protege este serviço mantém um registo de segurança (endereço IP e hora, sem o endereço das páginas), guardado {days} dias. O único responsável é o operador do serviço: {contact}.",
+    ];
     /// Heading: rights.
     PrivacyRightsHead => [
         "Vos droits", "Your rights", "Ihre Rechte", "Tus derechos", "I tuoi diritti",
@@ -132,13 +197,13 @@ texts! {
     ];
     /// Rights. Placeholder: `contact`.
     PrivacyRights => [
-        "Vous pouvez demander à consulter, corriger ou effacer ces données, ou vous opposer à leur usage\u{a0}: {contact}. Le livre vous reste acquis. Vous pouvez aussi saisir l’autorité de protection des données (en France, la CNIL).",
-        "You can ask to see, correct or delete these data, or object to their use: {contact}. You keep the book. You can also complain to the data protection authority (in France, the CNIL).",
-        "Sie können Auskunft, Berichtigung oder Löschung dieser Daten verlangen oder ihrer Verwendung widersprechen: {contact}. Das Buch behalten Sie. Sie können sich auch bei der Datenschutzbehörde beschweren (in Frankreich die CNIL).",
-        "Puedes pedir consultar, corregir o borrar estos datos, u oponerte a su uso: {contact}. Conservas el libro. También puedes reclamar ante la autoridad de protección de datos (en Francia, la CNIL).",
-        "Puoi chiedere di vedere, correggere o cancellare questi dati, o opporti al loro uso: {contact}. Il libro resta tuo. Puoi anche rivolgerti all’autorità per la protezione dei dati (in Francia, la CNIL).",
-        "Je kunt vragen om deze gegevens in te zien, te verbeteren of te wissen, of bezwaar maken tegen het gebruik: {contact}. Het boek houd je. Je kunt ook een klacht indienen bij de gegevensbeschermingsautoriteit (in Frankrijk de CNIL).",
-        "Pode pedir para consultar, corrigir ou apagar estes dados, ou opor-se à sua utilização: {contact}. O livro continua a ser seu. Pode também reclamar junto da autoridade de proteção de dados (em França, a CNIL).",
+        "Vous pouvez demander l’accès à ces données, leur correction, leur effacement ou la limitation de leur usage\u{a0}: {contact}. Le code de la carte ou la référence de la commande est nécessaire pour retrouver le cadeau. Le livre vous reste acquis. La portabilité ne s’applique pas ici\u{a0}: il n’y a ni consentement ni contrat avec vous. Vous pouvez aussi saisir l’autorité de protection des données (en France, la CNIL, www.cnil.fr).",
+        "You can ask for access to these data, their correction, their deletion or the restriction of their use: {contact}. The code on the card or the order reference is needed to find the gift. You keep the book. Portability does not apply here: there is neither consent nor a contract with you. You can also complain to the data protection authority (in France, the CNIL, www.cnil.fr).",
+        "Sie können Auskunft über diese Daten, ihre Berichtigung, Löschung oder die Einschränkung ihrer Verwendung verlangen: {contact}. Um das Geschenk zu finden, braucht es den Code der Karte oder die Bestellnummer. Das Buch behalten Sie. Die Übertragbarkeit gilt hier nicht: Es gibt weder eine Einwilligung noch einen Vertrag mit Ihnen. Sie können sich auch bei der Datenschutzbehörde beschweren (in Frankreich die CNIL, www.cnil.fr).",
+        "Puedes pedir el acceso a estos datos, su corrección, su borrado o la limitación de su uso: {contact}. Para encontrar el regalo hace falta el código de la tarjeta o la referencia del pedido. Conservas el libro. La portabilidad no se aplica aquí: no hay consentimiento ni contrato contigo. También puedes reclamar ante la autoridad de protección de datos (en Francia, la CNIL, www.cnil.fr).",
+        "Puoi chiedere l’accesso a questi dati, la loro correzione, la cancellazione o la limitazione del loro uso: {contact}. Per trovare il regalo serve il codice del biglietto o il riferimento dell’ordine. Il libro resta tuo. La portabilità qui non si applica: non c’è né consenso né contratto con te. Puoi anche rivolgerti all’autorità per la protezione dei dati (in Francia, la CNIL, www.cnil.fr).",
+        "Je kunt vragen om inzage in deze gegevens, om verbetering, wissing of beperking van het gebruik: {contact}. Om het cadeau te vinden is de code van de kaart of het bestelnummer nodig. Het boek houd je. Overdraagbaarheid geldt hier niet: er is geen toestemming en geen contract met jou. Je kunt ook een klacht indienen bij de gegevensbeschermingsautoriteit (in Frankrijk de CNIL, www.cnil.fr).",
+        "Pode pedir o acesso a estes dados, a sua correção, o seu apagamento ou a limitação da sua utilização: {contact}. Para encontrar o presente é necessário o código do cartão ou a referência da encomenda. O livro continua a ser seu. A portabilidade não se aplica aqui: não há consentimento nem contrato consigo. Pode também reclamar junto da autoridade de proteção de dados (em França, a CNIL, www.cnil.fr).",
     ];
     /// Title of the terms.
     TermsTitle => [
@@ -287,6 +352,16 @@ texts! {
         "Indica di che cosa si tratta e perché, controlla l’indirizzo e-mail e spunta la dichiarazione.",
         "Geef aan waar het om gaat en waarom, controleer het e-mailadres en vink de verklaring aan.",
         "Indique de que se trata e porquê, verifique o endereço de e-mail e assinale a declaração.",
+    ];
+    /// Too many notices wait. Placeholder: `contact`.
+    NoticeFull => [
+        "Trop de signalements attendent\u{a0}: le formulaire ne peut pas enregistrer le vôtre. Écrivez-nous\u{a0}: {contact}.",
+        "Too many reports are waiting: the form cannot record yours. Write to us: {contact}.",
+        "Zu viele Meldungen warten: Das Formular kann Ihre nicht aufnehmen. Schreiben Sie uns: {contact}.",
+        "Hay demasiadas notificaciones pendientes: el formulario no puede registrar la tuya. Escríbenos: {contact}.",
+        "Troppe segnalazioni in attesa: il modulo non può registrare la tua. Scrivici: {contact}.",
+        "Er wachten te veel meldingen: het formulier kan de jouwe niet opnemen. Schrijf ons: {contact}.",
+        "Há demasiadas denúncias à espera: o formulário não consegue registar a sua. Escreva-nos: {contact}.",
     ];
     /// Received. Placeholder: `reference`.
     NoticeReceived => [

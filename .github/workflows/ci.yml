@@ -143,17 +143,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Download actionlint
-        id: actionlint
-        run: bash <(curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash") "${ACTIONLINT_VERSION}"
+      # Built from source by the Go toolchain of the runner, which checks the module against the
+      # public checksum database: nothing is downloaded and run unverified.
+      - name: Build actionlint
+        run: go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
       - name: Lint the workflows (shellcheck is preinstalled on the runner and used by actionlint)
-        env:
-          ACTIONLINT: ${{ steps.actionlint.outputs.executable }}
         run: |
           echo "::add-matcher::.github/actionlint-matcher.json"
-          "$ACTIONLINT" -color
+          "$(go env GOPATH)/bin/actionlint" -color
       - name: Lint the helper scripts
-        run: shellcheck scripts/*.sh e2e/*.sh
+        run: shellcheck scripts/*.sh e2e/*.sh deploy/*.sh
 
   # Real-browser journeys (Playwright + Chromium) against the demo constellation: the two
   # fictional stores, phones and e-reader browsers without JavaScript, the card designer.
@@ -201,6 +200,12 @@ jobs:
       # and "every page string exists in every language". They fail instead of skipping in CI.
       - name: Web package tests (wasm vs native golden cards, i18n completeness)
         run: node --test web/tests/*.test.mjs
+      # Backup, a cancellation afterwards, restore: the cancelled gift stays cancelled.
+      - name: Backup and restore drill of the deployment kit
+        run: |
+          sudo apt-get install -y --no-install-recommends age
+          cargo build --locked -p ebc-server -p ebc-shelf
+          deploy/test.sh
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

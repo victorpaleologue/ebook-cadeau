@@ -324,6 +324,14 @@ impl CoreClient {
         self.act(core_id, "resume", now).await
     }
 
+    /// `POST …/forget`: the names and the message go, the gift stays.
+    ///
+    /// # Errors
+    /// See [`CoreError`].
+    pub async fn forget(&self, core_id: &str, now: i64) -> Result<(), CoreError> {
+        self.act(core_id, "forget", now).await
+    }
+
     /// `POST …/cancel`: for good. A gift the core already considers cancelled or expired
     /// (`409`, `410`) counts as cancelled.
     ///

@@ -413,63 +413,88 @@ async fn the_static_web_app_is_served_under_app_with_its_own_policy() {
     assert_eq!(Harness::new().get("/app/").await.status, StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
-async fn request_bodies_share_an_in_flight_budget_and_stalled_bodies_time_out() {
+/// An upload of `partner` whose body stops after `sent` bytes. The end that keeps it open is
+/// returned with the pending answer.
+async fn stalled_upload(
+    h: &Harness,
+    (partner, secret): (&str, &str),
+    path: &str,
+    sent: usize,
+) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<StatusCode>) {
     use tokio::io::AsyncWriteExt;
-    let h = Harness::with(|c| {
-        c.max_cover_bytes = 100_000;
-        c.max_card_pdf_bytes = 1_000;
-        c.max_inflight_body_bytes = 0; // the floor: one largest body (100 000 bytes)
-        c.body_idle_timeout_secs = 1;
-    });
-    // A client that sends 80 000 bytes, then stalls.
-    let (mut tx, rx) = tokio::io::duplex(128 * 1024);
-    tx.write_all(&vec![b'x'; 80_000]).await.unwrap();
-    // Well-formed partner headers: the body is read before the MAC can be checked.
-    let signature = format!("hmac-sha256={}", "0".repeat(64));
-    let t0 = T0.to_string();
-    let key_id = ebc_partner::Secret::key_id(&crate::common::secret(crate::common::PARTNER_SECRET));
-    let signed = [
-        ("x-ebc-partner", crate::common::PARTNER_ID),
-        ("x-ebc-key", key_id.as_str()),
-        ("x-ebc-timestamp", t0.as_str()),
-        ("x-ebc-nonce", "0123456789abcdef"),
-        ("x-ebc-signature", signature.as_str()),
-    ];
-    let from = |client: &'static str| {
-        let mut headers = signed.to_vec();
-        headers.push(("x-forwarded-for", client));
-        headers
-    };
-    let mut stalled = axum::http::Request::builder()
+    use tower::ServiceExt;
+    let (mut tx, rx) = tokio::io::duplex(1024 * 1024);
+    tx.write_all(&vec![b'x'; sent]).await.unwrap();
+    let mut request = axum::http::Request::builder()
         .method(Method::PUT)
-        .uri(COVER)
-        .header("x-forwarded-for", "192.0.2.1");
+        .uri(path)
+        .header("x-forwarded-for", "203.0.113.77")
+        .header("content-length", "190000");
+    let signed = crate::common::signed_headers(
+        &ebc_partner::Signer::Shared(crate::common::secret(secret)),
+        partner,
+        &h.state.config.audience(),
+        &Method::PUT,
+        path,
+        b"never sent in full",
+        T0,
+        &crate::common::fresh_nonce(),
+    );
     for (name, value) in signed {
-        stalled = stalled.header(name, value);
+        request = request.header(name, value);
     }
-    let stalled = stalled.body(Body::from_stream(tokio_util::io::ReaderStream::new(rx))).unwrap();
+    let request = request.body(Body::from_stream(tokio_util::io::ReaderStream::new(rx))).unwrap();
     let app = h.app.clone();
-    let first = tokio::spawn(async move {
-        use tower::ServiceExt;
-        app.oneshot(stalled).await.unwrap()
+    let answer = tokio::spawn(async move { app.oneshot(request).await.unwrap().status() });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    (tx, answer)
+}
+
+/// Large bodies of verified requests share a budget, one partner gets half of it at most,
+/// and a stalled one gives its share back.
+#[tokio::test]
+async fn large_bodies_share_a_budget_that_only_genuine_requests_can_take() {
+    use crate::common::{PARTNER_ID, PARTNER_SECRET, SHELF_ID, SHELF_SECRET};
+    let h = Harness::with(|c| {
+        c.max_cover_bytes = 200_000;
+        c.max_card_pdf_bytes = 1_000;
+        c.max_inflight_body_bytes = 500_000; // 250 000 per partner
+        c.body_idle_timeout_secs = 2;
     });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    // Its bytes are held: another body that does not fit is refused at once.
-    let busy = h.call(Method::PUT, COVER, &from("192.0.2.2"), vec![b'y'; 30_000]).await;
-    assert_eq!(
-        (busy.status, error_code(&busy).as_str()),
-        (StatusCode::SERVICE_UNAVAILABLE, "server_busy")
-    );
-    assert!(busy.has_header("retry-after"));
-    // The stalled body is cut off after the idle time-out, which frees the budget.
-    let first = first.await.unwrap();
-    assert_eq!(first.status(), StatusCode::REQUEST_TIMEOUT);
-    drop(tx);
-    let read = h.call(Method::PUT, COVER, &from("192.0.2.3"), vec![b'y'; 30_000]).await;
-    assert_eq!(
-        (read.status, error_code(&read).as_str()),
-        (StatusCode::UNAUTHORIZED, "bad_signature"),
-        "read in full, then refused by its MAC"
-    );
+    // Strangers who know a partner's id take nothing of it, however many they are.
+    for _ in 0..8 {
+        let (_tx, answer) =
+            stalled_upload(&h, (PARTNER_ID, "not-the-secret-0123456789"), COVER, 150_000).await;
+        assert_eq!(answer.await.unwrap(), StatusCode::UNAUTHORIZED, "before the body is read");
+    }
+    // A genuine upload that stalls holds its partner's share…
+    let own = (PARTNER_ID, PARTNER_SECRET);
+    let (_tx, first) = stalled_upload(&h, own, COVER, 150_000).await;
+    let (_tx2, second) = stalled_upload(&h, own, COVER, 150_000).await;
+    assert_eq!(second.await.unwrap(), StatusCode::SERVICE_UNAVAILABLE);
+    // …not the other partner's, and small requests need no share at all.
+    let (_tx3, other) = stalled_upload(&h, (SHELF_ID, SHELF_SECRET), COVER, 150_000).await;
+    let list = h.partner(Method::GET, "/api/partner/v1/gifts", "", &[]).await;
+    assert_eq!(list.status, StatusCode::OK);
+    // Stalled bodies are cut off, which frees the budget.
+    assert_eq!(first.await.unwrap(), StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(other.await.unwrap(), StatusCode::REQUEST_TIMEOUT);
+    let read = h.partner(Method::PUT, COVER, vec![b'y'; 150_000], &[]).await;
+    assert_eq!(read.status, StatusCode::NOT_FOUND, "read in full: no such gift");
+}
+
+/// One byte now and then does not keep a body alive.
+#[tokio::test(start_paused = true)]
+async fn a_body_that_trickles_is_cut_off() {
+    use tokio::io::AsyncWriteExt;
+    let h = Harness::new();
+    let own = (crate::common::PARTNER_ID, crate::common::PARTNER_SECRET);
+    let (mut tx, answer) = stalled_upload(&h, own, COVER, 1).await;
+    let started = tokio::time::Instant::now();
+    while !answer.is_finished() {
+        let _ = tx.write_all(b"x").await;
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        assert!(started.elapsed().as_secs() < 60, "still open");
+    }
+    assert_eq!(answer.await.unwrap(), StatusCode::REQUEST_TIMEOUT);
 }

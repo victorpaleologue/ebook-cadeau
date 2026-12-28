@@ -126,7 +126,9 @@ fn the_text_can_be_extracted_and_sits_on_the_right_panels() {
         let (left, right) = (flat(left), flat(right));
         assert!(left.contains("Ce livre est un cadeau") && left.contains("Pour Bob"), "{left}");
         assert!(right.contains("Sans téléphone ? Sur la liseuse ou un ordinateur"), "{right}");
-        assert!(right.contains("Usage unique. Sans date limite."), "the legal lines: {right}");
+        let legal =
+            "Usage personnel : le code ne sert qu’un nombre limité de fois. Sans date limite.";
+        assert!(right.replace('\u{a0}', " ").contains(legal), "the legal lines: {right}");
         assert!(!left.contains(&grouped));
         assert!(right.contains(&grouped) && right.contains("Pour le lire"), "{right}");
         // Outside: the front cover (title, publisher) is the right-hand panel.

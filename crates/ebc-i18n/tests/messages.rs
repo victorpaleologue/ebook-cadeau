@@ -388,7 +388,7 @@ fn typography_is_clean() {
 }
 
 /// Every message that can be printed on the card.
-const CARD_MESSAGES: [Msg; 31] = [
+const CARD_MESSAGES: [Msg; 33] = [
     Msg::CardHeadline,
     Msg::CardFrom,
     Msg::CardTo,
@@ -408,6 +408,8 @@ const CARD_MESSAGES: [Msg; 31] = [
     Msg::CardLegalLine,
     Msg::CardLegalLineNoAuthor,
     Msg::CardSingleUse,
+    Msg::CardLimitedUse,
+    Msg::CardPrivacy,
     Msg::FoldHere,
     Msg::CutHere,
     Msg::PrintedWith,

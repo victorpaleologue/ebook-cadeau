@@ -195,6 +195,13 @@ pub struct GiftRecord {
     /// Set while the partner has suspended the gift.
     #[serde(default)]
     pub suspended_at: Option<i64>,
+    /// Set while the operator of the service has suspended the gift. The partner cannot
+    /// lift it.
+    #[serde(default)]
+    pub operator_suspended_at: Option<i64>,
+    /// Whether the operator withdrew the cover of this very gift: none is accepted.
+    #[serde(default)]
+    pub cover_refused: bool,
     /// Whether the recipient may have the file sent to a device, as far as this gift is
     /// concerned (the partner's `send_to_device` and `EBC_SMTP_URL` are needed too).
     #[serde(default)]
@@ -294,6 +301,21 @@ impl GiftRecord {
             GiftStatus::Exhausted | GiftStatus::Fulfilled => self.last_claim_at,
             _ => None,
         }
+    }
+
+    /// Until when the partner needs its order reference: `retention_secs` after the gift can
+    /// no longer be claimed, and not before the end of its validity — a gift without one is
+    /// served for [`SERVICE_SECS`] after its creation, also once it is in an account. `None`
+    /// while the gift can be claimed without a limit.
+    #[must_use]
+    pub fn order_ref_kept_until(&self, now: i64, retention_secs: i64) -> Option<i64> {
+        let closed = self.closed_since(now)?.saturating_add(retention_secs);
+        if self.status == GiftStatus::Cancelled {
+            return Some(closed);
+        }
+        let service =
+            self.expires_at.unwrap_or_else(|| self.created_at.saturating_add(SERVICE_SECS));
+        Some(closed.max(service))
     }
 
     /// Whether the names and the message have outlived their retention at `now`: the
@@ -441,8 +463,20 @@ pub struct PurgePolicy {
     pub retention_card_pdf_secs: i64,
     /// Time the partner's order reference is kept once the gift can no longer be claimed.
     pub retention_order_ref_secs: i64,
+    /// Time the rest of the record — title, dates, code hash, no name — is kept once the
+    /// gift can no longer be claimed; never less than the order reference.
+    pub retention_record_secs: i64,
 }
 
+/// How long a gift without an end of validity is served at least, after its creation (five
+/// years): its order reference is kept until then.
+pub const SERVICE_SECS: i64 = 1_826 * 86_400;
+/// Age at which the current file of the event log is archived.
+pub const LOG_FILE_SECS: i64 = 30 * 86_400;
+/// Largest step back of the clock taken as a correction, not as a jump.
+pub const MAX_CORRECTION_SECS: i64 = 3_600;
+/// Partner of what the operator does for all partners. No partner can have this id.
+pub const EVERY_PARTNER: &str = "*";
 /// Longest silence of the clock taken as normal: beyond, the clock jumped or the service
 /// was stopped, and nothing is deleted for [`HOLD_SECS`].
 pub const MAX_CLOCK_STEP_SECS: i64 = 2 * 86_400;
@@ -544,12 +578,19 @@ pub struct Db {
     /// Covers withdrawn by the partners.
     #[serde(default)]
     pub withdrawn_covers: Vec<WithdrawnCover>,
+    /// The operator's blocks (`EBC_BLOCKLIST`) as last applied: prefix → urgent. The file is
+    /// what counts; this tells what changed, for the log.
+    #[serde(default)]
+    pub operator_blocks: BTreeMap<String, bool>,
     /// Notices received, by reference.
     #[serde(default)]
     pub notices: BTreeMap<String, NoticeRecord>,
     /// The last line of the event log this snapshot knows of.
     #[serde(default)]
     pub audit_head: AuditHead,
+    /// First line and time of the current file of the event log; `None` when it is empty.
+    #[serde(default)]
+    pub log_file_since: Option<(u64, i64)>,
     /// When the service last looked at the clock ([`Db::purge`]).
     #[serde(default)]
     pub last_seen_at: i64,
@@ -594,16 +635,18 @@ impl Db {
             .max_by_key(|block| block.urgent)
     }
 
-    /// Whether `partner` withdrew the cover of `isbn`.
+    /// Whether the cover of `isbn` was withdrawn for `partner`, by itself or by the operator.
     #[must_use]
     pub fn cover_withdrawn(&self, partner: &str, isbn: &str) -> bool {
-        self.withdrawn_covers.iter().any(|w| w.partner == partner && w.isbn == isbn)
+        self.withdrawn_covers
+            .iter()
+            .any(|w| w.isbn == isbn && (w.partner == partner || w.partner == EVERY_PARTNER))
     }
 
-    /// Withdraws the cover of `isbn` for `partner`: stored images go, and so do uploaded
+    /// Withdraws the cover of `isbn` for `partner` ([`EVERY_PARTNER`]: for all): stored images go, and so do uploaded
     /// card PDFs, which may show it. Returns the number of gifts concerned.
     pub(crate) fn withdraw_cover(&mut self, partner: &str, isbn: &str, at: i64) -> usize {
-        if !self.cover_withdrawn(partner, isbn) {
+        if !self.withdrawn_covers.iter().any(|w| w.partner == partner && w.isbn == isbn) {
             self.withdrawn_covers.push(WithdrawnCover {
                 partner: partner.to_owned(),
                 isbn: isbn.to_owned(),
@@ -612,7 +655,7 @@ impl Db {
         }
         let mut concerned = 0;
         for gift in self.gifts.values_mut().filter(|gift| {
-            gift.partner.as_deref() == Some(partner)
+            (partner == EVERY_PARTNER || gift.partner.as_deref() == Some(partner))
                 && gift.book.isbn13.as_ref().is_some_and(|i| i.to_plain() == isbn)
         }) {
             concerned += 1;
@@ -622,11 +665,12 @@ impl Db {
     }
 
     /// Notes the time and says whether anything may be deleted by it. After a step of more
-    /// than [`MAX_CLOCK_STEP_SECS`], or any step back, deletions wait [`HOLD_SECS`]: they
-    /// cannot be undone, a wrong clock can.
+    /// than [`MAX_CLOCK_STEP_SECS`], or one back of more than [`MAX_CORRECTION_SECS`],
+    /// deletions wait [`HOLD_SECS`]: they cannot be undone, a wrong clock can.
     fn clock_is_trusted(&mut self, now: i64) -> bool {
         let step = now.saturating_sub(self.last_seen_at);
-        let jumped = self.last_seen_at != 0 && !(-60..=MAX_CLOCK_STEP_SECS).contains(&step);
+        let jumped =
+            self.last_seen_at != 0 && !(-MAX_CORRECTION_SECS..=MAX_CLOCK_STEP_SECS).contains(&step);
         // The clock is noted once an hour at most: a quiet service does not rewrite its
         // data every time.
         if jumped || self.last_seen_at == 0 || step >= 3_600 {
@@ -653,9 +697,11 @@ impl Db {
     /// and of gifts never claimed for the longer period; uploaded card PDFs; the files of
     /// cancelled or expired gifts; old notices. Deletes nothing while the clock is not
     /// trusted. Runs from the maintenance task, traffic or not.
-    pub fn purge(&mut self, now: i64, policy: &PurgePolicy) {
+    ///
+    /// Returns whether the clock was trusted.
+    pub fn purge(&mut self, now: i64, policy: &PurgePolicy) -> bool {
         if !self.clock_is_trusted(now) {
-            return;
+            return false;
         }
         self.sessions.retain(|_, session| session.expires_at > now);
         self.pairs.retain(|_, pair| pair.expires_at > now);
@@ -684,8 +730,8 @@ impl Db {
             // linkable. The gift id still answers.
             if gift.order_ref.is_some()
                 && gift
-                    .closed_since(now)
-                    .is_some_and(|at| now.saturating_sub(at) >= policy.retention_order_ref_secs)
+                    .order_ref_kept_until(now, policy.retention_order_ref_secs)
+                    .is_some_and(|until| now >= until)
             {
                 gift.order_ref = None;
             }
@@ -700,6 +746,24 @@ impl Db {
         for id in ended {
             self.end_sessions(&id);
         }
+        // At last the record itself: its code is then an unknown one.
+        let over = |gift: &GiftRecord| {
+            let kept = gift.order_ref_kept_until(now, policy.retention_order_ref_secs);
+            let closed = gift.closed_since(now);
+            kept.is_some_and(|until| now >= until)
+                && closed.is_some_and(|at| now.saturating_sub(at) >= policy.retention_record_secs)
+        };
+        let gone: Vec<String> =
+            self.gifts.values().filter(|gift| over(gift)).map(|gift| gift.id.clone()).collect();
+        for id in &gone {
+            if let Some(mut gift) = self.gifts.remove(id) {
+                self.codes.remove(&gift.code_hash);
+                self.released.extend(gift.take_files());
+            }
+            self.end_sessions(id);
+        }
+        self.voided.retain(|_, at| now.saturating_sub(*at) < policy.retention_record_secs);
+        true
     }
 }
 
@@ -747,6 +811,36 @@ impl Blob {
     }
 }
 
+/// An archived file of the event log: `audit-{first}-{last}-{until}.log`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LogArchive {
+    /// Its first line.
+    pub first: u64,
+    /// Its last line.
+    pub last: u64,
+    /// The time of its last line.
+    pub until: i64,
+}
+
+impl LogArchive {
+    /// The file name.
+    #[must_use]
+    pub fn file_name(&self) -> String {
+        format!("audit-{:010}-{:010}-{}.log", self.first, self.last, self.until)
+    }
+
+    /// Reads a file name back.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        let mut parts = name.strip_prefix("audit-")?.strip_suffix(".log")?.splitn(3, '-');
+        Some(Self {
+            first: parts.next()?.parse().ok()?,
+            last: parts.next()?.parse().ok()?,
+            until: parts.next()?.parse().ok()?,
+        })
+    }
+}
+
 /// Where the data set and the files are persisted.
 pub trait Store: Send + Sync + 'static {
     /// Loads the data set (an empty one on first start).
@@ -777,12 +871,46 @@ pub trait Store: Send + Sync + 'static {
         let _ = length;
     }
 
-    /// The event log.
+    /// The event log: its archived files, oldest first, then the current one.
     ///
     /// # Errors
     /// When it cannot be read.
     fn read_events(&self) -> Result<String, StoreError> {
         Ok(String::new())
+    }
+
+    /// Whether somebody took the current file of the event log away: it is empty although
+    /// line `last` was written and no archive ends there.
+    fn events_are_gone(&self, last: u64) -> bool {
+        let _ = last;
+        false
+    }
+
+    /// Puts the current file of the event log away under `archive`; the next line starts a
+    /// new one.
+    ///
+    /// # Errors
+    /// When it cannot be renamed.
+    fn archive_events(&self, archive: LogArchive) -> Result<(), StoreError> {
+        let _ = archive;
+        Ok(())
+    }
+
+    /// The archived files of the event log, oldest first.
+    ///
+    /// # Errors
+    /// When the directory cannot be read.
+    fn event_archives(&self) -> Result<Vec<LogArchive>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    /// Deletes an archived file of the event log.
+    ///
+    /// # Errors
+    /// When it cannot be deleted.
+    fn delete_archive(&self, archive: LogArchive) -> Result<(), StoreError> {
+        let _ = archive;
+        Ok(())
     }
 
     /// The names of the stored files (used to delete the ones a crash left behind).
@@ -823,6 +951,7 @@ fn check_blob_name(sha256: &str) -> Result<(), StoreError> {
 pub struct MemoryStore {
     blobs: Mutex<HashMap<String, Bytes>>,
     events: Mutex<String>,
+    archives: Mutex<BTreeMap<LogArchive, String>>,
 }
 
 impl MemoryStore {
@@ -838,6 +967,10 @@ impl MemoryStore {
 
     fn events(&self) -> std::sync::MutexGuard<'_, String> {
         self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn archives(&self) -> std::sync::MutexGuard<'_, BTreeMap<LogArchive, String>> {
+        self.archives.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Number of files held (for tests).
@@ -868,7 +1001,22 @@ impl Store for MemoryStore {
     }
 
     fn read_events(&self) -> Result<String, StoreError> {
-        Ok(self.events().clone())
+        Ok(self.archives().values().map(String::as_str).collect::<String>() + &self.events())
+    }
+
+    fn archive_events(&self, archive: LogArchive) -> Result<(), StoreError> {
+        let text = std::mem::take(&mut *self.events());
+        self.archives().insert(archive, text);
+        Ok(())
+    }
+
+    fn event_archives(&self) -> Result<Vec<LogArchive>, StoreError> {
+        Ok(self.archives().keys().copied().collect())
+    }
+
+    fn delete_archive(&self, archive: LogArchive) -> Result<(), StoreError> {
+        self.archives().remove(&archive);
+        Ok(())
     }
 
     fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
@@ -966,6 +1114,35 @@ pub fn read_snapshot(dir: &Path) -> Result<Db, StoreError> {
         .map_err(|e| StoreError::Corrupt(format!("{}: {e}", path.display())))
 }
 
+/// Reads the event log of a data directory without locking it: the archived files, oldest
+/// first, then the current one.
+///
+/// # Errors
+/// When a file cannot be read or is not text.
+pub fn read_event_log(dir: &Path) -> Result<String, StoreError> {
+    let mut text = String::new();
+    let archived = archives_in(dir)?.into_iter().map(|archive| dir.join(archive.file_name()));
+    for path in archived.chain([dir.join("audit.log")]) {
+        match std::fs::read_to_string(&path) {
+            Ok(part) => text.push_str(&part),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                return Err(StoreError::Corrupt(format!("{} is not text", path.display())));
+            }
+            Err(e) => return Err(io_error(&path, &e)),
+        }
+    }
+    Ok(text)
+}
+
+fn archives_in(dir: &Path) -> Result<Vec<LogArchive>, StoreError> {
+    let entries = std::fs::read_dir(dir).map_err(|e| io_error(dir, &e))?;
+    let mut found: Vec<LogArchive> =
+        entries.filter_map(|entry| LogArchive::parse(entry.ok()?.file_name().to_str()?)).collect();
+    found.sort_unstable();
+    Ok(found)
+}
+
 fn io_error(path: &Path, error: &std::io::Error) -> StoreError {
     StoreError::Io(format!("{}: {error}", path.display()))
 }
@@ -1024,13 +1201,31 @@ impl Store for FileStore {
     }
 
     fn read_events(&self) -> Result<String, StoreError> {
+        read_event_log(&self.dir)
+    }
+
+    fn events_are_gone(&self, last: u64) -> bool {
+        let empty = std::fs::metadata(self.events_path()).map_or(true, |meta| meta.len() == 0);
+        empty && last > 0 && !archives_in(&self.dir).is_ok_and(|a| a.iter().any(|a| a.last == last))
+    }
+
+    fn archive_events(&self, archive: LogArchive) -> Result<(), StoreError> {
         let path = self.events_path();
-        match std::fs::read(&path) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .map_err(|_| StoreError::Corrupt(format!("{} is not text", path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        match std::fs::rename(&path, self.dir.join(archive.file_name())) {
+            Ok(()) => files::sync_dir(&self.dir).map_err(|e| io_error(&self.dir, &e)),
+            // Already put away.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(io_error(&path, &e)),
         }
+    }
+
+    fn event_archives(&self) -> Result<Vec<LogArchive>, StoreError> {
+        archives_in(&self.dir)
+    }
+
+    fn delete_archive(&self, archive: LogArchive) -> Result<(), StoreError> {
+        let path = self.dir.join(archive.file_name());
+        std::fs::remove_file(&path).map_err(|e| io_error(&path, &e))
     }
 
     fn blob_names(&self) -> Result<Vec<String>, StoreError> {
@@ -1109,6 +1304,10 @@ impl Database {
         }
         let known = db.audit_head.clone();
         let last = lines.last().map(|line| AuditHead { seq: line.seq, hash: line.hash.clone() });
+        // The archived files may still be there without the one that was written to.
+        let gone = last
+            .as_ref()
+            .is_none_or(|last| last.seq < known.seq && store.events_are_gone(known.seq));
         let database = |db| Self {
             db: Mutex::new(db),
             store,
@@ -1116,7 +1315,7 @@ impl Database {
         };
         let opened = match last {
             None if known.seq == 0 => database(db),
-            None => {
+            last if gone || last.is_none() => {
                 tracing::error!(
                     expected = known.seq,
                     "audit.log is missing: a new one is started; events newer than db.json, if \
@@ -1125,7 +1324,8 @@ impl Database {
                 let opened = database(db);
                 opened.update(|db| {
                     let at = db.last_seen_at;
-                    db.log(AuditEvent::new("log.restarted", at));
+                    db.log_file_since = None;
+                    db.log(AuditEvent::new(audit::RESTARTED, at));
                 })?;
                 opened
             }
@@ -1155,7 +1355,8 @@ impl Database {
                 })?;
                 opened
             }
-            Some(last) => {
+            last => {
+                let last = last.unwrap_or_default();
                 return Err(StoreError::Corrupt(format!(
                     "audit.log ends at line {} and does not belong to db.json, which knows line \
                      {}: restore the newest copy of both, or keep audit.log for inspection \
@@ -1203,6 +1404,19 @@ impl Database {
         if events.is_empty() && next == *db {
             return Ok(result);
         }
+        let mut events = events;
+        if let Some(first) = events.first().map(|event| event.at) {
+            // The file was put away while the service runs (log rotation, an archive made by
+            // hand): the log goes on in a new one, and says so.
+            if events.first().is_some_and(|event| event.event != audit::RESTARTED)
+                && self.store.events_are_gone(next.audit_head.seq)
+            {
+                tracing::error!("audit.log was taken away: a new one is started");
+                events.insert(0, AuditEvent::new(audit::RESTARTED, first));
+                next.log_file_since = None;
+            }
+            next.log_file_since.get_or_insert((next.audit_head.seq + 1, first));
+        }
         let (lines, head) = audit::chain(&next.audit_head, &events);
         next.audit_head = head;
         let outcome = (|| {
@@ -1229,6 +1443,41 @@ impl Database {
             }
         }
         Ok(result)
+    }
+
+    /// Retention of the event log at `now`: a file older than [`LOG_FILE_SECS`] is archived
+    /// and a new one started, whose first line follows from the last one of the old; archives
+    /// whose last line is older than `retention_secs` are deleted. What remains can still be
+    /// verified, and compared with the heads others noted since.
+    ///
+    /// # Errors
+    /// When the store refuses.
+    pub fn rotate_log(&self, now: i64, retention_secs: i64) -> Result<(), StoreError> {
+        let due = self.view(|db| {
+            db.log_file_since
+                .filter(|(_, at)| now.saturating_sub(*at) >= LOG_FILE_SECS)
+                .map(|(first, _)| LogArchive { first, last: db.audit_head.seq, until: now })
+        });
+        if let Some(archive) = due {
+            {
+                let _writing = self.lock();
+                self.store.archive_events(archive)?;
+            }
+            self.update(|db| {
+                db.log_file_since = None;
+                db.log(AuditEvent {
+                    detail: Some(archive.file_name()),
+                    ..AuditEvent::new("log.continued", now)
+                });
+            })?;
+        }
+        for archive in self.store.event_archives()? {
+            if now.saturating_sub(archive.until) >= retention_secs {
+                tracing::info!(file = %archive.file_name(), "the event log's retention is over");
+                self.store.delete_archive(archive)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether data can be stored: the last commit succeeded, or a new attempt does.
@@ -1307,6 +1556,8 @@ mod tests {
             last_claim: 0,
             reissues: 0,
             suspended_at: None,
+            operator_suspended_at: None,
+            cover_refused: false,
             allow_send: false,
             sale: SaleInfo::default(),
             created_by: None,
@@ -1329,6 +1580,7 @@ mod tests {
         retention_unclaimed_secs: 730,
         retention_card_pdf_secs: 30,
         retention_order_ref_secs: 500,
+        retention_record_secs: 5_000,
     };
 
     /// A purge whose released files are returned.

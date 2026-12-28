@@ -1,23 +1,21 @@
 //! `ebc-shelf`: reads the configuration from the environment (see the crate's README),
 //! opens the data directory, serves the shelf and runs the periodic work.
 //!
-//! `ebc-shelf genkey` prints fresh keys and does nothing else.
+//! `ebc-shelf genkey` prints fresh keys. With the shelf stopped, `check` describes the data,
+//! `orphans` lists the stored files no record names and `delete-orphans` deletes them.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ebc_partner::{Secret, SecretPolicy, SigningKey};
 use ebc_shelf::{
-    AppState, Clock as _, Config, Entropy as _, FileStore, Mode, OsEntropy, ShelfError,
-    SystemClock, mail, serve,
+    AppState, Config, Entropy as _, FileStore, Mode, OsEntropy, ShelfError, Store as _, mail, serve,
 };
 
 /// Between two rounds of retention and retries.
 const UPKEEP: Duration = Duration::from_secs(300);
-/// A system clock that moves this much more than real time is not believed.
-const CLOCK_TOLERANCE_SECS: i64 = 3_600;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -25,8 +23,13 @@ async fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {
         None => run().await,
         Some("genkey") => genkey(),
+        Some("check") => check(),
+        Some("orphans") => orphans(false),
+        Some("delete-orphans") => orphans(true),
         Some(other) => Err(ShelfError::Config(format!(
-            "unknown command {other:?}; without one, the shelf starts; `genkey` prints keys"
+            "unknown command {other:?}; without one, the shelf starts; `genkey` prints keys, \
+             `check` describes the data, \
+             `orphans` and `delete-orphans` deal with files no record names"
         ))),
     };
     match result {
@@ -56,6 +59,57 @@ fn genkey() -> Result<(), ShelfError> {
     writeln!(out, "# optional; at the core, `public_key` of the same entry is")?;
     writeln!(out, "# {}", signing.public_key().to_text())?;
     writeln!(out, "EBC_SHELF_PARTNER_SIGNING_KEY={}", signing.expose())?;
+    Ok(())
+}
+
+/// The data directory of the environment, opened (the shelf must be stopped).
+fn data() -> Result<(FileStore, ebc_shelf::Db), ShelfError> {
+    let storage = |e: ebc_shelf::StoreError| ShelfError::Storage(e.to_string());
+    let dir = std::env::var_os("EBC_SHELF_DATA_DIR")
+        .map_or_else(|| std::path::PathBuf::from("./var-shelf"), Into::into);
+    let store = FileStore::open(&dir).map_err(storage)?;
+    if store.is_new() {
+        return Err(ShelfError::Storage(format!("{} holds no shelf", dir.display())));
+    }
+    let db = store.load().map_err(storage)?;
+    Ok((store, db))
+}
+
+/// Says what the records hold, and whether every book has its file: for a restored copy.
+fn check() -> Result<(), ShelfError> {
+    let (store, db) = data()?;
+    let names = store.blob_names().map_err(|e| ShelfError::Storage(e.to_string()))?;
+    let missing = db.books.iter().filter(|b| b.keeps_file() && !names.contains(&b.sha256)).count();
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "accounts: {}\nbooks: {}\ngifts: {}, {} of them cancelled\ndownloads logged: {}",
+        db.accounts.len(),
+        db.books.len(),
+        db.gifts.len(),
+        db.gifts.iter().filter(|g| g.is_cancelled()).count(),
+        db.deliveries.len()
+    )?;
+    if missing > 0 {
+        return Err(ShelfError::Storage(format!("{missing} books have no file")));
+    }
+    writeln!(out, "every book has its file")?;
+    Ok(())
+}
+
+/// Lists the stored files no record names, or deletes them for good. The operator decides:
+/// they may be books of records newer than the present `db.json`.
+fn orphans(delete: bool) -> Result<(), ShelfError> {
+    let storage = |e: ebc_shelf::StoreError| ShelfError::Storage(e.to_string());
+    let (store, db) = data()?;
+    let names = ebc_shelf::orphans(&db, &store).map_err(storage)?;
+    let mut out = std::io::stdout().lock();
+    for name in names {
+        if delete {
+            store.delete_blob(&name).map_err(storage)?;
+        }
+        writeln!(out, "{}{name}", if delete { "deleted " } else { "" })?;
+    }
     Ok(())
 }
 
@@ -101,22 +155,11 @@ fn warnings(config: &Config) {
     }
 }
 
-/// Runs the periodic work while the shelf lives. If the system clock jumps, retention
-/// would erase data for good: it waits until the clock agrees again, or a restart.
+/// Runs the periodic work while the shelf lives. What deletes for good waits by itself while
+/// the clock is not believed (`Db::clock_is_believed`).
 async fn upkeep(state: AppState) {
-    let (started, wall) = (Instant::now(), SystemClock.now_unix());
     loop {
-        let elapsed = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
-        let drift = SystemClock.now_unix().saturating_sub(wall).saturating_sub(elapsed);
-        if drift.abs() > CLOCK_TOLERANCE_SECS {
-            tracing::error!(
-                drift,
-                "the system clock jumped: retention and retries are paused; check the clock, \
-                 then restart"
-            );
-        } else {
-            state.maintain().await;
-        }
+        state.maintain().await;
         tokio::time::sleep(UPKEEP).await;
     }
 }

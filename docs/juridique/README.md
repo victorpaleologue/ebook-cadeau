@@ -36,8 +36,9 @@ existe ; le service n'est installé nulle part et n'a jamais servi.
 - **Un service installé** : hébergeur, chiffrement du disque, sauvegardes et essai de restauration, surveillance, clé de
   secours hors ligne, procédures de retrait et d'incident, une personne pour lire les signalements chaque jour ouvré.
 - **Une continuité** : nom de domaine payé d'avance, dépôt chez un tiers, essai de reprise par un revendeur.
-- **Des corrections du logiciel** : page « Vos données » complète et citée sur la carte ; mention « Usage unique » ;
-  terme pour les données qui restent. Liste entière dans le [mode d'emploi](contrats/00-LISEZ-MOI.md).
+- **Une vérification du logiciel installé**, engagement par engagement : liste dans le
+  [mode d'emploi](contrats/00-LISEZ-MOI.md). Un kit d'installation et des procédures existent (`deploy/`), essayés en
+  développement seulement.
 - **Un regard extérieur** sur la sécurité : aucun audit par un tiers n'a eu lieu.
 - **Vos décisions** : quatorze questions ouvertes, dans le même document.
 

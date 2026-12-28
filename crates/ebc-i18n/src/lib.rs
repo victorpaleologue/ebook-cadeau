@@ -176,13 +176,19 @@ messages! {
     /// Default text of the back panel when the book has no blurb.
     CardBackDefault => "card_back_default", [];
     /// Legal line: what the card gives — one digital copy of a named book, already paid.
-    /// Placeholders: `title`, `author`. Followed on the card by [`Msg::CardSingleUse`] and
+    /// Placeholders: `title`, `author`. Followed on the card by [`Msg::CardSingleUse`] or
+    /// [`Msg::CardLimitedUse`], and
     /// [`Msg::CardNoExpiry`] or [`Msg::CardValidUntil`].
     CardLegalLine => "card_legal_line", ["title", "author"];
     /// [`Msg::CardLegalLine`] for a book without a known author. Placeholder: `title`.
     CardLegalLineNoAuthor => "card_legal_line_no_author", ["title"];
-    /// Legal mention: the code works once.
+    /// Legal mention for a book added to one account: the code works once.
     CardSingleUse => "card_single_use", [];
+    /// Legal mention for a file or a licence, which the code hands out more than once, a
+    /// limited number of times.
+    CardLimitedUse => "card_limited_use", [];
+    /// Where to read what is done with the names on the card. Placeholder: `url`.
+    CardPrivacy => "card_privacy", ["url"];
     /// Guide printed next to a fold line (home printing).
     FoldHere => "fold_here", [];
     /// Guide printed next to a cut line (home printing).

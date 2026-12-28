@@ -5,12 +5,15 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{Request, StatusCode};
+use axum::http::{Request, StatusCode, Uri};
+use axum::response::IntoResponse;
 use common::*;
+use ebc_model::GiftCode;
 use ebc_shelf::mail::{MailError, MailFuture, OutgoingMail};
 use ebc_shelf::store::{AccountStatus, BlockKind, GiftState};
 use ebc_shelf::{AppState, Config, FileStore, Invitations, Mailer, ManualClock, MemoryMailer};
@@ -172,11 +175,9 @@ async fn mails_wait_for_the_mail_server_and_the_time_to_complain_waits_for_the_m
     assert_eq!(reasons.len(), 1, "sent once");
     assert!(shelf.state.snapshot().book(&book).unwrap().erased_at.is_none());
     // Ten days from the mail (sent on the sixth), not from the decision.
-    shelf.clock.advance(4 * DAY);
-    shelf.state.maintain().await;
+    shelf.live(4 * DAY).await;
     assert!(shelf.state.snapshot().book(&book).unwrap().erased_at.is_none());
-    shelf.clock.advance(2 * DAY);
-    shelf.state.maintain().await;
+    shelf.live(2 * DAY).await;
     assert!(shelf.state.snapshot().book(&book).unwrap().erased_at.is_some());
 }
 
@@ -888,4 +889,125 @@ async fn language_links_stay_on_the_shelf() {
     assert!(!page.text().contains("href=\"//"));
     let request = Request::builder().uri("/").body(Body::empty()).unwrap();
     assert_eq!(read(shelf.router.clone().oneshot(request).await.unwrap()).await.status, 200);
+}
+
+async fn appeal_without_signing_in(shelf: &Shelf, email: &str) {
+    let link = link_in_mail(shelf, email, "/decisions/");
+    let mut anybody = Browser::at(shelf, "203.0.113.200");
+    let reply = anybody.post(&link, &[("text", "C'est mon livre.")]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
+}
+
+async fn grant_last_appeal(shelf: &Shelf, operator: &mut Browser<'_>) {
+    let appeal = shelf.state.snapshot().appeals.last().unwrap().id.clone();
+    operator.get("/moderation").await;
+    let path = format!("/moderation/reclamations/{appeal}");
+    let reply = operator.post(&path, &[("grant", "1"), ("answer", "Vous avez raison.")]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
+}
+
+#[tokio::test]
+async fn deleting_a_held_upload_does_not_count_as_an_acceptance() {
+    let shelf = shelf_with(|c| c.review_first_upload = true).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let decoy = upload_ok(&mut author, "Brouillon", "", &epub("Brouillon", None, &[])).await;
+    assert!(!shelf.state.snapshot().book(&decoy).unwrap().is_deliverable(), "held");
+    author.get(&format!("/livres/{decoy}")).await;
+    author.post(&format!("/livres/{decoy}/supprimer"), &[]).await;
+    let next = upload_ok(&mut author, "Roman d'un autre", "", &epub("Roman", None, &[])).await;
+    let deliverable = shelf.state.snapshot().book(&next).unwrap().is_deliverable();
+    assert!(!deliverable, "nobody has accepted anything from this account");
+}
+
+#[tokio::test]
+async fn a_refused_first_upload_does_not_count_as_an_acceptance() {
+    let shelf = shelf_with(|c| c.review_first_upload = true).await;
+    let mut operator = signed_in(&shelf, OPERATOR).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let first = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    operator.get(&format!("/livres/{first}")).await;
+    let fields = [("decision", "refuse"), ("statement", "Ce livre n'est pas de vous.")];
+    let reply = operator.post(&format!("/moderation/livres/{first}"), &fields).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.text());
+    let next = upload_ok(&mut author, "Deux", "", &epub("Deux", None, &[])).await;
+    assert!(!shelf.state.snapshot().book(&next).unwrap().is_deliverable());
+}
+
+#[tokio::test]
+async fn a_lifted_ban_brings_books_back_as_they_were_held_ones_included() {
+    let shelf = shelf().await;
+    let mut operator = signed_in(&shelf, OPERATOR).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let mut books = Vec::new();
+    for title in ["Un", "Deux", "Trois"] {
+        books.push(upload_ok(&mut author, title, "", &epub(title, None, &[])).await);
+    }
+    let held =
+        upload_ok(&mut author, "Prix Goncourt", ISBN, &epub("Goncourt", Some(ISBN), &[])).await;
+    assert!(!shelf.state.snapshot().book(&held).unwrap().is_deliverable(), "a trade ISBN");
+    for book in &books {
+        uphold(&shelf, &mut operator, book, &[]).await;
+    }
+    appeal_without_signing_in(&shelf, AUTHOR).await;
+    grant_last_appeal(&shelf, &mut operator).await;
+    assert!(!shelf.state.snapshot().book(&held).unwrap().is_deliverable());
+}
+
+/// The contract with the core has ended; what must stop is told all the same.
+#[tokio::test]
+async fn a_creation_the_core_refuses_holds_back_no_suspension() {
+    let stopped = Arc::new(AtomicBool::new(true));
+    let calls: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (s, c) = (stopped.clone(), calls.clone());
+    let core = Router::new().fallback(move |uri: Uri| {
+        let (s, c) = (s.clone(), c.clone());
+        async move {
+            let path = uri.path().to_owned();
+            c.lock().unwrap().push(path.clone());
+            if path.ends_with("/gifts") && s.load(Ordering::SeqCst) {
+                let error = serde_json::json!({ "error": { "code": "new_gifts_stopped", "message": "" } });
+                return (StatusCode::FORBIDDEN, axum::Json(error)).into_response();
+            }
+            let code = GiftCode::from_payload(77).unwrap();
+            axum::Json(serde_json::json!({ "id": "g_1", "code_display": code.grouped(), "claim_url": "http://core.test/k/x" })).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, core).await.unwrap() });
+    let shelf = shelf_with(|c| {
+        c.core_url.clone_from(&base);
+        c.core_public_url = base;
+    })
+    .await;
+    let mut operator = signed_in(&shelf, OPERATOR).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let make = [("count", "1"), ("recipient", "Sacha"), ("locale", "fr")];
+    author.get(&format!("/livres/{book}")).await;
+    author.post(&format!("/livres/{book}/cadeaux"), &make).await;
+    let pending = shelf.state.snapshot().gifts[0].id.clone();
+    author.post(&format!("/cadeaux/{pending}/annuler"), &[]).await;
+    stopped.store(false, Ordering::SeqCst);
+    // One gift the core has, then the contract ends.
+    shelf.state.maintain().await;
+    let other = upload_ok(&mut author, "Deux", "", &epub("Deux", None, &[])).await;
+    let second = {
+        stopped.store(true, Ordering::SeqCst);
+        author.get(&format!("/livres/{other}")).await;
+        author.post(&format!("/livres/{other}/cadeaux"), &make).await;
+        let id = shelf.state.snapshot().gifts.last().unwrap().id.clone();
+        author.post(&format!("/cadeaux/{id}/annuler"), &[]).await;
+        stopped.store(false, Ordering::SeqCst);
+        make_gift(&mut author, &other).await.0
+    };
+    stopped.store(true, Ordering::SeqCst);
+    uphold(&shelf, &mut operator, &other, &[]).await;
+    for _ in 0..5 {
+        shelf.clock.advance(3_600);
+        shelf.state.maintain().await;
+    }
+    let gift = shelf.state.snapshot().gift(&second).unwrap().clone();
+    let told = calls.lock().unwrap().iter().any(|p| p.ends_with("/suspend"));
+    assert!(told && !gift.core_pending, "{:?}", gift.state);
 }

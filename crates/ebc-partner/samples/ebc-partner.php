@@ -34,7 +34,8 @@ final class EbcPartner
     {
         $ts = (string) ($now ?? time());
         $nonce ??= bin2hex(random_bytes(16));
-        $rest = [$this->partnerId, strtolower($this->coreHost), strtoupper($method), $path, hash('sha256', $body), $ts, $nonce];
+        $hash = hash('sha256', $body);
+        $rest = [$this->partnerId, strtolower($this->coreHost), strtoupper($method), $path, $hash, $ts, $nonce];
         if ($this->ed25519Seed !== null) {
             $pair = sodium_crypto_sign_seed_keypair(hex2bin(substr($this->ed25519Seed, 7)));
             $public = 'ebc_pk_' . bin2hex(sodium_crypto_sign_publickey($pair));
@@ -47,7 +48,7 @@ final class EbcPartner
             $signature = 'hmac-sha256=' . hash_hmac('sha256', $text, self::key($this->secrets[0], 'partner-request'));
         }
         return ['X-EBC-Partner' => $this->partnerId, 'X-EBC-Key' => $keyId, 'X-EBC-Timestamp' => $ts,
-            'X-EBC-Nonce' => $nonce, 'X-EBC-Signature' => $signature];
+            'X-EBC-Nonce' => $nonce, 'X-EBC-Signature' => $signature, 'X-EBC-Content-SHA256' => $hash];
     }
 
     private function secretFor(string $keyId): ?string
@@ -100,6 +101,7 @@ final class EbcPartner
 }
 
 if (($argv[1] ?? '') === '--check') {
+    // Published test keys: the service refuses them.
     $secret = 'ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01';
     $seed = 'ebc_ed_9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
     $args = ['POST', '/api/partner/v1/gifts', '{"order_ref":"ORD-1"}', 1800000000, '3f2a9c5e7b1d4860a1b2c3d4e5f60718'];

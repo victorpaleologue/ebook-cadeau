@@ -1,0 +1,15 @@
+# /etc/ebc/partners.toml — un bloc par revendeur (docs/api.md §6.1). Contient des secrets :
+# à root, mode 0600. Relu au démarrage seulement.
+[[partners]]
+id = "ma-librairie"
+name = "Ma Librairie"
+secret = "…"                                  # ebc-server genkey, propre à ce revendeur
+public_key = "…"                              # conseillé : clé Ed25519 du revendeur
+redirect_hosts = ["www.ma-librairie.example"]
+customer_contact = "service-client@ma-librairie.example"
+postal_address = "1 rue du Livre, 69000 Lyon"
+# data_protection_officer = "dpo@ma-librairie.example"
+# Fermés par défaut ; ouvrir seulement si la fiche du contrat le dit :
+# partner_file = true
+# send_to_device = true
+# reseller_licence = true

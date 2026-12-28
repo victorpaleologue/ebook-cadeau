@@ -1,8 +1,34 @@
-# Project status — 2026-12-27
+# Project status — 2026-12-28
 
 Everything the original request asked for exists in a first version. This page says how far
 each piece goes, what is verified, and what is not. Earlier versions of this page (the
 interrupted overnight build) are in the git history.
+
+## Second round of hardening (contract v0.5, 2026-12-28)
+
+A second internal look at the reworked services, from an attacker's and a contract lawyer's seat, found
+what the first rework had left; all of it is fixed, with tests. `docs/security/README.md` is the public summary.
+
+- **Protocol**: the hash of the body travels in a header, so the core verifies a request before it reads the
+  body: strangers hold no memory. Published and degenerate keys are refused; a test looks for keys written in the
+  repository. Requests, presses of a card's buttons and notices are limited per partner, gift and network, and
+  genuine requests are answered whatever their neighbours do.
+- **Data**: a restore keeps urgent blocks urgent and brings back no erased name; the event log can be taken away
+  or archived without stopping the service, is kept six years by monthly files and still verifies; it records the
+  operator's acts and every reading of a code. Closed records are deleted in the end; order references last as
+  long as the gift's validity. No deletion by age for seven days after a clock jump, also across a restart, on both
+  services; a shelf never deletes a book it does not know.
+- **What contracts promise**: "single use" is printed only for account delivery; cover credits are printed whole; a
+  complete privacy notice, named on the card; the operator suspends one gift or withdraws a cover; an extract of the
+  export per publisher; the licence lane has its switch; no thumbnail without declared rights.
+- **Shelf**: only a person's acceptance ends the review of first uploads; a lifted ban returns books as they were;
+  names forgotten without cancelling; an account's data as a file; inactive accounts close once their gifts are used up.
+- **Around**: `deploy/` (units, Caddy, encrypted backup, restore, drill, runbooks in French), `SECURITY.md`,
+  `THIRD-PARTY-NOTICES.md`, major action updates wait for a person.
+
+**Not done**: actions are still pinned by tag (their commits could not be verified from here:
+`scripts/pin-actions.sh` does it); the store is still one JSON file; nothing was tried with TLS, `systemd` running, a
+real relay or load.
 
 ## Hardening of the two services (contract v0.4, 2026-12-27)
 
@@ -25,7 +51,7 @@ had integrated, so nothing is kept compatible.
 - **The shelf**: codes no longer stored, review before a trade ISBN is given, reversible suspension after a
   notice, `multi` by invitation only (`crates/ebc-shelf/README.md`).
 
-**What this is not**: no deployment exists, no outside firm has tested the services, no lawyer has read the
+**What this is not**: nothing is deployed, no outside firm has tested the services, no lawyer has read the
 legal pages, no real store, printer, e-reader or DRM server has been connected. The limits are listed in the
 two READMEs ("Known limits").
 
@@ -114,7 +140,7 @@ Run on the whole workspace, locally, after the adversarial review fixes:
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| `cargo test --workspace` | **2 062 passed, 0 failed**, 19 ignored (opt-in live and reference tests); 2026-12-27 |
+| `cargo test --workspace` | **2 107 passed, 0 failed**, 19 ignored (opt-in live and reference tests); 2026-12-28 |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | clean |
 | `scripts/wasm-crates.sh build` (all pure libraries for `wasm32-unknown-unknown`; `ebc-shelf` and `ebc-partner` are host-only) | clean |
 | `cargo deny check` | advisories, bans, licences, sources: ok (2026-12-27) |
@@ -160,7 +186,7 @@ the native-vs-wasm golden cards.
 | Command line `ebc` | `crates/ebc-cli` | done |
 | Browser bindings (3.8 MiB wasm, 1.5 MiB gzip) | `crates/ebc-wasm` | done |
 | Card designer web app | `web/` | done; links to a configured shelf (`shelf_url`), prefilled from a shelf's gift link; print orders only through partners |
-| Web service (the core): redemption pages, partner API with `partner_file`, OPDS, pairing, send-to-device, print orders — no file hosting | `crates/ebc-server` | done (v0.4) |
+| Web service (the core): redemption pages, partner API with `partner_file`, OPDS, pairing, send-to-device, print orders — no file hosting | `crates/ebc-server` | done (v0.5) |
 | Partner protocol (signatures, keys, rotation), PHP and Node samples | `crates/ebc-partner` | done; no independent review |
 | eBook file checks for a hosting service (sniffing, size limit, DRM, rights declaration, package metadata, names) | `crates/ebc-epub` | done; used by the shelf |
 | Shelf service (files of rights holders, notice and action, retention) | `crates/ebc-shelf` | done; legal wording and periods **not reviewed by counsel**; strings not reviewed by native speakers |
@@ -169,6 +195,7 @@ the native-vs-wasm golden cards.
 | 15 browser end-to-end tests | `e2e/` | done |
 | Business model, charts | `tools/bizmodel/`, `docs/business/` | done; inputs are estimates |
 | Research 01–12 | `docs/research/` | all written; fact-check status per document below |
+| Deployment kit, backup and restore, runbooks | `deploy/` | written; drill passes on a development machine; never installed |
 | CI, Dependabot, daily audit, sparring review | `.github/`, `.claude/` | written; see "Owner actions" |
 
 ## Research status
@@ -222,8 +249,8 @@ in 07–09 and every vendor price except La Poste's remain unverified at source.
   plan) is not built. Connected scripts and stencils are not recognised.
 - **The shelf**: one JSON snapshot like the core; uploads held in memory while checked
   (bounded by size and concurrency); no print orders and no webhook receiver; not
-  implemented from research 09: retailer-watermark detection, the ISBN-registrant check
-  for `own_work` (a review by the operator is), translator's death year and "mort pour la France".
+  implemented from research 09: the ISBN-registrant check for `own_work` (a review by the operator is),
+  translator's death year and "mort pour la France"; the search for store marks is a heuristic.
 - **Server storage** is one JSON snapshot rewritten per change; request bodies (covers, card
   PDFs) are buffered in memory; rate-limit state and partners' download links are in memory.
 - **Mailed cards**: the cheapest postal API (research 04) takes one image per card, so the
@@ -252,9 +279,8 @@ in 07–09 and every vendor price except La Poste's remain unverified at source.
    as Scribus ships). ECI's own profiles may not be bundled.
 6. `jpeg-encoder` (IJG licence) accepted as a test-only dependency.
 7. Font stack migrated from the unmaintained `ttf-parser`/`rustybuzz` to `harfrust`/`read-fonts`.
-8. The shelf: `own` is the default mode; its UI name is "Étagère"; a takedown removes every
-   hosted copy of the same file (all uploaders are told; only the noticed uploader gets a
-   strike); a suspended account's other gifts keep working; a further upheld notice while
+8. The shelf: `own` is the default mode; its UI name is "Étagère"; a takedown removes
+   the reported book only, others with the same file or ISBN if the operator ticks them; a suspended account's other gifts keep working; a further upheld notice while
    suspended bans; closed or banned addresses cannot sign up again until their identity is
    erased; the designer link carries the code in the URL fragment, not the query string.
 
@@ -263,6 +289,8 @@ in 07–09 and every vendor price except La Poste's remain unverified at source.
 - **Secrets** (sparring review): `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`.
 - **Settings**: allow auto-merge and squash merging; create labels `dependencies`, `rust`,
   `github-actions`, `javascript`; protect `main` requiring `ci-ok`.
+- **Security settings**: private vulnerability reporting, secret scanning with push protection, Dependabot
+  security updates; the address in `SECURITY.md`; `scripts/pin-actions.sh`, then read and commit its diff.
 - **Network** for live validation of the catalogue: allow the provider hosts, then
   `EBC_LIVE=1 cargo test -p ebc-catalog --features client -- --ignored`.
 - **Shelf before going public**: set `EBC_SHELF_CONTACT_EMAIL` and the `EBC_SHELF_LEGAL_*`

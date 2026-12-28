@@ -176,7 +176,7 @@ fn reasons_for_review(
         if book.declaration.basis == RightsBasis::LicensedDistributor {
             reasons.push(ReviewReason::Distributor);
         }
-        if !db.books.iter().any(|b| b.account_id == account.id && b.review.is_empty()) {
+        if account.accepted_at.is_none() {
             reasons.push(ReviewReason::FirstUpload);
         }
     }
@@ -425,6 +425,7 @@ impl AppState {
                 .filter(|p| is_isbn_prefix(p) && own_prefixes.contains(p))
                 .collect();
             let account = db.account_mut(&owner).ok_or(DecideError::Invalid)?;
+            account.accepted_at.get_or_insert(now);
             for prefix in prefixes {
                 if !account.isbn_prefixes.contains(&prefix) {
                     account.isbn_prefixes.push(prefix);

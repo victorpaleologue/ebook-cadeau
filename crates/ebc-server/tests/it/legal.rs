@@ -5,10 +5,6 @@ use axum::http::{Method, StatusCode};
 use ebc_model::Locale;
 use serde_json::json;
 
-fn text(value: &serde_json::Value, key: &str) -> String {
-    value[key].as_str().unwrap().to_owned()
-}
-
 #[tokio::test]
 async fn the_legal_pages_exist_in_every_language() {
     let h = Harness::with(|c| {
@@ -125,4 +121,42 @@ async fn incomplete_or_repeated_notices_are_refused_and_wrong_codes_say_nothing(
     // A body of another type is an empty form, not a failure.
     let reply = h.call(Method::POST, "/signaler", &[("content-type", "text/plain")], "x").await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_code_in_a_sentence_finds_the_gift_and_is_masked() {
+    let h = Harness::new();
+    let gift = h.file_gift(json!({})).await;
+    let url = text(&gift, "claim_url");
+    let form = |location: String| {
+        [
+            ("location", location),
+            ("explanation", "Contrefaçon.".to_owned()),
+            ("good_faith", "1".to_owned()),
+        ]
+    };
+    let typed = form(format!("La page {url} (carte reçue hier)"));
+    let fields: Vec<(&str, &str)> = typed.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    assert_eq!(h.post_form("/signaler", &fields).await.status, StatusCode::OK);
+    let notice = h.state.db.view(|db| db.notices.values().next().unwrap().clone());
+    assert_eq!(notice.gift_id.as_deref(), Some(text(&gift, "id").as_str()), "{}", notice.location);
+}
+
+#[tokio::test]
+async fn a_few_networks_cannot_close_the_notice_form() {
+    let h = Harness::new();
+    let fields = [("location", "x"), ("explanation", "y"), ("good_faith", "1")];
+    for n in 0..17 {
+        for _ in 0..3 {
+            h.post_form_with(
+                "/signaler",
+                &fields,
+                &[("x-forwarded-for", &format!("198.18.{n}.1"))],
+            )
+            .await;
+        }
+    }
+    let honest =
+        h.post_form_with("/signaler", &fields, &[("x-forwarded-for", "203.0.113.5")]).await;
+    assert_eq!(honest.status, StatusCode::OK);
 }

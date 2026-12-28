@@ -191,6 +191,7 @@ impl AppState {
                     inactivity_warned_at: None,
                     isbn_prefixes: Vec::new(),
                     known_networks: Vec::new(),
+                    accepted_at: None,
                 });
             }
             let account = db.accounts.iter_mut().find(|a| a.email == login.email).ok_or(())?;

@@ -711,8 +711,7 @@ async fn retention_purges_what_it_must_when_it_must() {
     let r = shelf.state.config.retention.clone();
     let day = 86_400;
     // The file of a book whose gifts were all cancelled goes after the idle period.
-    shelf.clock.advance(r.idle_file_days * day + 1);
-    shelf.state.maintain().await;
+    shelf.live(r.idle_file_days * day + 1).await;
     let db = shelf.state.snapshot();
     assert!(!db.books[0].is_live() && shelf.store.blob_names().is_empty());
     // Connection data after a year; the declaration after the limitation period.
@@ -721,14 +720,12 @@ async fn retention_purges_what_it_must_when_it_must() {
         "{:?}",
         db.content_log
     );
-    shelf.clock.advance(r.connection_days * day);
-    shelf.state.purge();
+    shelf.live(r.connection_days * day).await;
     let gone = |e: &ebc_shelf::store::ContentEvent| {
         e.connection.is_none() && e.port.is_none() && e.protocol.is_none()
     };
     assert!(shelf.state.snapshot().content_log.iter().all(gone));
-    shelf.clock.advance(r.declaration_days * day);
-    shelf.state.purge();
+    shelf.live(r.declaration_days * day).await;
     let db = shelf.state.snapshot();
     assert!(
         db.books.is_empty() && db.gifts.is_empty(),
@@ -748,8 +745,7 @@ async fn retention_purges_what_it_must_when_it_must() {
     let mut again = Browser::new(&shelf);
     assert_eq!(again.ask_link("autre@exemple.fr").await.status, StatusCode::OK);
     assert_eq!(shelf.mail.sent_to("autre@exemple.fr").len(), mails, "no link, no word about it");
-    shelf.clock.advance(r.identity_days * day + 1);
-    shelf.state.purge();
+    shelf.live(r.identity_days * day + 1).await;
     let account = account(&shelf);
     assert!(account.identity.is_none() && account.email.is_empty() && account.erased_at.is_some());
 }

@@ -338,6 +338,14 @@ fn prepare(
     request.store_name = text("store_name", dto.store_name)?;
     request.back_text = text("back_text", dto.back_text)?;
     request.help_url = text("help_url", dto.help_url)?;
+    // A gift of a named store ends in an account there; of any other nothing is known.
+    if request.store_name.is_some() {
+        request.code_use = ebc_card::CodeUse::Once;
+    }
+    // A card of this service: its privacy notice is always at the same place.
+    if GiftCode::from_claim_url(&request.claim_url).is_ok() {
+        request.privacy_url = Some(format!("{}/confidentialite", request.display_url));
+    }
     if dto.legal_lines.len() > 8 {
         return Err(ApiError::new("text_too_long", "legal_lines: at most eight lines"));
     }

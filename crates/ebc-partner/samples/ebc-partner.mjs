@@ -22,7 +22,8 @@ export class EbcPartner {
 
   // Headers of a request to the core. `path` includes the query string.
   sign(method, path, body, now = Math.floor(Date.now() / 1000), nonce = randomBytes(16).toString('hex')) {
-    const rest = [this.partnerId, this.coreHost.toLowerCase(), method.toUpperCase(), path, sha256(body), String(now), nonce];
+    const hash = sha256(body);
+    const rest = [this.partnerId, this.coreHost.toLowerCase(), method.toUpperCase(), path, hash, String(now), nonce];
     let id, signature;
     if (this.ed25519Seed) {
       const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(this.ed25519Seed.slice(7), 'hex')]);
@@ -34,7 +35,7 @@ export class EbcPartner {
       id = keyId(this.secrets[0]);
       signature = `hmac-sha256=${mac(deriveKey(this.secrets[0], 'partner-request'), lines('partner-request', id, ...rest)).toString('hex')}`;
     }
-    return { 'X-EBC-Partner': this.partnerId, 'X-EBC-Key': id, 'X-EBC-Timestamp': String(now), 'X-EBC-Nonce': nonce, 'X-EBC-Signature': signature };
+    return { 'X-EBC-Partner': this.partnerId, 'X-EBC-Key': id, 'X-EBC-Timestamp': String(now), 'X-EBC-Nonce': nonce, 'X-EBC-Signature': signature, 'X-EBC-Content-SHA256': hash };
   }
 
   // Checks a message of the core. purpose: 'link-request', 'licence-request' or 'webhook'.
@@ -65,6 +66,7 @@ export class EbcPartner {
 }
 
 if (process.argv[2] === '--check') {
+  // Published test keys: the service refuses them.
   const secrets = ['ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01'];
   const ed25519Seed = 'ebc_ed_9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
   const common = { partnerId: 'septante', secrets, myHost: 'store.example', coreHost: 'ebk.example' };

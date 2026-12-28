@@ -111,6 +111,29 @@ pub fn test_config() -> Config {
     config
 }
 
+/// A secret good enough for production, computed when a test needs it: one written here
+/// would be a published one.
+pub struct Computed(std::sync::LazyLock<String>);
+
+impl Computed {
+    pub const fn new(compute: fn() -> String) -> Self {
+        Self(std::sync::LazyLock::new(compute))
+    }
+}
+
+impl std::ops::Deref for Computed {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Computed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self)
+    }
+}
+
 pub fn secret(text: &str) -> Secret {
     Secret::parse(text, SecretPolicy::Development).unwrap()
 }
@@ -121,6 +144,7 @@ pub fn shelf() -> Partner {
     shelf.redirect_hosts = vec!["127.0.0.1".to_owned()];
     shelf.customer_contact = Some("aide@etagere.example".to_owned());
     shelf.policy.partner_file = true;
+    shelf.policy.reseller_licence = true;
     shelf.policy.send_to_device = true;
     shelf
 }
@@ -130,6 +154,7 @@ pub fn partner(redirect_hosts: &[&str], webhook_url: Option<String>) -> Partner 
     partner.webhook_url = webhook_url;
     partner.redirect_hosts = redirect_hosts.iter().map(|h| (*h).to_owned()).collect();
     partner.policy.partner_file = true;
+    partner.policy.reseller_licence = true;
     partner
 }
 
@@ -544,7 +569,8 @@ impl Receiver {
                 let (status, bytes) = if failing {
                     (StatusCode::INTERNAL_SERVER_ERROR, b"try again".to_vec())
                 } else {
-                    respond(&entry)
+                    // Some answers wait on purpose: not on a thread the service needs.
+                    tokio::task::spawn_blocking(move || respond(&entry)).await.unwrap()
                 };
                 if status.is_redirection() {
                     let location = String::from_utf8(bytes).unwrap();
@@ -760,4 +786,31 @@ impl SmtpSink {
     pub fn messages(&self) -> Vec<Mail> {
         self.mails.lock().unwrap().clone()
     }
+}
+
+/// The partner API.
+pub const API: &str = "/api/partner/v1";
+
+/// Partners whose hosts are this machine.
+pub fn loopback(config: &mut Config) {
+    config.partners = vec![partner(&["127.0.0.1"], None), shelf()];
+}
+
+/// A gift added to an account of the store.
+pub async fn account_gift(h: &Harness, overrides: serde_json::Value) -> serde_json::Value {
+    h.partner_gift(
+        serde_json::json!({ "type": "reseller_redirect", "url": "http://127.0.0.1/activer" }),
+        overrides,
+    )
+    .await
+}
+
+/// A text member of an answer.
+pub fn text(value: &serde_json::Value, key: &str) -> String {
+    value[key].as_str().unwrap_or_else(|| panic!("{key} in {value}")).to_owned()
+}
+
+/// The event log, verified.
+pub fn events(h: &Harness) -> Vec<ebc_server::audit::AuditLine> {
+    ebc_server::audit::verify(&h.state.db.store().read_events().unwrap()).unwrap()
 }

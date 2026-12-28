@@ -90,7 +90,16 @@ pub trait Store: Send + Sync + 'static {
     /// [`StoreError::InvalidBlobName`] or an I/O failure.
     fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError>;
 
-    /// Opens a stored file.
+    /// Stores a copy marked for one gift, which lives as long as its links: the next start
+    /// deletes what is left of them, and never takes one for a book.
+    ///
+    /// # Errors
+    /// As [`Store::put_blob`].
+    fn put_copy(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        self.put_blob(sha256, bytes)
+    }
+
+    /// Opens a stored file or copy.
     ///
     /// # Errors
     /// [`StoreError::InvalidBlobName`] or an I/O failure.
@@ -205,6 +214,8 @@ pub struct FileStore {
 }
 
 const SNAPSHOT: &str = "db.json";
+/// Directory of the copies marked for one gift.
+const COPIES: &str = "copies";
 const DELIVERIES: &str = "deliveries.jsonl";
 
 fn io_error(path: &Path, error: &std::io::Error) -> StoreError {
@@ -282,9 +293,10 @@ impl FileStore {
     /// [`StoreError::InUse`] when another process holds the directory; an I/O failure.
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let dir = dir.into();
-        let files = dir.join("files");
-        private_dir(&dir).map_err(|e| io_error(&dir, &e))?;
-        private_dir(&files).map_err(|e| io_error(&files, &e))?;
+        let (files, copies) = (dir.join("files"), dir.join(COPIES));
+        for directory in [&dir, &files, &copies] {
+            private_dir(directory).map_err(|e| io_error(directory, &e))?;
+        }
         let lock_path = dir.join("shelf.lock");
         let lock = private_options()
             .truncate(false)
@@ -293,6 +305,10 @@ impl FileStore {
         if fs4::FileExt::try_lock(&lock).is_err() {
             return Err(StoreError::InUse { path: lock_path.display().to_string() });
         }
+        // No link survives a restart, so no marked copy is needed any more.
+        std::fs::remove_dir_all(&copies)
+            .and_then(|()| private_dir(&copies))
+            .map_err(|e| io_error(&copies, &e))?;
         for directory in [&dir, &files] {
             let entries = std::fs::read_dir(directory).map_err(|e| io_error(directory, &e))?;
             for entry in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
@@ -444,23 +460,34 @@ impl Store for FileStore {
         self.write(&path, bytes)
     }
 
+    fn put_copy(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        check_blob_name(sha256)?;
+        self.write(&self.dir.join(COPIES).join(sha256), bytes)
+    }
+
     fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError> {
-        let path = self.blob_path(sha256)?;
-        match std::fs::metadata(&path) {
-            Ok(meta) if meta.is_file() => Ok(Some(Blob::File { len: meta.len(), path })),
-            Ok(_) => Ok(None),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io_error(&path, &e)),
+        for path in [self.blob_path(sha256)?, self.dir.join(COPIES).join(sha256)] {
+            match std::fs::metadata(&path) {
+                Ok(meta) if meta.is_file() => {
+                    return Ok(Some(Blob::File { len: meta.len(), path }));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io_error(&path, &e)),
+            }
         }
+        Ok(None)
     }
 
     fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
-        let path = self.blob_path(sha256)?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(io_error(&path, &e)),
+        for path in [self.blob_path(sha256)?, self.dir.join(COPIES).join(sha256)] {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io_error(&path, &e)),
+            }
         }
+        Ok(())
     }
 
     fn blob_names(&self) -> Result<Vec<String>, StoreError> {

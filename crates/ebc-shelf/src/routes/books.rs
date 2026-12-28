@@ -370,6 +370,7 @@ pub(crate) struct CsrfOnly {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GiftAction {
     Cancel,
+    Forget,
     Reissue,
     Retry,
     Show,
@@ -401,6 +402,12 @@ async fn gift_action(
                 Err(error) => gift_failed(&state, &visitor, &account, &book_id, &error),
             };
         }
+        GiftAction::Forget => {
+            return match state.forget_gift(&account, &id, connection).await {
+                Ok(()) => see_other(&format!("/livres/{book_id}")),
+                Err(error) => gift_failed(&state, &visitor, &account, &book_id, &error),
+            };
+        }
         GiftAction::Reissue => state.reissue_gift(&account, &id, connection).await,
         GiftAction::Retry => state.push_gift(&account, &id).await,
         GiftAction::Show => state.show_code(&account, &id).await,
@@ -420,6 +427,16 @@ pub(crate) async fn cancel_gift(
     Form(form): Form<CsrfOnly>,
 ) -> Response {
     gift_action(state, visitor, id, form, GiftAction::Cancel).await
+}
+
+/// `POST /cadeaux/{id}/oublier`: erases the names and the message, here and at the core.
+pub(crate) async fn forget_gift(
+    State(state): State<AppState>,
+    visitor: Visitor,
+    Path(id): Path<String>,
+    Form(form): Form<CsrfOnly>,
+) -> Response {
+    gift_action(state, visitor, id, form, GiftAction::Forget).await
 }
 
 /// `POST /cadeaux/{id}/nouveau-code`.

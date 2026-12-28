@@ -1,8 +1,8 @@
 # Automated dependency updates. Explained in docs/ci.md ("Dependency updates").
 #
 # Flow: Dependabot opens a pull request -> ci.yml runs -> dependabot-auto-merge.yml turns on
-# auto-merge for patch/minor updates (and every GitHub Actions update) -> GitHub merges once the
-# required check `ci-ok` is green. Major updates wait for a human.
+# auto-merge for patch/minor updates -> GitHub merges once the required check `ci-ok` is green.
+# Major updates wait for a human, those of GitHub Actions included.
 #
 # Options reference:
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
@@ -48,8 +48,9 @@ updates:
       default-days: 7
     open-pull-requests-limit: 3
     groups:
-      # Workflows pin actions by major tag (`@v7`), so every update is a major bump: one pull
-      # request for all of them.
+      # As long as workflows pin actions by major tag (`@v7`), every update is a major bump and
+      # waits for a human. After scripts/pin-actions.sh they are pinned by commit, and minor
+      # updates come with the new hash.
       github-actions:
         patterns:
           - "*"

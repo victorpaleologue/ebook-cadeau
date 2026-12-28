@@ -1,0 +1,70 @@
+# eBook Cadeau, étagère (crates/ebc-shelf). Copier dans /etc/systemd/system/.
+[Unit]
+Description=eBook Cadeau, étagère
+Documentation=file:///usr/local/share/doc/ebook-cadeau/README.md
+# Une horloge fausse retarde les effacements et refuse les demandes signées.
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=ebc-shelf
+Group=ebc-shelf
+ExecStart=/usr/local/bin/ebc-shelf
+Restart=on-failure
+RestartSec=5
+# SIGTERM : les demandes en cours se terminent (30 s au plus).
+TimeoutStopSec=45
+
+StateDirectory=ebc-shelf
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/ebc/shelf.env
+Environment=EBC_SHELF_DATA_DIR=/var/lib/ebc-shelf
+# Les secrets restent à root ; le service en reçoit une copie en mémoire.
+LoadCredential=shelf-secret:/etc/ebc/shelf-secret
+LoadCredential=shelf-partner-secret:/etc/ebc/shelf-partner-secret
+LoadCredential=smtp-url:/etc/ebc/smtp-url
+Environment=EBC_SHELF_SECRET_FILE=%d/shelf-secret
+Environment=EBC_SHELF_PARTNER_SECRET_FILE=%d/shelf-partner-secret
+Environment=EBC_SMTP_URL_FILE=%d/smtp-url
+# Clé de signature propre à l'étagère (conseillée) : décommenter.
+#LoadCredential=shelf-signing-key:/etc/ebc/shelf-signing-key
+#Environment=EBC_SHELF_PARTNER_SIGNING_KEY_FILE=%d/shelf-signing-key
+
+# Cloisonnement : `systemd-analyze security ebc-shelf` en donne la note.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+LimitNOFILE=8192
+LimitCORE=0
+MemoryMax=1500M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

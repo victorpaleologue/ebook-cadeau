@@ -17,6 +17,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use ebc_model::{GiftCode, Locale};
+use ebc_partner::ProxyHeader;
 
 use crate::device::{self, DeviceClass};
 use crate::error::ApiError;
@@ -29,7 +30,7 @@ mod legal;
 mod partner;
 mod print;
 mod recipient;
-mod statement;
+pub(crate) mod statement;
 
 /// Largest JSON body accepted by the APIs.
 pub(crate) const MAX_JSON_BYTES: usize = 64 * 1024;
@@ -55,6 +56,8 @@ pub fn app(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/", get(recipient::home))
         .route("/healthz", get(health))
+        .route("/robots.txt", get(robots))
+        .route("/.well-known/tdmrep.json", get(tdm_reservation))
         .route("/confidentialite", get(legal::privacy))
         .route("/conditions", get(legal::terms))
         .route("/signaler", get(legal::notice_form).post(legal::notice_submit))
@@ -101,8 +104,11 @@ pub fn app(state: AppState) -> Router {
     let body_idle_timeout = Duration::from_secs(state.config.body_idle_timeout_secs.max(1));
     router
         .fallback(fallback)
-        // A request body that stalls, or a request that takes too long as a whole (body
-        // upload included), is cut off: slow clients cannot hold a task for ever.
+        // Forms are small. A request body that stalls or trickles, or a request that takes too
+        // long as a whole (body upload included), is cut off: slow clients cannot hold a task
+        // for ever.
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_JSON_BYTES))
+        .layer(axum::middleware::from_fn(pace_body))
         .layer(tower_http::timeout::RequestBodyTimeoutLayer::new(body_idle_timeout))
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -156,6 +162,8 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
     default(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     default(header::REFERRER_POLICY, "no-referrer");
     default(header::X_FRAME_OPTIONS, "DENY");
+    // Text and data mining is reserved (Directive (EU) 2019/790 art. 4(3); TDMRep).
+    default(HeaderName::from_static("tdm-reservation"), "1");
     if state.config.public_url.starts_with("https://") {
         default(header::STRICT_TRANSPORT_SECURITY, "max-age=31536000");
     }
@@ -167,6 +175,18 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
         default(header::CONTENT_SECURITY_POLICY, CSP_NOTHING);
     }
     response
+}
+
+/// `GET /robots.txt`: nothing here is for robots — gift pages are private, and the rest is
+/// a form.
+async fn robots() -> &'static str {
+    "User-agent: *\nDisallow: /\n"
+}
+
+/// `GET /.well-known/tdmrep.json`: the reservation of text and data mining, for the whole
+/// site.
+async fn tdm_reservation() -> Response {
+    json(StatusCode::OK, &serde_json::json!([{ "location": "/", "tdm-reservation": 1 }]))
 }
 
 /// `GET /healthz`: `200 ok`, or `503` while the data cannot be stored.
@@ -184,7 +204,9 @@ pub(crate) fn warn_about_proxy(state: &AppState, headers: &HeaderMap, peer: Opti
     if state.config.trust_proxy || state.config.dev_mode {
         return;
     }
-    let behind = headers.contains_key("x-forwarded-for")
+    let behind = [ProxyHeader::XForwardedFor, ProxyHeader::Forwarded]
+        .iter()
+        .any(|header| headers.contains_key(header.name()))
         || peer.is_some_and(|ip| !ebc_partner::is_public_ip(ip));
     if behind && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
         tracing::error!(
@@ -265,32 +287,50 @@ impl FromRequestParts<AppState> for Visitor {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
         warn_about_proxy(state, &parts.headers, peer);
         Ok(Self {
-            client: client_key(state.config.trust_proxy, &parts.headers, peer),
+            client: client_of(state, &parts.headers, peer),
             detected: device::classify(text(header::USER_AGENT).unwrap_or("")),
             accept: text(header::ACCEPT_LANGUAGE).and_then(Locale::from_accept_language),
         })
     }
 }
 
+/// [`client_key`] for this service's configuration. A header that the trusted proxy should
+/// have written and that cannot be read is reported once: all visitors would then share the
+/// proxy's address, and its limits.
+pub(crate) fn client_of(state: &AppState, headers: &HeaderMap, peer: Option<IpAddr>) -> String {
+    let trusted = state.config.trusted_header();
+    if let Some(header) = trusted
+        && forwarded_client(header, headers).is_none()
+        && !state.address_warned.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        tracing::error!(
+            header = header.name(),
+            "the reverse proxy does not say who the client is in the header EBC_TRUST_PROXY \
+             names, or not in a known form: visitors share one rate limit"
+        );
+    }
+    client_key(trusted, headers, peer)
+}
+
+/// The client named by the last line of the proxy's header.
+fn forwarded_client(header: ProxyHeader, headers: &HeaderMap) -> Option<IpAddr> {
+    let line = headers.get_all(header.name()).iter().next_back()?.to_str().ok()?;
+    header.client(line).map(|(ip, _)| ip)
+}
+
 /// The rate-limit key of a client.
 ///
-/// The peer address, or — only with `EBC_TRUST_PROXY=1` — the **last** entry of
-/// `X-Forwarded-For`: the one appended by the trusted reverse proxy. Earlier entries are
-/// whatever the client sent and would let it pick a fresh identity for every guess.
-/// Addresses are grouped by network (IPv4 /24, IPv6 /56) so that one subscriber line is
-/// one client.
-pub(crate) fn client_key(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> String {
-    let forwarded = trust_proxy
-        .then(|| {
-            headers
-                .get_all("x-forwarded-for")
-                .iter()
-                .next_back()
-                .and_then(|value| value.to_str().ok())
-                .and_then(|list| list.rsplit(',').next())
-                .and_then(|entry| entry.trim().parse::<IpAddr>().ok())
-        })
-        .flatten();
+/// The peer address, or — only behind a trusted reverse proxy — the **last** entry of the
+/// header it writes (`X-Forwarded-For`, or `Forwarded`). Earlier entries, and the other
+/// header, are whatever the client sent and would let it pick a fresh identity for every
+/// guess. Addresses are grouped by network (IPv4 /24, IPv6 /56) so that one subscriber line
+/// is one client.
+pub(crate) fn client_key(
+    trusted: Option<ProxyHeader>,
+    headers: &HeaderMap,
+    peer: Option<IpAddr>,
+) -> String {
+    let forwarded = trusted.and_then(|header| forwarded_client(header, headers));
     let address = forwarded.or(peer).map(|ip| match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
         v4 @ IpAddr::V4(_) => v4,
@@ -355,31 +395,26 @@ pub(crate) fn json(status: StatusCode, value: &serde_json::Value) -> Response {
 pub(crate) struct ReadBody {
     /// The bytes.
     pub(crate) bytes: Bytes,
-    /// Their SHA-256, computed while they arrived.
-    pub(crate) sha256: [u8; 32],
     /// The share of the in-flight body budget the bytes hold until this is dropped.
-    _budget: Option<tokio::sync::OwnedSemaphorePermit>,
+    _budget: Vec<tokio::sync::OwnedSemaphorePermit>,
 }
 
-impl ReadBody {
-    /// The SHA-256 as lower-case hexadecimal.
-    pub(crate) fn sha256_hex(&self) -> String {
-        crate::codes::hex(&self.sha256)
-    }
-}
-
-/// Reads a request body of at most `limit` bytes (`413 payload_too_large` beyond),
-/// hashing it on the way.
+/// Reads the body of a request of `partner` whose signature was verified, at most `limit`
+/// bytes (`413 payload_too_large` beyond), and checks that it is the one that was signed.
 ///
-/// Every byte held counts against the in-flight body budget shared by all requests
-/// (`EBC_MAX_INFLIGHT_BODY_MB`): when it is spent the request is answered `503
-/// server_busy` at once instead of being buffered. A body that stalls longer than
-/// `EBC_BODY_IDLE_TIMEOUT_SECS` is answered `408`.
+/// A body of [`MAX_JSON_BYTES`] at most needs no permission: all connections together
+/// cannot hold much with it. Of larger ones every byte counts, as it arrives, against the
+/// partner's share and against the budget of all (`EBC_MAX_INFLIGHT_BODY_MB`): when one is
+/// spent the request is answered `503 server_busy` at once instead of being buffered.
+/// Nobody without a valid signature can take any of it. A body that stalls or trickles is
+/// answered `408` ([`PacedBody`]).
 pub(crate) async fn read_body(
     state: &AppState,
     headers: &HeaderMap,
     mut body: Body,
     limit: usize,
+    partner: &str,
+    sha256: &str,
 ) -> Result<ReadBody, ApiError> {
     use axum::body::HttpBody as _;
     use sha2::Digest as _;
@@ -407,31 +442,32 @@ pub(crate) async fn read_body(
     if declared.is_some_and(|length| length > limit as u64) {
         return Err(too_large());
     }
-    let mut budget: Option<tokio::sync::OwnedSemaphorePermit> = None;
+    let pools = [state.partner_bodies.get(partner), Some(&state.body_budget)];
+    let mut budget: Vec<tokio::sync::OwnedSemaphorePermit> = Vec::new();
     let mut reserved = 0usize;
     let mut reserve = |total: usize| -> Result<(), ApiError> {
-        let Some(needed) = total.checked_sub(reserved).filter(|n| *n > 0) else {
+        if total <= MAX_JSON_BYTES || total <= reserved {
             return Ok(());
-        };
-        let permits = u32::try_from(needed).map_err(|_| too_large())?;
-        let permit =
-            Arc::clone(&state.body_budget).try_acquire_many_owned(permits).map_err(|_| busy())?;
-        match &mut budget {
-            Some(held) => held.merge(permit),
-            None => budget = Some(permit),
         }
-        reserved = total;
+        // In steps, so that a long upload does not ask for every packet.
+        let target = total.next_multiple_of(BODY_STEP_BYTES).min(limit);
+        let permits = u32::try_from(target - reserved).map_err(|_| too_large())?;
+        for (index, pool) in pools.iter().flatten().enumerate() {
+            let permit = Arc::clone(pool).try_acquire_many_owned(permits).map_err(|_| busy())?;
+            match budget.get_mut(index) {
+                Some(held) => held.merge(permit),
+                None => budget.push(permit),
+            }
+        }
+        reserved = target;
         Ok(())
     };
-    // Room for the announced length is taken before anything is read.
-    let announced = declared.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
-    reserve(announced)?;
-    let mut buffer = Vec::with_capacity(announced);
+    let mut buffer = Vec::new();
     let mut hasher = sha2::Sha256::new();
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
         let frame = frame.map_err(|error| {
-            let timed_out = error.into_inner().is::<tower_http::timeout::TimeoutError>();
-            if timed_out {
+            let error = error.into_inner();
+            if error.is::<tower_http::timeout::TimeoutError>() || error.is::<SlowBody>() {
                 ApiError::new(
                     StatusCode::REQUEST_TIMEOUT,
                     "request_timeout",
@@ -450,7 +486,87 @@ pub(crate) async fn read_body(
         hasher.update(&data);
         buffer.extend_from_slice(&data);
     }
-    Ok(ReadBody { bytes: Bytes::from(buffer), sha256: hasher.finalize().into(), _budget: budget })
+    if crate::codes::hex(&hasher.finalize()) != sha256 {
+        return Err(ApiError::unauthorized(
+            ebc_partner::ProtocolError::BadSignature.code(),
+            "the body is not the one that was signed",
+        ));
+    }
+    Ok(ReadBody { bytes: Bytes::from(buffer), _budget: budget })
+}
+
+/// Bytes reserved at a time while a large body arrives.
+const BODY_STEP_BYTES: usize = 1024 * 1024;
+
+/// Time every request body gets before its pace is looked at…
+const BODY_GRACE: Duration = Duration::from_secs(20);
+/// …and the bytes per second it must reach on average from then on. A mobile telephone on
+/// a bad day sends its form in one packet.
+const BODY_BYTES_PER_SEC: u64 = 4 * 1024;
+
+/// The error of a [`PacedBody`] that was too slow.
+#[derive(Debug, thiserror::Error)]
+#[error("the request body arrives too slowly")]
+struct SlowBody;
+
+/// A request body that must arrive at a minimum pace: one byte now and then does not hold a
+/// connection until the general time-out.
+struct PacedBody {
+    inner: Body,
+    started: tokio::time::Instant,
+    received: u64,
+    deadline: Pin<Box<tokio::time::Sleep>>,
+}
+
+impl PacedBody {
+    fn new(inner: Body) -> Self {
+        let started = tokio::time::Instant::now();
+        let deadline = Box::pin(tokio::time::sleep_until(started + BODY_GRACE));
+        Self { inner, started, received: 0, deadline }
+    }
+}
+
+impl axum::body::HttpBody for PacedBody {
+    type Data = Bytes;
+    type Error = axum::BoxError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, axum::BoxError>>> {
+        use std::task::Poll;
+        if let Poll::Ready(frame) = Pin::new(&mut self.inner).poll_frame(context) {
+            if let Some(Ok(frame)) = &frame
+                && let Some(data) = frame.data_ref()
+            {
+                self.received = self.received.saturating_add(data.len() as u64);
+            }
+            // The error keeps its own type inside: a stalled body is told from a broken one.
+            return Poll::Ready(frame.map(|f| f.map_err(axum::Error::into_inner)));
+        }
+        while self.deadline.as_mut().poll(context).is_ready() {
+            let earned = Duration::from_secs(self.received / BODY_BYTES_PER_SEC);
+            let due = self.started + BODY_GRACE + earned;
+            if due <= tokio::time::Instant::now() {
+                return Poll::Ready(Some(Err(Box::new(SlowBody))));
+            }
+            self.deadline.as_mut().reset(due);
+        }
+        Poll::Pending
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+/// Puts a [`PacedBody`] around the body of every request.
+async fn pace_body(request: Request, next: Next) -> Response {
+    next.run(request.map(|body| Body::new(PacedBody::new(body)))).await
 }
 
 /// Parses a JSON body: `400 invalid_json` for text that is not JSON, `422
@@ -496,6 +612,7 @@ pub(crate) fn status_json(state: &AppState, gift: &crate::store::GiftRecord) -> 
         "delivery": gift.delivery.type_name(),
         "status": status.as_str(),
         "suspended": state.is_suspended(gift),
+        "suspended_by": state.suspended_by(gift),
         "created_at": gift.created_at,
         "expires_at": gift.expires_at,
         "redeemed_at": gift.redeemed_at,
@@ -562,19 +679,16 @@ mod tests {
     fn clients_are_grouped_by_network() {
         let none = HeaderMap::new();
         let peer = |text: &str| text.parse::<IpAddr>().ok();
-        assert_eq!(client_key(false, &none, peer("203.0.113.77")), "203.0.113.0/24");
-        assert_eq!(client_key(false, &none, peer("203.0.113.1")), "203.0.113.0/24");
-        assert_eq!(client_key(false, &none, peer("203.0.114.1")), "203.0.114.0/24");
+        assert_eq!(client_key(None, &none, peer("203.0.113.77")), "203.0.113.0/24");
+        assert_eq!(client_key(None, &none, peer("203.0.113.1")), "203.0.113.0/24");
+        assert_eq!(client_key(None, &none, peer("203.0.114.1")), "203.0.114.0/24");
+        assert_eq!(client_key(None, &none, peer("2001:db8:aa:bbcc:1::1")), "2001:db8:aa:bb00::/56");
         assert_eq!(
-            client_key(false, &none, peer("2001:db8:aa:bbcc:1::1")),
+            client_key(None, &none, peer("2001:db8:aa:bbdd:ffff::9")),
             "2001:db8:aa:bb00::/56"
         );
-        assert_eq!(
-            client_key(false, &none, peer("2001:db8:aa:bbdd:ffff::9")),
-            "2001:db8:aa:bb00::/56"
-        );
-        assert_eq!(client_key(false, &none, peer("::ffff:198.51.100.7")), "198.51.100.0/24");
-        assert_eq!(client_key(false, &none, None), "unknown");
+        assert_eq!(client_key(None, &none, peer("::ffff:198.51.100.7")), "198.51.100.0/24");
+        assert_eq!(client_key(None, &none, None), "unknown");
     }
 
     #[test]
@@ -582,14 +696,35 @@ mod tests {
         let peer = "10.0.0.1".parse::<IpAddr>().ok();
         let spoofed = forwarded("1.2.3.4, 5.6.7.8, 198.51.100.9");
         // Not trusted: the header is the client's to forge.
-        assert_eq!(client_key(false, &spoofed, peer), "10.0.0.0/24");
+        assert_eq!(client_key(None, &spoofed, peer), "10.0.0.0/24");
         // Trusted: the entry the proxy appended, never the ones the client prepended.
-        assert_eq!(client_key(true, &spoofed, peer), "198.51.100.0/24");
-        assert_eq!(client_key(true, &forwarded("198.51.100.9"), peer), "198.51.100.0/24");
+        assert_eq!(client_key(Some(ProxyHeader::XForwardedFor), &spoofed, peer), "198.51.100.0/24");
+        assert_eq!(
+            client_key(Some(ProxyHeader::XForwardedFor), &forwarded("198.51.100.9"), peer),
+            "198.51.100.0/24"
+        );
+        assert_eq!(
+            client_key(Some(ProxyHeader::XForwardedFor), &forwarded("198.51.100.9:40001"), peer),
+            "198.51.100.0/24"
+        );
+        // The other header is the client's own word.
+        let mut both = forwarded("198.51.100.9");
+        both.insert("forwarded", HeaderValue::from_static("for=203.0.113.9"));
+        assert_eq!(client_key(Some(ProxyHeader::XForwardedFor), &both, peer), "198.51.100.0/24");
+        assert_eq!(client_key(Some(ProxyHeader::Forwarded), &both, peer), "203.0.113.0/24");
         // Garbage or a missing header falls back to the peer.
-        assert_eq!(client_key(true, &forwarded("not-an-address"), peer), "10.0.0.0/24");
-        assert_eq!(client_key(true, &forwarded("1.2.3.4, <script>"), peer), "10.0.0.0/24");
-        assert_eq!(client_key(true, &HeaderMap::new(), peer), "10.0.0.0/24");
+        assert_eq!(
+            client_key(Some(ProxyHeader::XForwardedFor), &forwarded("not-an-address"), peer),
+            "10.0.0.0/24"
+        );
+        assert_eq!(
+            client_key(Some(ProxyHeader::XForwardedFor), &forwarded("1.2.3.4, <script>"), peer),
+            "10.0.0.0/24"
+        );
+        assert_eq!(
+            client_key(Some(ProxyHeader::XForwardedFor), &HeaderMap::new(), peer),
+            "10.0.0.0/24"
+        );
     }
 
     #[test]

@@ -51,6 +51,7 @@ where
     let connections =
         Arc::new(Semaphore::new(usize::try_from(state.config.max_connections.max(1)).unwrap_or(1)));
     let maintenance = tokio::spawn(maintain_forever(state.clone()));
+    let orders = tokio::spawn(obey_forever(state.clone()));
     let router = app(state);
     let graceful = GracefulShutdown::new();
     let mut shutdown = std::pin::pin!(shutdown);
@@ -95,6 +96,7 @@ where
 
     drop(listener);
     maintenance.abort();
+    orders.abort();
     tokio::select! {
         () = graceful.shutdown() => {}
         () = tokio::time::sleep(SHUTDOWN_GRACE) => {
@@ -115,6 +117,16 @@ async fn maintain_forever(state: AppState) {
         if let Err(error) = state.maintain() {
             tracing::error!(%error, "maintenance failed; trying again in a minute");
         }
+    }
+}
+
+/// Carries out the operator's orders ([`crate::operator`]) as they come.
+async fn obey_forever(state: AppState) {
+    state.clear_answers();
+    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        interval.tick().await;
+        state.obey_waiting();
     }
 }
 

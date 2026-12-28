@@ -23,6 +23,7 @@ use ebc_scene::{Item, Page, Path, Point, Rect, Stroke, pt_to_mm};
 
 use crate::compose::Composer;
 use crate::error::{CardError, CardWarning, TextField};
+use crate::request::CodeUse;
 use crate::text::{
     Align, MIN_TYPE_PT, Para, ParaSpec, first_baseline, fit_line, layout, note_clamped, width_of,
 };
@@ -305,8 +306,8 @@ impl Composer<'_> {
         Ok(items)
     }
 
-    /// The legal and information lines: what the card gives, single use, the time limit,
-    /// help, then the caller's own lines.
+    /// The legal and information lines: what the card gives, how often the code works, the
+    /// time limit, help, the privacy notice, then the caller's own lines.
     fn legal_text(&mut self) -> String {
         let locale = self.req.locale;
         let font = self.fonts.body.clone();
@@ -327,7 +328,10 @@ impl Composer<'_> {
             None => tf(locale, Msg::CardLegalLineNoAuthor, &[("title", &title)]),
         };
         text.push(' ');
-        text.push_str(t(locale, Msg::CardSingleUse));
+        text.push_str(match self.req.code_use {
+            CodeUse::Once => t(locale, Msg::CardSingleUse),
+            CodeUse::Limited => t(locale, Msg::CardLimitedUse),
+        });
         text.push(' ');
         match self.req.expires_unix {
             Some(unix) => {
@@ -340,6 +344,12 @@ impl Composer<'_> {
             let help = self.clean_line(&font, help, TextField::Legal);
             text.push(' ');
             text.push_str(&tf(locale, Msg::CardHelp, &[("url", &help)]));
+        }
+        let privacy = self.req.privacy_url.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        if let Some(privacy) = privacy {
+            let privacy = self.clean_line(&font, privacy, TextField::Legal);
+            text.push(' ');
+            text.push_str(&tf(locale, Msg::CardPrivacy, &[("url", &privacy)]));
         }
         // The caller's own lines: at most eight, of at most 300 characters each.
         let extra = self.req.legal_lines.clone();

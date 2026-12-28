@@ -1,8 +1,19 @@
 # eBook Cadeau — HTTP contract (server, partner API, redemption pages)
 
-_Status: v0.4 — the contract the server, the shelf, the demo stores, the simulated e-readers
+_Status: v0.5 — the contract the server, the shelf, the demo stores, the simulated e-readers
 and the end-to-end tests are all built against. A store developer starts with §4.0, "Integrate
 in an hour". The redemption UX is justified in `docs/research/05-ereader-distribution-ux.md`._
+
+_Changes in v0.5 (v0.4 was never deployed):_
+
+- _Every signed request carries **`X-EBC-Content-SHA256`** (§4.1): the core checks the signature before
+  it reads the body. The samples send it._
+- _`reseller_licence` gifts must be enabled for the partner, like file gifts (§4.2, §6.1); requests are
+  limited per partner and minute; `suspended_by` says who can lift a suspension (§4.2)._
+- _An extract of the export for one publisher (§4.8); reading a code or a card leaves a line in the event
+  log; the log has a retention period; the operator's commands (`crates/ebc-server/README.md`)._
+- _The order reference stays until the end of the validity (§2, "Retention"), and in the end the whole
+  record is deleted._
 
 _Changes in v0.4 (a new partner protocol; no compatibility with v0.3, which nobody deployed):_
 
@@ -55,21 +66,22 @@ weight < 30 kB excluding the optional cover thumbnail).
 |---|---|---|
 | `GET /` | Home with the code form (for people typing the short URL on an e-reader) | `code-form`, `code-input` (name `code`), `code-submit` |
 | `GET /k?code=…` | Normalises the typed code — or a pasted claim URL, with or without its scheme (`ebk.example/k/…`, `/k/…`; `GiftCode::parse_typed`, the rule the web app's code field shares) — and 303-redirects to `/k/{CODE}` | — |
-| `GET /confidentialite?lang=&p=` | Privacy notice for recipients (GDPR art. 14), naming the partner `p` as controller; linked from every gift page | `privacy`, `privacy-controller`, `privacy-contact` |
+| `GET /confidentialite?lang=&p=` | Privacy notice for recipients (GDPR art. 14), naming the partner `p` as controller; linked from every gift page and printed on the card | `privacy`, `privacy-object` (the right to object, first), `privacy-controller`, `privacy-address`, `privacy-officer`, `privacy-operator`, `privacy-logs`, `privacy-recipients`, `privacy-rest`, `privacy-contact` |
 | `GET /conditions?lang=` | Terms and legal notice (`EBC_OPERATOR`, `EBC_CONTACT_EMAIL`) | `terms`, `operator` |
-| `GET /signaler?lang=`, `POST /signaler` | Notice form (DSA art. 16), no account needed. Gift codes typed in it find the gift, then are masked: they are not stored. 3 per client network and 10 minutes | `notice-form`, `notice-location`, `notice-explanation`, `notice-received` |
+| `GET /signaler?lang=`, `POST /signaler` | Notice form (DSA art. 16), no account needed. A gift code or gift id anywhere in the text finds the gift; codes are then masked and not stored. 3 per client network and 10 minutes, 10 a day; when too many wait, the page gives the contact address instead | `notice-form`, `notice-location`, `notice-explanation`, `notice-received` |
 | `GET /aide` | Help page: the three ways to get the book, per device; the contact point when `EBC_CONTACT_EMAIL` is set | `help`, `contact-point` |
 | `GET /k/{code}` (`/K/` too; optional `?device=`) | The gift page: title, author, giver, message, the primary action for this device, the device chooser, how many times the gift was already claimed, until when it is valid | `gift-title`, `gift-author`, `gift-from`, `gift-message`, `primary-action`, `other-ways`, `device-chooser` (links `device-kobo`, `device-kindle`, `device-pocketbook`, `device-tolino`, `device-phone`, `device-computer`), `claim-count`, `valid-until`, `privacy-link`; instead of the actions `suspended` or `partner-unavailable`; above them `partner-failing` |
 | `POST /k/{code}/download` | `partner_file` only. Asks the partner for a download link (§4.5), mints a download session and 303-redirects to `/d/{session}/{file-name}`. When the partner gives no usable link: `502`, the gift page naming the partner and its customer service, **no claim counted**. After 10 failures of one gift in 10 minutes: `429`, the partner is not asked | form id `download-form`, button id `download` |
 | `GET\|HEAD /d/{session}/{file-name}` | `partner_file`: `303 See Other` to the partner's link (the one obtained at the claim while it has ≥ 10 s left, else **one** fresh one; the core never relays the bytes); `410` page beyond two links; `502` page when the partner gives none. `reseller_licence`: the licence file — `Content-Type` per format, `Content-Disposition: attachment` with ASCII fallback + `filename*`, `Content-Length`, `Accept-Ranges`, `Range` | — |
-| `POST /k/{code}/pair` | From a phone: creates a pair code and shows it with the e-reader instructions and its expiry time | `pair-code`, `pair-url`, `pair-expires` |
+| `POST /k/{code}/pair` | From a phone: creates a pair code and shows it with the e-reader instructions and its expiry time. Pressed again within a minute: the same code. 30 presses per gift and 120 per client network in 10 minutes (`429`), `redeem` included | `pair-code`, `pair-url`, `pair-expires` |
 | `GET /e` | On the e-reader: form asking for the pair code | `pair-form`, `pair-input` (name `p`), `pair-submit` |
 | `POST /e` | Validates the pair code, mints a session (as `download`) and 303-redirects to `/d/{session}/{file-name}`. Wrong codes count against a per-client **and a global** failure budget (`429` + `Retry-After`); while the global budget is spent no pair code is looked up (`429` for everybody) | — |
 | `POST /k/{code}/send` | `partner_file`, when the partner may use it (`send_to_device`, §6.1) and the gift does not exclude it: sends the file to a device address (`device_email`), e.g. Send-to-Kindle; allowed domains are configured. The core obtains a link (§4.5), downloads the file **into memory only** (at most `EBC_SEND_MAX_MB`, default 50 MB — Send to Kindle's own limit; the announced size and SHA-256 are checked) and attaches it; nothing is written to disk. Too large: `502` "download it instead"; partner failure: `502`; neither counts a claim. Limits per 24 hours: 3 per gift, 5 per device address, 20 per client network, 200 per partner, 1 000 in all (`429`); 2 files at a time (`503`) | form id `send-form`, input id `device-email`, result id `send-result` |
-| `POST /k/{code}/redeem` | `reseller_redirect`: 303 to the partner URL with signed parameters (§4.3). `reseller_licence`: 303 to a download session serving the licence file | button id `redeem` |
+| `POST /k/{code}/redeem` | `reseller_redirect`: 303 to the partner URL with signed parameters (§4.3); pressed again within a minute it is the same claim. `reseller_licence`: 303 to a download session serving the licence file | button id `redeem` |
 | `GET /o/{session}/catalog.xml` | OPDS 1.2 acquisition feed containing the one publication. The acquisition link is the core's session URL `/d/{session}/{file-name}` (which redirects to the partner's link); `length` only when the partner announced the size | — |
 | `GET /o/{session}/catalog.json` | OPDS 2.0 feed, same acquisition link | — |
 | `GET /healthz` | `200 ok`; `503` while data cannot be stored | — |
+| `GET /robots.txt`, `GET /.well-known/tdmrep.json` | no robots; text and data mining reserved, as the header `tdm-reservation: 1` of every answer says | — |
 
 Status codes on `/k/{code}`: `200`; `400` malformed code (bad check symbol — the page says it
 looks like a typo and **does not** count as an attempt); `404` well-formed but unknown (counts
@@ -114,7 +126,7 @@ For `reseller_redirect` gifts the primary action on every class is "add to my {s
   pretend otherwise: browsers of e-readers give no reliable identity.
 - **Reissue**: the partner can replace the code (lost card, or a code used up by strangers), at
   most 5 times. The old code answers `410`, every session and pair code opened with it ends, and
-  the new code has all its claims.
+  the new code has all its claims. A claim under way — the partner is preparing the link — ends too.
 - **Validity**: none by default. `valid_days` or `expires_at` at creation sets one; it is printed
   on the card and shown on the page; afterwards the code answers `410` and the status is
   `expired`.
@@ -132,14 +144,16 @@ For `reseller_redirect` gifts the primary action on every class is "add to my {s
 | Names and message | 12 months after the first claim; 24 months after the creation if never claimed; at once on `cancel` or `forget` | `EBC_RETENTION_AFTER_CLAIM_DAYS`, `EBC_RETENTION_UNCLAIMED_DAYS` |
 | Card PDF uploaded for a print order (code, names, message) | when the printer accepts the order; 30 days after the upload otherwise | `EBC_RETENTION_CARD_PDF_DAYS` |
 | Cover image | 30 days after cancellation or expiry; at once on `cancel` or withdrawal | `EBC_RETENTION_DAYS` |
-| Order reference | 24 months after the gift can no longer be claimed; the gift still answers by its id | `EBC_RETENTION_ORDER_REF_DAYS` |
+| Order reference | 24 months after the gift can no longer be claimed, and never before the end of its validity (`valid_days`, `expires_at`; five years after the creation for a gift without one). At a cancellation only the 24 months count. The gift still answers by its id | `EBC_RETENTION_ORDER_REF_DAYS` |
+| The rest of the record (id, title, dates, hashes; no name) | six years after the gift can no longer be claimed, not before the order reference. Its code is then an unknown one. A gift that can be claimed for ever is kept for ever | `EBC_RETENTION_LOG_DAYS` |
+| Event log | six years, by whole monthly files; what remains still verifies | `EBC_RETENTION_LOG_DAYS` |
 | Device addresses (Send to Kindle), postal addresses (print orders) | never stored | — |
 | Client addresses | in memory only, as networks, for the rate limits | — |
 | Notices | 12 months | — |
 
 The gift keeps working without the names. A background task deletes every minute, visited or
-not; pages stop showing expired names at once. After a clock jump or a stop of more than two
-days, deletions wait 7 days: they cannot be undone, a wrong clock can.
+not; pages stop showing expired names at once. After a clock jump of more than two days (or more than an
+hour back), also across a restart, deletions wait 7 days: they cannot be undone, a wrong clock can.
 
 ## 3. Standalone mode: a shelf service, registered as a partner
 
@@ -248,6 +262,7 @@ X-EBC-Key:       <key id>
 X-EBC-Timestamp: <unix seconds, decimal>
 X-EBC-Nonce:     <16 to 64 characters of A-Z a-z 0-9 - _, new for every request>
 X-EBC-Signature: hmac-sha256=<hex HMAC-SHA-256(key(purpose), text)>
+X-EBC-Content-SHA256: <hex SHA-256 of the body, lower case>
 ```
 
 where `text` is ten lines joined by a line feed, without one at the end:
@@ -269,6 +284,11 @@ For a partner's request the purpose is `partner-request` and the host is that of
 public URL. The timestamp may differ from the server's clock by 300 s (keep yours on NTP). None of
 the lines can contain a line break, so no two requests share a text.
 
+`X-EBC-Content-SHA256` repeats the eighth line. It is **required** on requests to the core (without a body
+too: the hash of nothing, `e3b0c442…b855`): the core checks the signature before it reads the body, and the
+body against the hash afterwards. The core sends it as well; a receiver that hashes the body itself may
+ignore it.
+
 **Ed25519 instead of the secret.** A partner may register a public key (`ebc-server genkey ed25519`:
 the private half `ebc_ed_…` stays with the partner). Its requests are then signed over the same text
 with `X-EBC-Signature: ed25519=<128 hex>` and `X-EBC-Key` = the first 16 hex digits of
@@ -281,7 +301,7 @@ sends (redirects, link requests, webhooks) stays signed with the shared secret.
 **Single use.** A nonce is good for one request. The very same `POST` or `PUT` again — an exact retry,
 or a replay by whoever captured it — gets the first answer, success or error, with
 `Idempotent-Replayed: true`, and never acts twice. The same nonce with anything else, and a repeated
-`GET`, is `401 replayed`. To retry, sign again with a new nonce.
+`GET` or `HEAD`, is `401 replayed`. To retry, sign again with a new nonce.
 
 `Idempotency-Key` (optional, recommended on creation) covers retries signed anew: the same key with
 the same body returns the original *successful* answer; with a different body,
@@ -290,15 +310,14 @@ the same body returns the original *successful* answer; with a different body,
 | Answer | When |
 |---|---|
 | `401 malformed_signature` | a header is missing or not of the shape above |
-| `401 bad_signature` | wrong signature, unknown key id, unknown partner |
+| `401 bad_signature` | wrong signature, unknown key id, unknown partner, or a body that is not the one announced |
 | `401 wrong_signature_type` | this partner registered an Ed25519 key, or did not |
 | `401 stale_timestamp` | more than 300 s from the server clock |
 | `401 replayed` | the nonce was used |
-| `429 rate_limited` | 30 failed authentications from this network in 10 minutes |
+| `429 rate_limited` | 30 failed authentications from this network in 10 minutes, and this one failed too: a genuine request is answered whatever its neighbours do |
 | `429 quota_exceeded` | a quota of §6.1, named in `error.quota` |
-| `503 server_busy`, `503 storage_unavailable` | with `Retry-After`; nothing was changed |
-
-Everything that can be refused without the body is refused before it is read.
+| `408 request_timeout` | the body stalls 30 s, or arrives at less than 4 kB/s on average after 20 s |
+| `503 server_busy`, `503 storage_unavailable` | with `Retry-After`; nothing was changed. Bodies over 64 KiB share a budget, of which one partner gets half |
 
 **Rotating a secret** takes three steps, each in any order between the two sides, without a moment of
 failure: (1) both add the new secret as the *second accepted* one (`previous_secret` at the core, the
@@ -328,7 +347,7 @@ core → partner.
 |---|---|
 | `{"type": "reseller_redirect", "url": "https://…"}` | The store adds the book to the recipient's account (§4.3) |
 | `{"type": "partner_file", "format": "epub" \| "pdf", "url": "https://…"}` | The partner serves the file; `url` is its signed file endpoint (§4.5). Off unless `partner_file = true` for the partner (`422 delivery_not_enabled`) |
-| `{"type": "reseller_licence", "format": "lcpl" \| "acsm", "url": "https://…"}` | The store issues a licence file, fetched as §4.5 says and served through a session |
+| `{"type": "reseller_licence", "format": "lcpl" \| "acsm", "url": "https://…"}` | The store issues a licence file, fetched as §4.5 says and served through a session. Off unless `reseller_licence = true` for the partner (`422 delivery_not_enabled`) |
 
 Every `url` must be an `https` URL on one of the partner's `redirect_hosts`
 (`422 redirect_host_not_allowed`); an unknown `format` is `422 invalid_delivery`. Everything but `book`
@@ -351,8 +370,9 @@ Refusals of a creation besides malformed bodies: `403 new_gifts_stopped` (§6.1)
 
 `PUT /api/partner/v1/gifts/{id}/cover` — body: the cover image the partner is entitled to
 print (JPEG/PNG/WebP, ≤ 20 MB); optional signed query `cover_rights=…&cover_credit=…`. The server
-never fetches third-party URLs itself. `409 cover_withdrawn` when the cover of this ISBN was withdrawn
-(§4.9).
+never fetches third-party URLs itself. Without a declared basis the image is neither printed nor shown to
+e-readers as a thumbnail. `409 cover_withdrawn` when the cover of this ISBN, or of this gift, was withdrawn,
+by the partner (§4.9) or by the operator.
 
 `GET /api/partner/v1/gifts/{id}/card.pdf?format=poche|a6|digest|a5&profile=pro|home-a4|home-letter`
 → the print-ready card rendered server-side with the same library the browser uses. `pro`
@@ -373,7 +393,8 @@ the codes are the `CardWarning::code` values of `ebc-card`, e.g.:
 
 `GET /api/partner/v1/gifts/{id}` → the gift's line, the same as in the list (§4.8): `id`,
 `order_ref`, `isbn13`, `publisher`, `delivery`, `status`
-(`created|redeemed|exhausted|fulfilled|cancelled|expired`), `suspended`, `created_at`, `expires_at`,
+(`created|redeemed|exhausted|fulfilled|cancelled|expired`), `suspended`, `suspended_by` (`partner`,
+`operator`, `block` or null: `resume` lifts the first only), `created_at`, `expires_at`,
 `redeemed_at` (first claim), `last_claim_at`, `downloads` (claims so far, all codes together),
 `max_claims`, `claims_left`, `reissues`, `cancelled_at`, `personal_data_deleted_at`, `cover_credit`,
 and `price_cents`, `currency`, `territory` when given. Never a name, a message or a code.
@@ -386,7 +407,7 @@ and `price_cents`, `currency`, `territory` when given. Never a name, a message o
 | `forget` | deletes the giver's name, the recipient's name and the message without touching the gift (a person objects or asks for erasure, GDPR arts 17 and 21) |
 
 `GET /api/partner/v1/gifts/{id}/code` → `{"code", "code_display", "claim_url"}` again, for a partner
-that lost it or does not store it.
+that lost it or does not store it. Each reading of a code or a card is a line in the event log.
 `POST /api/partner/v1/lookup` `{"code": "what somebody typed or pasted"}` → the line of **your** gift
 with this code, or `404`; 30 unknown codes per 10 minutes (`429`).
 
@@ -567,13 +588,14 @@ printer accepted the order.
 
 `crates/ebc-partner/tests/vectors.txt`; `php ebc-partner.php --check` and `node ebc-partner.mjs --check`
 verify an implementation against them. Secret
-`ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01` (published: never use it), partner
+`ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01` (published: the services refuse it), partner
 `septante`, `POST https://ebk.example/api/partner/v1/gifts`, body `{"order_ref":"ORD-1"}`, timestamp
 `1800000000`, nonce `3f2a9c5e7b1d4860a1b2c3d4e5f60718`:
 
 ```
-X-EBC-Key:       e8e9248f1224b094
-X-EBC-Signature: hmac-sha256=bfd3eb652a49f9581aa0aa8a698316c9f8c77c09933ff42aa1c1ffe51a3a3406
+X-EBC-Key:            e8e9248f1224b094
+X-EBC-Signature:      hmac-sha256=bfd3eb652a49f9581aa0aa8a698316c9f8c77c09933ff42aa1c1ffe51a3a3406
+X-EBC-Content-SHA256: 7b908a31d0fa01185e755aa7cf88c5c222855394c3cb1e1dc7299064a5fbc7a3
 ```
 
 The redirect of gift `g_1`, order `ORD-1`, at the same time to `https://store.example/activer`:
@@ -590,12 +612,17 @@ https://store.example/activer?ebc_gift=g_1&ebc_order=ORD-1&ebc_ts=1800000000&ebc
 `print_copies` and `cancelled_after_claim`.
 
 `GET /api/partner/v1/gifts.csv?since=&until=` → the same lines as one CSV file (UTF-8, times in Unix seconds;
-a text that a spreadsheet would take for a formula is prefixed with `'`).
+a `'` stands before every sign that a spreadsheet would take for the beginning of a formula, also where a
+French Excel cuts a field at its semicolons).
+
+**For a publisher**: `isbn_prefix=978-2-07` (or a whole ISBN) on either request gives the lines of these books
+only, without `order_ref`, `print_copies` and `personal_data_deleted_at`: an extract to hand over as it is.
 
 This is the material of a statement to a publisher, not a statement of account: the core knows that a gift was
 created, claimed and cancelled, and when; it does not know that anybody paid, and echoes prices as given.
 `log_head` is the end of the event log at that moment: whoever keeps it can later tell whether the log was
-rewritten before that point.
+rewritten before that point: the operator gives it `ebc-server log-for <partner>`, in which its own lines are
+whole and of the others only the place in the chain is shown.
 
 **Taking the gifts over.** The export and **the codes you received at creation** are all it takes to serve your
 cards yourself (`id`, `order_ref`, `isbn13`, `status`, claims used). The core's hashes of the codes would be of
@@ -612,7 +639,8 @@ Then ask for `successor_url` to be set (§6.1): scanned and typed codes of your 
 | `POST /api/partner/v1/cover-withdrawals` `{"isbn": "978…"}` | the cover of the ISBN may no longer be printed: stored images and uploaded card PDFs of its gifts are deleted at once, cards rendered from now on are typographic, new uploads are refused. Cards already printed are not affected. `"lift": true` ends it |
 
 A gift created without an ISBN cannot be matched: always send the ISBN when the book has one. The operator
-has its own list for all partners (`EBC_BLOCKLIST`).
+has its own list for all partners (`EBC_BLOCKLIST`), and can suspend one gift or withdraw a cover by itself
+(`crates/ebc-server/README.md`, "Operator commands"); `status` then says `suspended_by: "operator"`.
 
 ## 5. Print provider interface (what the fictional printer implements)
 
@@ -626,8 +654,9 @@ has its own list for all partners (`EBC_BLOCKLIST`).
 ## 6. Configuration (server)
 
 Outside `EBC_DEV_MODE=1` the server refuses to start with a public URL, a webhook, a printer or a
-successor that is not `https` on a public host, with a missing, short, regular or published secret, and
-with a partners file that has an unknown member. `NAME_FILE` may replace `NAME` for `EBC_CODE_SECRET`,
+successor that is not `https` on a public host, with a missing, short, regular or published secret (the
+ones of §4.7 included), with one secret used twice, and with a partners file that has an unknown member.
+`NAME_FILE` may replace `NAME` (not both) for `EBC_CODE_SECRET`,
 `EBC_CODE_SECRET_PREVIOUS` and `EBC_SMTP_URL` (the content of a file).
 
 | Variable | Default | Meaning |
@@ -639,7 +668,7 @@ with a partners file that has an unknown member. `NAME_FILE` may replace `NAME` 
 | `EBC_CODE_SECRET` | — | HMAC key of the gift codes, from `ebc-server genkey`. Required outside development. Losing it kills every printed card |
 | `EBC_CODE_SECRET_PREVIOUS` | — | the outgoing key: codes issued under it keep working |
 | `EBC_PARTNERS` | — | path to the partners file (§6.1) |
-| `EBC_BLOCKLIST` | — | path to the operator's list of blocked ISBNs and prefixes, for all partners: one per line, `978-2-07*` for a prefix, `urgent` after it to suspend existing gifts; read again every minute |
+| `EBC_BLOCKLIST` | — | path to the operator's list of blocked ISBNs and prefixes, for all partners: one per line, `978-2-07*` for a prefix, `urgent` after it to suspend existing gifts and end their open sessions; read again every minute, changes are noted in the event log |
 | `EBC_OPERATOR` | — | who operates the service (name, address, registration), shown on `/conditions` |
 | `EBC_CONTACT_EMAIL` | — | single point of contact (DSA arts 11–12), on every page; receives a word when a notice arrives |
 | `EBC_SMTP_URL` | — | `smtps://user:pass@host`, `smtp://host:port?tls=required`, or plain `smtp://` for a local relay; unset disables send-to-device and the mails about notices |
@@ -658,13 +687,15 @@ with a partners file that has an unknown member. `NAME_FILE` may replace `NAME` 
 | `EBC_RETENTION_CARD_PDF_DAYS` | `30` | an uploaded card PDF for which no order was accepted |
 | `EBC_RETENTION_DAYS` | `30` | a cancelled or expired gift is anonymised this many days later (names, message, cover and card files removed; id, status, dates and the code hash stay so that the code still answers `410`) |
 | `EBC_RETENTION_ORDER_REF_DAYS` | `730` | the order reference, once the gift can no longer be claimed |
-| `EBC_MAX_INFLIGHT_BODY_MB` | `256` | request-body bytes held by all requests together (never less than one largest body, 64 MiB); beyond, `503 server_busy` |
+| `EBC_RETENTION_LOG_DAYS` | `2190` | lines of the event log, and records of gifts that can no longer be claimed |
+| `EBC_ACCESS_LOG_DAYS` | `0` | how long the reverse proxy keeps its log with IP addresses; when set, the privacy page says so. It keeps nothing itself |
+| `EBC_MAX_INFLIGHT_BODY_MB` | `256` | bytes of request bodies over 64 KiB held by all verified requests together (never less than one largest body, 64 MiB); one partner gets half; beyond, `503 server_busy` |
 | `EBC_HEADER_TIMEOUT_SECS` | `30` | time to send the request line and headers (also closes idle keep-alive connections) |
 | `EBC_REQUEST_TIMEOUT_SECS` | `300` | time until the response starts, body upload included (`408`) |
 | `EBC_BODY_IDLE_TIMEOUT_SECS` | `30` | longest pause inside a request body (`408`) |
 | `EBC_MAX_CONNECTIONS` | `1024` | connections served at once; more wait in the listen backlog |
 | `EBC_WEB_DIR` | — | directory of the static web app, served at `/app/` (`.wasm` as `application/wasm`) |
-| `EBC_TRUST_PROXY` | `0` | `1` behind a reverse proxy, **required** there: honour the last `X-Forwarded-For` entry. The server logs an error when it sees a proxy and this is not set |
+| `EBC_TRUST_PROXY` | `0` | `1` behind a reverse proxy, **required** there: honour the last `X-Forwarded-For` entry, written `address`, `address:port` or `[IPv6]:port`. `forwarded`: the same with the `Forwarded` header (RFC 7239), for a proxy that writes that one and not the other. The server logs an error when it sees a proxy and this is not set, or cannot read the header |
 
 ### 6.1 Partners file
 
@@ -680,12 +711,15 @@ One `[[partners]]` table per store or shelf; read at start-up (a change needs a 
 | `webhook_url` | — | where events are posted |
 | `redirect_hosts` | `[]` | hosts of delivery URLs and download links; port 443 unless one is given |
 | `customer_contact` | — | the partner's customer service (e-mail, telephone or URL): shown when it does not deliver, on suspended gifts and on `/confidentialite` |
+| `postal_address`, `data_protection_officer` | — | the partner's address and, if it has one, its officer's contact: shown on `/confidentialite` (GDPR art. 14) |
 | `partner_file` | `false` | may create gifts whose file goes to whoever holds the card. Asked at creation; existing gifts keep working |
+| `reseller_licence` | `false` | may create gifts that hand over a licence file |
 | `send_to_device` | `false` | recipients may have its files mailed to a reading device |
 | `max_claims` | `5` | claims per code by default, and the most a gift may ask for (1–10) |
 | `new_gifts` | `true` | `false`: no new gift (`403 new_gifts_stopped`), existing ones keep working — end of a contract, unpaid invoice |
 | `unavailable` | `false` | `true`: the partner cannot deliver. Its gift pages say so and give its customer service; it is not asked and no claim is counted. The page also says so by itself after 3 failures in a row within the hour |
 | `successor_url` | — | an `https` URL on one of the `redirect_hosts`: gift pages and typed codes of this partner's gifts redirect there, with the code in `ebc_code`. Suspended, cancelled and expired gifts do not |
+| `requests_per_minute` | `600` | signed requests answered |
 | `gifts_per_day` | `2000` | |
 | `print_orders_per_day`, `print_copies_per_day`, `print_copies_per_order` | `50`, `100`, `10` | |
 | `storage_mb` | `1024` | covers and card PDFs held |

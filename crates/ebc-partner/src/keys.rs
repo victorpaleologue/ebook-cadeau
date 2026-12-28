@@ -57,6 +57,9 @@ pub enum KeyError {
     /// Not `ebc_pk_` followed by 64 hexadecimal digits.
     #[error("an Ed25519 public key is `ebc_pk_` followed by 64 hexadecimal digits")]
     BadPublicKey,
+    /// A point of small order: it "verifies" signatures nobody made.
+    #[error("this Ed25519 public key is not usable: signatures under it prove nothing")]
+    WeakPublicKey,
     /// Not `ebc_ed_` followed by 64 hexadecimal digits.
     #[error("an Ed25519 private key is `ebc_ed_` followed by 64 hexadecimal digits")]
     BadSigningKey,
@@ -144,15 +147,50 @@ impl Secret {
 }
 
 /// Fragments of the secrets published in this repository and of common placeholders.
-const PUBLISHED: [&str; 7] = [
+const PUBLISHED: [&str; 9] = [
     "dev-secret",
+    "demo-secret",
     "not-for-production",
     "for-tests",
     "test-secret",
+    "secret-demo",
     "changeme",
     "change-me",
     "example",
 ];
+
+/// Keys published in full, in hexadecimal: the shared secret of the test vectors
+/// (`docs/api.md` §4.7) and the seed of the sample key pair (RFC 8032, test 1). Neither is
+/// accepted as anything. `tests/published.rs` looks for others in the repository.
+const PUBLISHED_KEYS: [&str; 2] = [
+    "8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01",
+    "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+];
+
+/// Whether `text` contains a published key, whatever its prefix and case.
+fn is_published(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    PUBLISHED.iter().chain(&PUBLISHED_KEYS).any(|known| lower.contains(known))
+}
+
+/// The encodings of the eight points of small order of edwards25519, without their sign
+/// bit, the ones that are not reduced modulo the field prime included. A signature under
+/// such a key can be written without a private key, for any message.
+const SMALL_ORDER: [&str; 7] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+fn has_small_order(key: &[u8; 32]) -> bool {
+    let mut unsigned = *key;
+    unsigned[31] &= 0x7f;
+    SMALL_ORDER.contains(&hex(&unsigned).as_str())
+}
 
 fn check_secret(text: &str, policy: SecretPolicy) -> Result<(), KeyError> {
     if text.is_empty() || text.len() > 256 || !text.bytes().all(|b| b.is_ascii_graphic()) {
@@ -161,8 +199,7 @@ fn check_secret(text: &str, policy: SecretPolicy) -> Result<(), KeyError> {
     if policy == SecretPolicy::Development {
         return if text.len() < 16 { Err(KeyError::TooShort) } else { Ok(()) };
     }
-    let lower = text.to_ascii_lowercase();
-    if PUBLISHED.iter().any(|known| lower.contains(known)) {
+    if is_published(text) {
         return Err(KeyError::Published);
     }
     let body = text.strip_prefix(SECRET_PREFIX).unwrap_or(text);
@@ -246,15 +283,27 @@ impl PublicKey {
     /// Parses `ebc_pk_…`.
     ///
     /// # Errors
-    /// [`KeyError::BadPublicKey`].
+    /// [`KeyError::BadPublicKey`]; [`KeyError::WeakPublicKey`] for a point of small order;
+    /// [`KeyError::Published`] when the private half is published in this repository.
     pub fn parse(text: &str) -> Result<Self, KeyError> {
-        text.strip_prefix(PUBLIC_PREFIX)
+        let key = text
+            .strip_prefix(PUBLIC_PREFIX)
             .and_then(unhex)
             .and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
-            // The all-zero key is a point of small order: it verifies forged messages.
-            .filter(|bytes| *bytes != [0u8; 32])
-            .map(Self)
-            .ok_or(KeyError::BadPublicKey)
+            .ok_or(KeyError::BadPublicKey)?;
+        if has_small_order(&key) {
+            return Err(KeyError::WeakPublicKey);
+        }
+        let key = Self(key);
+        if key.is_published() { Err(KeyError::Published) } else { Ok(key) }
+    }
+
+    /// Whether the private half of this key is published in this repository.
+    fn is_published(&self) -> bool {
+        PUBLISHED_KEYS.iter().any(|seed| {
+            SigningKey::parse(&format!("{SIGNING_PREFIX}{seed}"))
+                .is_ok_and(|key| key.public == *self)
+        })
     }
 
     /// The text form.
@@ -319,6 +368,18 @@ impl SigningKey {
         Self::generate(&seed)
     }
 
+    /// Refuses, for production, a key published in this repository. (A regular seed, like
+    /// zeros, is refused too.)
+    ///
+    /// # Errors
+    /// [`KeyError::Published`] or [`KeyError::NotRandom`].
+    pub fn check(&self, policy: SecretPolicy) -> Result<(), KeyError> {
+        if policy == SecretPolicy::Development {
+            return Ok(());
+        }
+        check_secret(&hex(&self.seed), policy)
+    }
+
     /// The text form, to write it to a configuration file. Never log it.
     #[must_use]
     pub fn expose(&self) -> String {
@@ -346,13 +407,14 @@ impl SigningKey {
 mod tests {
     use super::*;
 
-    const HEX: &str = "8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01";
-
     #[test]
     fn production_only_takes_random_secrets() {
+        // Computed, not written down: a secret in a repository is a published one.
+        let random = hex(&hmac_sha256(b"unit test", b"a secret"));
+        let random = random.as_str();
         let production = |text: &str| Secret::parse(text, SecretPolicy::Production).map(|_| ());
-        assert_eq!(production(HEX), Ok(()));
-        assert_eq!(production(&format!("ebc_sk_{HEX}")), Ok(()));
+        assert_eq!(production(random), Ok(()));
+        assert_eq!(production(&format!("ebc_sk_{random}")), Ok(()));
         assert_eq!(production("k8Jq2+Zt/7VwYpL0sXbN3uRfGhA9cDeM5iKoWl1TzQ4="), Ok(()));
         for (weak, why) in [
             ("", KeyError::BadCharacters),
@@ -360,7 +422,7 @@ mod tests {
             ("aaaaaaaaaaaaaaaa", KeyError::TooShort),
             ("0123456789012345", KeyError::TooShort),
             ("motdepasse123456", KeyError::TooShort),
-            (&HEX[..62], KeyError::TooShort),
+            (&random[..62], KeyError::TooShort),
             (&"a".repeat(64), KeyError::NotRandom),
             (&"0123456789abcdef".repeat(4), KeyError::NotRandom),
             (&"motdepasse123456".repeat(4), KeyError::NotRandom),
@@ -368,6 +430,9 @@ mod tests {
             ("lalibrairieduboulevardvenddeslivrescadeauxdepuis", KeyError::NotRandom),
             ("dev-secret-grande-enseigne-0123456789", KeyError::Published),
             ("ebc-test-code-secret-not-for-production", KeyError::Published),
+            (PUBLISHED_KEYS[0], KeyError::Published),
+            (&format!("ebc_sk_{}", PUBLISHED_KEYS[0].to_uppercase()), KeyError::Published),
+            (PUBLISHED_KEYS[1], KeyError::Published),
         ] {
             assert_eq!(production(weak), Err(why), "{weak:?}");
         }
@@ -416,12 +481,43 @@ mod tests {
         );
         let signature = key.sign(b"");
         assert!(hex(&signature).starts_with("e5564300c360ac729086e2cc806e828a"));
-        let public = PublicKey::parse(&key.public_key().to_text()).unwrap();
+        let public = key.public_key();
+        assert_eq!(PublicKey::parse(&public.to_text()), Err(KeyError::Published));
+        assert_eq!(key.check(SecretPolicy::Production), Err(KeyError::Published));
+        assert_eq!(key.check(SecretPolicy::Development), Ok(()));
+        let own = SigningKey::generate(&hmac_sha256(b"unit test", b"a seed")).unwrap();
+        assert_eq!(PublicKey::parse(&own.public_key().to_text()), Ok(own.public_key()));
+        assert_eq!(own.check(SecretPolicy::Production), Ok(()));
         assert!(public.verifies(b"", &signature) && !public.verifies(b"x", &signature));
-        for bad in ["", "ebc_pk_", "ebc_pk_00", &format!("ebc_pk_{}", "0".repeat(64)), seed] {
+        for bad in ["", "ebc_pk_", "ebc_pk_00", seed] {
             assert_eq!(PublicKey::parse(bad), Err(KeyError::BadPublicKey));
         }
         assert!(SigningKey::parse(seed).is_err());
+    }
+
+    /// The refused encodings are the ones that accept signatures without a private key: for
+    /// each there is a message that a signature made of public constants "signs".
+    #[test]
+    fn keys_of_small_order_are_refused_with_either_sign() {
+        for point in SMALL_ORDER {
+            let mut key = <[u8; 32]>::try_from(unhex(point).unwrap().as_slice()).unwrap();
+            for sign in [0u8, 0x80] {
+                key[31] = (key[31] & 0x7f) | sign;
+                let text = format!("ebc_pk_{}", hex(&key));
+                assert_eq!(PublicKey::parse(&text), Err(KeyError::WeakPublicKey), "{text}");
+            }
+            let unchecked =
+                PublicKey(<[u8; 32]>::try_from(unhex(point).unwrap().as_slice()).unwrap());
+            let forged = SMALL_ORDER.iter().any(|r| {
+                [0u8, 0x80].iter().any(|sign| {
+                    let mut signature = unhex(r).unwrap();
+                    signature[31] |= sign;
+                    signature.extend([0u8; 32]);
+                    (0u32..200).any(|n| unchecked.verifies(&n.to_be_bytes(), &signature))
+                })
+            });
+            assert!(forged, "{point} is not of small order");
+        }
     }
 
     #[test]

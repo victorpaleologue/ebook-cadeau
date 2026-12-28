@@ -7,6 +7,11 @@
 > **Mise à jour du même jour** : les constats sur le code (marque **[CODE]**, tableau B, parties D et E) ont été refaits
 > sur la version 0.4 du service (`docs/api.md`), après le remaniement du cœur et de l'étagère. L'analyse juridique n'a pas
 > changé. Les renvois `fichier:ligne` valent pour cette date et se décalent à chaque modification.
+>
+> **Depuis, version 0.5 (28 décembre 2026)** : sont corrigés la mention « Usage unique » (§ 8.4), la page « Vos données » et
+> sa mention sur la carte (§ 6), l'absence de terme pour la fiche et le journal, la commande de l'exploitant pour un seul
+> cadeau ou une couverture, l'interrupteur des fichiers de licence, et l'export de l'étagère. Les passages marqués
+> **[CODE]** décrivent la version 0.4 ; l'état à jour est dans [le mode d'emploi des contrats](contrats/00-LISEZ-MOI.md).
 
 ## 0. Méthode, sources et limites
 

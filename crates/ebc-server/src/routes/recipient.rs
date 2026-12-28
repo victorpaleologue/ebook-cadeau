@@ -298,6 +298,16 @@ fn gift_response(
     html(status, pages::gift(&view), form_action.as_deref())
 }
 
+/// Why a gift that is gone is gone.
+fn gone_text(locale: Locale, status: GiftStatus) -> String {
+    match status {
+        GiftStatus::Expired => t(locale, Msg::ErrorGiftExpired),
+        GiftStatus::Reissued => s(locale, S::Reissued),
+        _ => t(locale, Msg::ErrorGiftRevoked),
+    }
+    .to_owned()
+}
+
 /// The page for a claim that could not go ahead.
 fn claim_failed(
     state: &AppState,
@@ -322,17 +332,8 @@ fn claim_failed(
     let mut notices = Vec::new();
     match error {
         ClaimError::Gone(status) => {
-            let text = if *status == GiftStatus::Expired {
-                Msg::ErrorGiftExpired
-            } else {
-                Msg::ErrorGiftRevoked
-            };
-            let page = pages::message(
-                chrome,
-                t(locale, Msg::RedeemTitle),
-                &[t(locale, text).to_owned()],
-                None,
-            );
+            let title = t(locale, Msg::RedeemTitle);
+            let page = pages::message(chrome, title, &[gone_text(locale, *status)], None);
             return html(StatusCode::GONE, page, None);
         }
         // The page itself says why: the reveal date, that the limit is reached, that the
@@ -346,6 +347,7 @@ fn claim_failed(
             notices.push(unavailable_text(state, &gift, locale));
             notices.push(wait_text(locale, *seconds));
         }
+        ClaimError::TooManyPresses(seconds) => notices.push(wait_text(locale, *seconds)),
         ClaimError::NotAvailable => notices.push(s(locale, S::NotAvailable).to_owned()),
         ClaimError::TooLargeToSend => notices.push(s(locale, S::SendTooLarge).to_owned()),
         ClaimError::SendLimit => notices.push(s(locale, S::SendLimit).to_owned()),
@@ -444,7 +446,7 @@ pub(crate) async fn download(
         return claim_failed(&state, &visitor, &gift.id, &code, device, &ClaimError::NotAvailable);
     }
     let chrome = visitor.chrome(&state, gift.locale, device);
-    match state.open_session(&gift.id, chrome.device).await {
+    match state.open_session(&gift, chrome.device).await {
         Ok(ticket) if form.opds.as_deref() == Some("1") => {
             see_other(&format!("/o/{}/catalog.xml", ticket.token))
         }
@@ -470,11 +472,14 @@ pub(crate) async fn redeem(
     let outcome = match &gift.delivery {
         Delivery::ResellerRedirect { .. } => {
             let chrome = visitor.chrome(&state, gift.locale, device);
-            state.redeem_redirect(&gift, chrome.device).map(|url| url.to_string())
+            state
+                .admit_press(&gift, &visitor.client)
+                .and_then(|()| state.redeem_redirect(&gift, chrome.device))
+                .map(|url| url.to_string())
         }
         Delivery::ResellerLicence { .. } => {
             let chrome = visitor.chrome(&state, gift.locale, device);
-            state.open_session(&gift.id, chrome.device).await.map(|ticket| ticket.download_path())
+            state.open_session(&gift, chrome.device).await.map(|ticket| ticket.download_path())
         }
         Delivery::PartnerFile { .. } => Err(ClaimError::NotAvailable),
     };
@@ -497,7 +502,7 @@ pub(crate) async fn pair(
         Ok(found) => found,
         Err(page) => return *page,
     };
-    match state.create_pair(&gift) {
+    match state.admit_press(&gift, &visitor.client).and_then(|()| state.create_pair(&gift)) {
         Ok((pair, expires_at)) => {
             let chrome = visitor.chrome(&state, gift.locale, device);
             let page = pages::pair_created(
@@ -552,8 +557,8 @@ pub(crate) async fn pair_submit(
     if let Some(retry_after_secs) = state.code_limiter.global_exhausted(now) {
         return too_many(chrome, retry_after_secs, true);
     }
-    let gift_id = match state.take_pair(&code) {
-        Ok(Some(gift_id)) => gift_id,
+    let gift = match state.take_pair(&code) {
+        Ok(Some(gift)) => gift,
         Ok(None) => {
             return match state.code_limiter.record_failure(&visitor.client, now) {
                 Verdict::Blocked { retry_after_secs, .. } => {
@@ -571,23 +576,17 @@ pub(crate) async fn pair_submit(
             return html(StatusCode::INTERNAL_SERVER_ERROR, pages::pair_form(chrome, &errors));
         }
     };
-    match state.open_session(&gift_id, chrome.device).await {
+    match state.open_session(&gift, chrome.device).await {
         Ok(ticket) => see_other(&ticket.download_path()),
         Err(error) => {
             let text = match error {
                 ClaimError::StoreUnavailable
                 | ClaimError::PartnerUnavailable
-                | ClaimError::TooManyFailures(_) => match state.gift(&gift_id) {
-                    Some(gift) => unavailable_text(&state, &gift, locale),
-                    None => s(locale, S::StoreUnavailable).to_owned(),
-                },
+                | ClaimError::TooManyFailures(_) => unavailable_text(&state, &gift, locale),
                 ClaimError::Suspended => s(locale, S::Suspended).to_owned(),
                 ClaimError::Exhausted => s(locale, S::Exhausted).to_owned(),
                 ClaimError::Busy | ClaimError::Storage => s(locale, S::TryAgain).to_owned(),
-                ClaimError::Gone(GiftStatus::Expired) => {
-                    t(locale, Msg::ErrorGiftExpired).to_owned()
-                }
-                ClaimError::Gone(_) => t(locale, Msg::ErrorGiftRevoked).to_owned(),
+                ClaimError::Gone(status) => gone_text(locale, status),
                 _ => t(locale, Msg::ErrorGeneric).to_owned(),
             };
             html(error.status(), pages::pair_form(chrome, &[text]))
@@ -702,6 +701,10 @@ pub(crate) async fn send(
         now_unix: state.now(),
         message_token,
     };
+    // The mail cannot be called back: was the card stopped or replaced meanwhile?
+    if let Err(error) = state.check_pending(&claim) {
+        return fail(&error);
+    }
     let timeout = std::time::Duration::from_millis(state.config.outbound_timeout_ms.max(1));
     if let Err(error) = mail::send(outgoing, timeout).await {
         // Only the kind of failure is logged: SMTP error texts may quote the address.

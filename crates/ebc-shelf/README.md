@@ -87,23 +87,25 @@ Yours:
 - **A TLS reverse proxy** in front (the shelf speaks plain HTTP/1.1), with
   `EBC_SHELF_TRUST_PROXY=1`, slow-reader limits, and access logs **without paths**: paths
   hold sign-in, download and decision links; the shelf redacts them in its own log, the proxy
-  does not. Make it append the client's address **and port**, which the law's connection log
+  does not. Make it write the client's address **and port**, which the law's connection log
   needs behind shared addresses — nginx:
-  `proxy_set_header X-Forwarded-For "$remote_addr:$remote_port";`.
+  `proxy_set_header X-Forwarded-For "$remote_addr:$remote_port";` (`[$remote_addr]:$remote_port`
+  for IPv6 clients), Caddy: see `deploy/Caddyfile`. The core understands the same forms. With a
+  proxy that writes `Forwarded` (RFC 7239) instead, set `EBC_SHELF_TRUST_PROXY=forwarded`.
 - **At the core**: one `[[partners]]` entry with `partner_file = true` (off by default),
   `redirect_hosts = ["<shelf host>"]`, `secret`, and optionally `public_key` for the signing
   key. `max_claims` is set there.
 - **An encrypted disk** and a separate system user: the shelf writes 0600 files in 0700
-  directories, unencrypted.
+  directories, unencrypted. `deploy/` has unit files, proxy, backup and restore.
 - **Backups** of the data directory, encrypted, with a stated lifetime (a book erased here
   lives in them until they expire). After a restore, look at `/moderation`: decisions and
   cancellations made since the backup are gone from the shelf, although cancelled gifts stay
   cancelled at the core.
 - **A real SMTP relay** with TLS. Without mail nobody can sign in or be told a decision.
 - **Monitoring** of `GET /healthz` (`503` when the disk is full or read-only) and of the log
-  (`ERROR` lines: storage, clock, proxy). Periodic work runs every five minutes; it stops,
-  with an error, if the system clock jumps by more than an hour, because retention would
-  erase for good.
+  (`ERROR` lines: storage, clock, proxy, files no record names). Periodic work runs every five
+  minutes. If the clock is more than two days ahead of the last time noted, or an hour behind it
+  — also at a start — nothing is erased for good during seven days.
 - **Somebody who reads** the operator's mailbox and the contact address every working day.
 - Key rotation: put the new partner secret in `EBC_SHELF_PARTNER_PREVIOUS_SECRET` here and in
   `previous_secret` at the core, swap both, then remove the old one. Changing
@@ -113,8 +115,7 @@ Yours:
 
 Earlier versions stored the gift codes in clear, and asked for a telephone number, a date and
 a place of birth. The first start of this version removes all of them from `db.json`, masks
-the codes quoted in notices and complaints, moves the download log to its own file and deletes
-stored files no record uses. **Old backups and copies still hold these data: destroy them**,
+the codes quoted in notices and complaints and moves the download log to its own file. **Old backups and copies still hold these data: destroy them**,
 or keep them as secrets until they expire. If a copy may have leaked, reissue the gifts it
 lists.
 
@@ -130,7 +131,7 @@ lists.
 | `EBC_SHELF_NAME` | `Étagère eBook Cadeau` | name shown on every page and in mails |
 | `EBC_SHELF_MODE` | `own` | `own` or `multi`, above |
 | `EBC_SHELF_MULTI_ACKNOWLEDGE`, `EBC_SHELF_INVITED` | — | required in `multi` mode, above (addresses separated by commas or spaces) |
-| `EBC_SHELF_REVIEW_FIRST_UPLOAD` | `1` | hold for review the uploads of an account until one has been accepted, and every upload by a distributor (the operator's own excepted) |
+| `EBC_SHELF_REVIEW_FIRST_UPLOAD` | `1` | hold for review the uploads of an account until the operator has accepted one (deleting a held one, or having it refused, changes nothing), and every upload by a distributor (the operator's own excepted) |
 | `EBC_SHELF_OPERATOR_EMAIL` | — (required) | the operator's account: moderates; in `own` mode the only one. Read on every request: change it and the former operator loses the moderation pages |
 | `EBC_SHELF_SECRET` | — (required; generated in development) | key of form tokens, decision links and pseudonyms |
 | `EBC_CORE_URL` | — (required) | where the shelf connects to the core; http only on the same machine |
@@ -158,10 +159,11 @@ lists.
 | `EBC_SHELF_RATE_FAIL_PER_10MIN` | `30` | **invalid** link requests, and invalid download links, per client network; valid ones are never limited |
 | `EBC_SHELF_RETAIN_*_DAYS`, `EBC_SHELF_IDLE_FILE_DAYS`, `EBC_SHELF_INACTIVE_ACCOUNT_DAYS` | see "Retention" | |
 | `EBC_SHELF_HEADER_TIMEOUT_SECS`, `…_REQUEST_TIMEOUT_SECS`, `…_BODY_IDLE_TIMEOUT_SECS`, `…_MAX_CONNECTIONS` | `30`, `300`, `30`, `1024` | |
-| `EBC_SHELF_TRUST_PROXY` | `0` | identify clients by the last `X-Forwarded-For` entry. **Required behind a proxy**: without it all visitors are one client |
+| `EBC_SHELF_TRUST_PROXY` | `0` | `1`: identify clients by the last `X-Forwarded-For` entry; `forwarded`: by the last `Forwarded` one. **Required behind a proxy**: without it all visitors are one client |
 
 The five variables that hold secrets (`EBC_SHELF_SECRET`, the three `EBC_SHELF_PARTNER_…` keys
-and `EBC_SMTP_URL`) can be read from a file: `<NAME>_FILE=/path`.
+and `EBC_SMTP_URL`) can be read from a file: `<NAME>_FILE=/path` (not both; an empty file is an
+error).
 
 ## What it does
 
@@ -175,7 +177,8 @@ page that shows the code (the code is in the URL fragment, which browsers do not
 
 Consequences to know: whoever is signed in to the account can still see the codes of its
 active gifts, and the core can always compute them. Names and message go to the core and are
-then deleted here, except the recipient's name, kept to tell the cards apart.
+then deleted here, except the recipient's name, kept to tell the cards apart. "Erase the names
+and the message" on a gift deletes them here and at the core, and the gift keeps working.
 
 ### Uploads
 
@@ -222,7 +225,8 @@ e-mail address gets past it; only review and notices catch that. The mails and t
 4. **Complaint**. Each affected owner gets a statement of reasons with a link of their own that
    works **without signing in**, also after a suspension, a ban or a closed account. The time
    runs from the sending of that mail. A complaint that succeeds brings back the book and its
-   cards, lifts the blocks and the sanction.
+   cards, lifts the blocks and the sanction. A book that was still held for review when it was
+   removed is held again.
 5. **End**. When nobody can contest any more (time over, or complaint dismissed), the file is
    erased and the cards are cancelled at the core. The operator can choose to erase at once,
    for content that must not be kept.
@@ -254,13 +258,14 @@ No page needs JavaScript; every form is plain HTML. French by default; `?lang=en
 | `GET /` | what the shelf is (no catalogue, no search), the purchased-book warning (`intro`, `not-purchases`) |
 | `GET\|POST /connexion`, `/connexion/{token}` | sign-in by e-mail link (`signin-form`, `email`, `link-sent`, `confirm-signin`). A `GET` never uses a link up. The forms carry a token bound to a cookie of their own. `own` mode: another address gets `403`; `multi` mode: the same answer for everybody |
 | `POST /deconnexion` | sign out |
-| `GET /compte`, `POST /compte/fermer` | account, books, decisions, storage; close (not the operator's: `operator-account`) |
+| `GET /compte`, `POST /compte/fermer`, `GET /compte/donnees.json` | account, books, decisions, storage; close (not the operator's: `operator-account`); everything the shelf holds about the account and its gifts, as JSON (`export-link`) |
 | `GET\|POST /compte/identite` | identification: person or organisation, name, who acts for it, postal address |
 | `GET\|POST /compte/decisions/{notice}`, `GET\|POST /decisions/{notice}/{account}/{key}` | a decision and the complaint (`appeal-form`, `appeal-status`), signed in or from the mail |
 | `GET /livres/nouveau`, `POST /livres` | the upload gate (multipart: `file`, `title`, `author`, `isbn`, `language`, `basis`, `death_year`, `licence`, `licensor`, `declared`, `mark`, `csrf`). A refusal answers the form with `error` and the header `X-EBC-Refusal: <code>` |
 | `GET /livres/{id}` | the book (`book-status` with `data-state` `live`/`review`/`removed`, `review-status`, `review-form` for the operator, `gifts`, `gift-form`, `mark-form`, `delete-form`). **No code** |
 | `POST /livres/{id}/cadeaux` | makes 1–50 gifts and answers `200` with the codes (`issued`, `code-{id}`, `claim-{id}`, `card-home-{id}`, `card-pro-{id}`, `designer-{id}`, `back-to-book`) |
 | `POST /cadeaux/{id}/code`, `…/nouveau-code`, `…/reessayer` | shows the code, a new code (lost card), a creation the core did not confirm: the same page |
+| `POST /cadeaux/{id}/oublier` | erases the names and the message of a gift, which keeps working |
 | `POST /cadeaux/{id}/annuler`, `POST /livres/{id}/supprimer`, `POST /livres/{id}/exemplaires` | cancel, delete the book, choose the mark |
 | `GET /cadeaux/{id}/carte.pdf?profile=home-a4\|home-letter\|pro&format=poche\|a6\|digest\|a5` | the card, streamed from the core (warnings in `X-EBC-Card-Warnings`) |
 | `GET\|POST /signaler` | the notice form (`notice-form`; `notice-id`) |
@@ -268,7 +273,7 @@ No page needs JavaScript; every form is plain HTML. French by default; `?lang=en
 | `GET /conditions`, `/mentions-legales`, `/contact` | terms, legal notice, point of contact — **drafts** |
 | `GET /api/ebc/link?ebc_gift&ebc_order&ebc_claim` | the core's link request, signed in its headers (`ebc-partner`), ±60 s, valid once |
 | `GET\|HEAD /f/{token}/{name}` | the download link |
-| `GET /healthz`, `GET /static/shelf.css` | — |
+| `GET /healthz`, `GET /robots.txt`, `GET /.well-known/tdmrep.json`, `GET /static/shelf.css` | — |
 
 The link endpoint answers `200` with `download_url`, `file_name`, `media_type`, `size_bytes`,
 `sha256` (of the bytes delivered) and `expires_at`, or: `400 malformed_signature`,
@@ -296,7 +301,7 @@ The link endpoint answers `200` with `download_url`, `file_name`, `media_type`, 
 |---|---|---|---|
 | Sign-in links, sessions | until they expire | — | `EBC_SHELF_LOGIN_TTL_MIN`, `EBC_SHELF_SESSION_DAYS` |
 | Identity and e-mail | while the account exists, then five years | décret 2021-1362, art. 2 | `EBC_SHELF_RETAIN_IDENTITY_DAYS` (1 826) |
-| An account without a sign-in | closed after two years, warned a month before, unless one of its cards can still be used | our choice, so that "the end of the contract" comes one day | `EBC_SHELF_INACTIVE_ACCOUNT_DAYS` (730) |
+| An account without a sign-in | closed after two years, warned a month before, unless one of its cards can still be used (the core is asked once a day which are used up or expired) | our choice, so that "the end of the contract" comes one day | `EBC_SHELF_INACTIVE_ACCOUNT_DAYS` (730) |
 | IP address, port, protocol of content operations | one year | décret 2021-1362, art. 5 | `EBC_SHELF_RETAIN_CONNECTION_DAYS` (365) |
 | Those operations without the connection; rights declarations after the file is erased | five years | our choice: limitation period, Code civil art. 2224 | `EBC_SHELF_RETAIN_DECLARATION_DAYS` (1 826) |
 | Notices, decisions, complaints | five years | our choice, same reason | `EBC_SHELF_RETAIN_NOTICE_DAYS` (1 826) |
@@ -326,8 +331,13 @@ The link endpoint answers `200` with `download_url`, `file_name`, `media_type`, 
 
 `db.json` (one snapshot, written to a new file, flushed, then renamed over the old one, so a
 crash or a power cut leaves the old or the new one), `deliveries.jsonl` (the download log,
-appended), `files/<sha256>` (books, and marked copies while a link to them lives),
-`shelf.lock`, `health`. A change that cannot be written is refused as a whole.
+appended), `files/<sha256>` (books), `copies/` (marked copies while a link to them lives; emptied at
+each start), `shelf.lock`, `health`. A change that cannot be written is refused as a whole.
+
+**A start deletes no book.** Files that no record names are left where they are, with an `ERROR` in the log:
+they are what an older `db.json` put in place by mistake, or restored, makes of newer books. Put the right
+`db.json` back. If the present one is right (an upload cut off by a crash leaves such a file too), stop the
+shelf and run `ebc-shelf orphans` to list them, `ebc-shelf delete-orphans` to delete them for good.
 
 ## Security notes
 
@@ -359,8 +369,8 @@ appended), `files/<sha256>` (books, and marked copies while a link to them lives
 - After an outage longer than 24 hours at the very moment a gift was created, the core may
   have forgotten the request's key: a cancelled gift could then remain there, unused, until
   the core's own retention removes its names.
-- No export for the rights holder yet beyond the pages (the core has
-  `GET /api/partner/v1/gifts.csv` for the whole shelf). No print orders. No webhooks.
+- The account's export says how often the shelf delivered each gift, not what the core knows
+  (`GET /api/partner/v1/gifts.csv` gives that for the whole shelf). No print orders. No webhooks.
 - Strings (`src/text.rs`, seven languages) are **not reviewed by native speakers**; legal
   wording is **not reviewed by counsel**.
 

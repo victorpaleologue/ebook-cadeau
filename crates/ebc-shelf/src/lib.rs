@@ -62,5 +62,5 @@ pub use mail::{Mailer, MemoryMailer, OutgoingMail, SmtpMailer};
 pub use routes::app;
 pub use serve::serve;
 pub use service::{DECLARATION_VERSION, LICENCES};
-pub use state::{AppState, AppStateBuilder, Inner, ShelfError};
+pub use state::{AppState, AppStateBuilder, Inner, ShelfError, orphans};
 pub use store::{Db, FileStore, MemoryStore, Store, StoreError};

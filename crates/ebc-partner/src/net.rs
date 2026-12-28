@@ -1,7 +1,7 @@
 //! Which URLs a service of the protocol may talk to: https with a public host, and — once
 //! the name is resolved — only public unicast addresses.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use url::{Host, Url};
 
@@ -153,10 +153,107 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     }
 }
 
+/// The header in which a trusted reverse proxy says who the client is. The operator chooses
+/// one: a header the proxy does not write is the client's own word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProxyHeader {
+    /// `X-Forwarded-For` (Caddy, nginx, Traefik, most others).
+    #[default]
+    XForwardedFor,
+    /// `Forwarded` (RFC 7239).
+    Forwarded,
+}
+
+impl ProxyHeader {
+    /// The header's name, in lower case.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::XForwardedFor => "x-forwarded-for",
+            Self::Forwarded => "forwarded",
+        }
+    }
+
+    /// The client of the **last** entry of the header's last line, the one the proxy
+    /// appended (earlier ones are whatever the client sent), with its port when it is
+    /// given: `203.0.113.9`, `203.0.113.9:40001`, `2001:db8::1`, `[2001:db8::1]:40001`, and
+    /// for `Forwarded` the same behind `for=`, quoted or not. `None` when it cannot be read.
+    #[must_use]
+    pub fn client(self, line: &str) -> Option<(IpAddr, Option<u16>)> {
+        let entry = split_outside_quotes(line, ',').pop()?.trim();
+        let node = match self {
+            Self::XForwardedFor => entry,
+            Self::Forwarded => split_outside_quotes(entry, ';').into_iter().find_map(|pair| {
+                let (name, value) = pair.split_once('=')?;
+                name.trim().eq_ignore_ascii_case("for").then(|| value.trim())
+            })?,
+        };
+        parse_node(node.trim_matches('"'))
+    }
+}
+
+/// Splits at `separator`, but not inside double quotes. Never empty.
+fn split_outside_quotes(text: &str, separator: char) -> Vec<&str> {
+    let mut quoted = false;
+    text.split(|c| {
+        quoted ^= c == '"';
+        c == separator && !quoted
+    })
+    .collect()
+}
+
+/// An address with or without a port, IPv6 with or without brackets.
+fn parse_node(text: &str) -> Option<(IpAddr, Option<u16>)> {
+    if let Ok(ip) = text.parse::<IpAddr>() {
+        return Some((ip, None));
+    }
+    if let Ok(socket) = text.parse::<SocketAddr>() {
+        return Some((socket.ip(), Some(socket.port())));
+    }
+    let bare = text.strip_prefix('[')?.strip_suffix(']')?;
+    bare.parse::<Ipv6Addr>().ok().map(|ip| (IpAddr::V6(ip), None))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_client_is_read_from_every_common_shape_of_the_proxy_headers() {
+        let v4 = "203.0.113.9".parse::<IpAddr>().unwrap();
+        let v6 = "2001:db8::17".parse::<IpAddr>().unwrap();
+        for (line, expected) in [
+            ("203.0.113.9", Some((v4, None))),
+            ("203.0.113.9:40001", Some((v4, Some(40_001)))),
+            ("1.2.3.4, 5.6.7.8:1 , 203.0.113.9:40001", Some((v4, Some(40_001)))),
+            ("2001:db8::17", Some((v6, None))),
+            ("[2001:db8::17]", Some((v6, None))),
+            ("[2001:db8::17]:443", Some((v6, Some(443)))),
+            ("", None),
+            ("unknown", None),
+            ("203.0.113.9:port", None),
+            ("203.0.113.9, <script>", None),
+        ] {
+            assert_eq!(ProxyHeader::XForwardedFor.client(line), expected, "{line}");
+        }
+        for (line, expected) in [
+            ("for=203.0.113.9", Some((v4, None))),
+            (
+                "for=1.2.3.4, For=\"203.0.113.9:40001\";proto=https;by=10.0.0.1",
+                Some((v4, Some(40_001))),
+            ),
+            ("proto=https; for=\"[2001:db8::17]:443\"", Some((v6, Some(443)))),
+            ("for=\"a,b;for=1.2.3.4\", for=203.0.113.9", Some((v4, None))),
+            ("for=unknown", None),
+            ("for=_hidden", None),
+            ("by=203.0.113.9", None),
+            ("203.0.113.9", None),
+            ("", None),
+        ] {
+            assert_eq!(ProxyHeader::Forwarded.client(line), expected, "{line}");
+        }
+    }
 
     #[test]
     fn only_public_unicast_addresses_pass() {

@@ -1,5 +1,5 @@
 //! eBook Cadeau web service — the **core**: gift codes, cards, redemption pages for
-//! e-readers and the partner API. The HTTP contract is `docs/api.md` (v0.4); this crate
+//! e-readers and the partner API. The HTTP contract is `docs/api.md` (v0.5); this crate
 //! implements its §2 (redemption pages), §4 (partner API) and §6 (configuration).
 //!
 //! The core never stores a book. Every gift belongs to a registered partner (a store, or
@@ -25,6 +25,7 @@
 //! * [`audit`] — the chained event log, and what it does after a restore.
 //! * [`blocklist`] — the operator's blocked ISBNs and publishers.
 //! * [`codes`] — how codes and tokens are minted and hashed.
+//! * [`operator`] — what the operator can do by hand while the service runs.
 //! * [`outbound`] — every HTTP request the service makes, and where it may go.
 //! * [`rate`] — per-client and global budgets for unknown codes.
 //! * [`device`] — device classes from `User-Agent` (a hint; pages carry a chooser).
@@ -60,6 +61,7 @@ mod files;
 mod legal;
 mod mail;
 pub mod names;
+pub mod operator;
 pub mod outbound;
 mod pages;
 pub mod rate;

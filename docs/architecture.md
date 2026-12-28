@@ -442,7 +442,7 @@ image is allowed or available.
 
 Specified in their own briefs once the libraries exist. The server's redemption and
 delivery design follows `docs/research/05-ereader-distribution-ux.md`; its HTTP contract
-is `docs/api.md` (v0.4), on the partner protocol of `crates/ebc-partner`.
+is `docs/api.md` (v0.5), on the partner protocol of `crates/ebc-partner`.
 
 ## 6. Testing strategy
 

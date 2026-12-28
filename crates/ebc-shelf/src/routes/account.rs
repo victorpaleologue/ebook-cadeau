@@ -2,8 +2,8 @@
 
 use axum::Form;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use ebc_partner::ct_eq;
 use serde::Deserialize;
 
@@ -52,6 +52,58 @@ pub(crate) async fn account(State(state): State<AppState>, visitor: Visitor) -> 
         (books, decisions, db.used_bytes(Some(&account.id)))
     });
     page(StatusCode::OK, pages::account(visitor.chrome(&state), account, &books, &decisions, used))
+}
+
+/// `GET /compte/donnees.json`: everything the shelf holds about the account and its gifts
+/// (GDPR arts 15 and 20), but the files, which are the holder's own, and the codes, which
+/// the shelf does not have. Notifiers' names are not the account's data.
+pub(crate) async fn export(State(state): State<AppState>, visitor: Visitor) -> Response {
+    let Some(account) = visitor.account.as_ref() else {
+        return see_other("/connexion");
+    };
+    let id = account.id.as_str();
+    let document = state.read(|db| {
+        let gifts: Vec<_> = db.gifts.iter().filter(|g| g.account_id == id).collect();
+        let decisions: Vec<_> = db
+            .notices
+            .iter()
+            .filter(|n| n.affected_accounts().contains(&id))
+            .filter_map(|n| {
+                // Who else is concerned is not this account's business.
+                let NoticeDecision::Upheld { at, statement, false_declaration, erased, .. } =
+                    &n.decision
+                else {
+                    return None;
+                };
+                Some(serde_json::json!({ "id": n.id, "received_at": n.received_at,
+                    "category": n.category, "decided_at": at, "statement": statement,
+                    "false_declaration": false_declaration, "erased_at_once": erased }))
+            })
+            .collect();
+        serde_json::json!({
+            "exported_at": state.now(),
+            "account": db.account(id),
+            "books": db.books.iter().filter(|b| b.account_id == id).collect::<Vec<_>>(),
+            "deliveries": db
+                .deliveries
+                .iter()
+                .filter(|d| gifts.iter().any(|g| g.id == d.gift_id))
+                .collect::<Vec<_>>(),
+            "gifts": gifts,
+            "operations": db
+                .content_log
+                .iter()
+                .filter(|e| e.account_id == id)
+                .collect::<Vec<_>>(),
+            "decisions": decisions,
+            "complaints": db.appeals.iter().filter(|a| a.account_id == id).collect::<Vec<_>>(),
+        })
+    });
+    let headers = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::CONTENT_DISPOSITION, "attachment; filename=\"mes-donnees.json\""),
+    ];
+    (StatusCode::OK, headers, format!("{document:#}")).into_response()
 }
 
 /// `GET /compte/identite`.

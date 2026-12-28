@@ -282,6 +282,9 @@ pub(crate) fn account(
                     }
                 }
             }
+            h2 { (chrome.t(S::ExportTitle)) }
+            p.note { (chrome.t(S::ExportHelp)) }
+            p { a id="export-link" href="/compte/donnees.json" { (chrome.t(S::ExportLink)) } }
             h2 { (chrome.t(S::CloseAccount)) }
             @if chrome.operator {
                 p.note id="operator-account" { (chrome.t(S::OperatorAccount)) }
@@ -638,6 +641,9 @@ pub(crate) fn book(
                                 }
                                 @if owner && can_publish && matches!(gift.state, GiftState::Pending { .. }) && book.is_deliverable() {
                                     (gift_button(chrome, &gift.id, "reessayer", "retry", S::Retry))
+                                }
+                                @if owner && gift.is_live() && !gift.forget_pending {
+                                    (gift_button(chrome, &gift.id, "oublier", "forget", S::ForgetGift))
                                 }
                                 @if owner && !gift.is_cancelled() {
                                     (gift_button(chrome, &gift.id, "annuler", "cancel", S::CancelGift))

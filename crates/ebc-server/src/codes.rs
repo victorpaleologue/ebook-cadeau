@@ -90,38 +90,63 @@ pub fn random_pair_code(entropy: &dyn Entropy) -> Result<PairCode, EntropyError>
     PairCode::from_random_bytes(&bytes).map_err(|e| EntropyError(e.to_string()))
 }
 
+/// Twelve symbols of the code alphabet from `at` on, in either case, with or without
+/// separators: where they end, and what they are.
+fn code_like(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let symbol = |c: char| "BCDFGHJKLMNPQRSTVWXZ".contains(c.to_ascii_uppercase());
+    let separator =
+        |c: char| matches!(c, ' ' | '-' | '.' | '_' | '\u{a0}' | '\u{2011}' | '\u{2013}');
+    let (mut end, mut letters, mut gap) = (at, String::new(), 0);
+    while letters.len() < GiftCode::LEN {
+        let c = *chars.get(end)?;
+        if symbol(c) {
+            letters.push(c.to_ascii_uppercase());
+            gap = 0;
+        } else if separator(c) && gap < 3 && !letters.is_empty() {
+            gap += 1;
+        } else {
+            return None;
+        }
+        end += 1;
+    }
+    Some((end, letters))
+}
+
+/// The gift codes in a free text — a sentence, a pasted address — whose check letter is
+/// right. The caller looks them up; they are not to be stored.
+#[must_use]
+pub fn find_codes(text: &str) -> Vec<GiftCode> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        match code_like(&chars, at).and_then(|(end, c)| Some((end, GiftCode::parse(&c).ok()?))) {
+            Some((end, code)) => {
+                found.push(code);
+                at = end;
+            }
+            None => at += 1,
+        }
+    }
+    found
+}
+
 /// Replaces every gift code in a free text — twelve symbols of the code alphabet, in
 /// either case, with or without separators, right or mistyped — by `[code]`. No word is
 /// made of twelve consonants, so ordinary text is left alone.
 #[must_use]
 pub fn mask_codes(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let symbol = |c: char| "BCDFGHJKLMNPQRSTVWXZ".contains(c.to_ascii_uppercase());
-    let separator =
-        |c: char| matches!(c, ' ' | '-' | '.' | '_' | '\u{a0}' | '\u{2011}' | '\u{2013}');
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    'text: while at < chars.len() {
-        if symbol(chars[at]) {
-            let (mut end, mut symbols, mut gap) = (at, 0, 0);
-            while end < chars.len() && symbols < GiftCode::LEN {
-                if symbol(chars[end]) {
-                    (symbols, gap) = (symbols + 1, 0);
-                } else if separator(chars[end]) && gap < 3 {
-                    gap += 1;
-                } else {
-                    break;
-                }
-                end += 1;
-            }
-            if symbols == GiftCode::LEN {
-                out.push_str("[code]");
-                at = end;
-                continue 'text;
-            }
+    while at < chars.len() {
+        if let Some((end, _)) = code_like(&chars, at) {
+            out.push_str("[code]");
+            at = end;
+        } else {
+            out.push(chars[at]);
+            at += 1;
         }
-        out.push(chars[at]);
-        at += 1;
     }
     out
 }
@@ -206,7 +231,11 @@ mod tests {
         ] {
             let masked = mask_codes(&format!("Carte {written}, reçue hier"));
             assert_eq!(masked, "Carte [code], reçue hier", "{written}");
+            assert_eq!(find_codes(&format!("La carte {written} (reçue hier)")), [code]);
         }
+        let pasted = format!("Mots https://ebk.example/k/{}?device=kobo.", code.compact());
+        assert_eq!(find_codes(&pasted), [code]);
+        assert_eq!(find_codes("Le Horla, ISBN 978-2-07-036002-4"), []);
         let url = format!("https://ebk.example/k/{}?device=kobo", code.compact());
         assert_eq!(mask_codes(&url), "https://ebk.example/k/[code]?device=kobo");
         let encoded = mask_codes(&format!("k%2F{}", code.compact()));

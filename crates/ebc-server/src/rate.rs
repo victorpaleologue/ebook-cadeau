@@ -201,6 +201,39 @@ impl RateLimiter {
     }
 }
 
+/// At most so many actions per key in a fixed window, for things that are allowed but not
+/// without end. In memory only.
+#[derive(Debug, Default)]
+pub struct Pace(Mutex<HashMap<String, (i64, u32)>>);
+
+/// Keys kept before the ended windows are swept.
+const PACE_SWEEP: usize = 4_096;
+
+impl Pace {
+    /// Counts one action of `key`. `Err` with the seconds to wait when `limit` actions were
+    /// counted within the window of `window_secs` that began with the first; that one is not
+    /// counted.
+    ///
+    /// # Errors
+    /// The seconds until the window ends (at least 1).
+    pub fn admit(&self, key: &str, limit: u32, window_secs: i64, now: i64) -> Result<(), u64> {
+        let mut windows = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if windows.len() >= PACE_SWEEP {
+            windows.retain(|_, (until, _)| *until > now);
+        }
+        let window = windows.entry(key.to_owned()).or_insert((now + window_secs, 0));
+        // Over, or from a time that a clock put right has made absurd.
+        if window.0 <= now || window.0 > now + window_secs {
+            *window = (now + window_secs, 0);
+        }
+        if window.1 >= limit {
+            return Err(u64::try_from(window.0 - now).unwrap_or(1).max(1));
+        }
+        window.1 += 1;
+        Ok(())
+    }
+}
+
 /// Removes timestamps that have left the window (or lie in the future after a clock jump).
 fn prune(entries: &mut VecDeque<i64>, now: i64) {
     while entries.front().is_some_and(|t| now - *t >= WINDOW_SECS) {
@@ -242,6 +275,19 @@ mod tests {
         assert_eq!(limiter.check("a", T0 + 620), Verdict::Allowed { remaining: Some(3) });
         // Other clients are unaffected throughout.
         assert_eq!(limiter.check("b", T0 + 21), Verdict::Allowed { remaining: Some(3) });
+    }
+
+    #[test]
+    fn a_pace_admits_so_many_per_window_and_key() {
+        let pace = Pace::default();
+        for _ in 0..3 {
+            assert_eq!(pace.admit("a", 3, 60, T0), Ok(()));
+        }
+        assert_eq!(pace.admit("a", 3, 60, T0 + 10), Err(50));
+        assert_eq!(pace.admit("b", 3, 60, T0 + 10), Ok(()));
+        assert_eq!(pace.admit("a", 3, 60, T0 + 60), Ok(()));
+        // A clock set back does not close the door for longer than a window.
+        assert_eq!(pace.admit("a", 1, 60, T0 - 86_400), Ok(()));
     }
 
     #[test]

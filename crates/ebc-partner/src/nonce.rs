@@ -35,6 +35,15 @@ impl NonceCache {
         used.get(key).is_some_and(|expiry| *expiry > now)
     }
 
+    /// Whether no other nonce can be recorded at `now`: the reason of a refusal that is not
+    /// a replay.
+    #[must_use]
+    pub fn is_full(&self, now: i64) -> bool {
+        let used = self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        used.len() >= self.capacity
+            && used.values().filter(|expiry| **expiry > now).count() >= self.capacity
+    }
+
     /// Records `key` until `until`. `false` when it was already recorded (a replay) or
     /// when the cache is full.
     pub fn use_once(&self, key: &str, now: i64, until: i64) -> bool {
@@ -62,6 +71,7 @@ mod tests {
         assert!(!cache.use_once("a", 9, 20));
         assert!(cache.use_once("a", 10, 20), "expired");
         assert!(cache.use_once("b", 10, 20) && !cache.use_once("c", 10, 20), "full: refused");
+        assert!(cache.is_full(10) && !cache.is_full(20));
         assert!(cache.use_once("c", 20, 30), "room again");
     }
 }

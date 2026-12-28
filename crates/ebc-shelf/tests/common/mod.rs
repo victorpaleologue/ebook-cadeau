@@ -80,6 +80,11 @@ pub struct Core {
 }
 
 impl Core {
+    /// Says that a gift is in another state at the core.
+    pub fn set_status(&self, id: &str, status: &str) {
+        let mut gifts = self.gifts.lock().unwrap();
+        gifts.iter_mut().find(|g| g.id == id).unwrap().status = status.to_owned();
+    }
     pub fn status(&self, core_id: &str) -> String {
         self.gifts.lock().unwrap().iter().find(|g| g.id == core_id).unwrap().status.clone()
     }
@@ -189,10 +194,24 @@ async fn action(
         "suspend" => gift.status = "suspended".to_owned(),
         "resume" => gift.status = "created".to_owned(),
         "reissue" => gift.code = GiftCode::from_payload(gift.code.payload() + 500_000).unwrap(),
-        "code" => {}
+        "code" | "forget" => {}
         other => panic!("unexpected action {other}"),
     }
     axum::Json(code_json(gift)).into_response()
+}
+
+/// `GET …/gifts/{id}`.
+async fn status(
+    State(core): State<Core>,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    core.check("GET", uri.path(), &headers, b"");
+    match core.gifts.lock().unwrap().iter().find(|g| g.id == id) {
+        Some(g) => axum::Json(serde_json::json!({ "status": g.status })).into_response(),
+        None => api_error(StatusCode::NOT_FOUND, "not_found"),
+    }
 }
 
 async fn lookup(
@@ -234,6 +253,7 @@ pub async fn start_core(secret: &str) -> (String, Core) {
     let router = Router::new()
         .route("/api/partner/v1/gifts", post(create))
         .route("/api/partner/v1/lookup", post(lookup))
+        .route("/api/partner/v1/gifts/{id}", get(status))
         .route("/api/partner/v1/gifts/{id}/{action}", get(action).post(action))
         .with_state(core.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -249,6 +269,20 @@ pub struct Shelf {
     pub clock: Arc<ManualClock>,
     pub store: Arc<MemoryStore>,
     pub core: Core,
+}
+
+impl Shelf {
+    /// Lets `seconds` go by with the periodic work running, as on a shelf that is up: a clock
+    /// that leaps is not believed.
+    pub async fn live(&self, seconds: i64) {
+        self.state.maintain().await;
+        for _ in 0..seconds / DAY {
+            self.clock.advance(DAY);
+            self.state.purge();
+        }
+        self.clock.advance(seconds % DAY);
+        self.state.maintain().await;
+    }
 }
 
 pub async fn shelf_with(tweak: impl FnOnce(&mut Config)) -> Shelf {

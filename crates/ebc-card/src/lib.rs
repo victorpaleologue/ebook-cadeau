@@ -153,7 +153,7 @@ pub use inside::{CODE_PT, QR_BOX_MAX_MM, QR_BOX_MM, QR_MIN_SYMBOL_MM, STEPS_PT, 
 pub use outside::{MIN_COVER_INSET_MM, REDUCED_COVER_SHARE};
 #[cfg(feature = "bundled-fonts")]
 pub use request::bundled_fonts;
-pub use request::{CardRequest, CoverInput, FontSet, OutputProfile, SpineChoice};
+pub use request::{CardRequest, CodeUse, CoverInput, FontSet, OutputProfile, SpineChoice};
 pub use rights::{Placement, PrintRoute, RightsBasis};
 
 /// Composes the card: page 1 is the outside (back | spine | front), page 2 the inside.

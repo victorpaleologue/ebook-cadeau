@@ -12,10 +12,6 @@ use serde_json::json;
 
 const DAY: i64 = 86_400;
 
-fn text(value: &serde_json::Value, key: &str) -> String {
-    value[key].as_str().unwrap().to_owned()
-}
-
 fn open(dir: &std::path::Path) -> Arc<dyn Store> {
     Arc::new(FileStore::open(dir).unwrap())
 }
@@ -352,4 +348,153 @@ async fn the_order_reference_goes_when_the_gift_can_no_longer_be_used() {
     // The gift still answers by its id.
     assert!(reference(&expiring).await.is_null());
     assert_eq!(reference(&open).await, "OPEN");
+}
+
+#[tokio::test]
+async fn a_restore_keeps_a_block_urgent_that_became_so_after_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::with_store(open(dir.path()), |_| {});
+    let gift = h.file_gift(json!({})).await;
+    let block = |urgent: bool| json!({ "isbn": "9782070360024", "urgent": urgent }).to_string();
+    h.shelf(Method::POST, &format!("{API}/blocks"), block(false)).await;
+    let backup = std::fs::read(dir.path().join("db.json")).unwrap();
+    h.shelf(Method::POST, &format!("{API}/blocks"), block(true)).await;
+    let path = format!("/k/{}/download", text(&gift, "code"));
+    assert_eq!(h.post_form(&path, &[]).await.status, StatusCode::FORBIDDEN);
+    drop(h);
+    std::fs::write(dir.path().join("db.json"), backup).unwrap();
+    let restored = Harness::with_store(open(dir.path()), |_| {});
+    assert_eq!(restored.post_form(&path, &[]).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_restore_does_not_bring_back_the_card_with_erased_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::with_store(open(dir.path()), |_| {});
+    let id = text(&h.file_gift(json!({})).await, "id");
+    let base = format!("{API}/gifts/{id}");
+    h.shelf(Method::PUT, &format!("{base}/card.pdf"), "%PDF-1.6 Sacha Camille").await;
+    let backup = std::fs::read(dir.path().join("db.json")).unwrap();
+    let files = dir.path().join("files");
+    let name = std::fs::read_dir(&files).unwrap().next().unwrap().unwrap().path();
+    h.shelf(Method::POST, &format!("{base}/forget"), "").await;
+    assert!(!name.exists());
+    drop(h);
+    std::fs::write(dir.path().join("db.json"), backup).unwrap();
+    std::fs::write(&name, "%PDF-1.6 Sacha Camille").unwrap();
+    let restored = Harness::with_store(open(dir.path()), |_| {});
+    restored.state.maintain().unwrap();
+    assert!(restored.state.db.view(|db| db.gifts[&id].giver_name.is_none()));
+    assert!(!name.exists());
+}
+
+/// What a log rotation does to a file that grows.
+#[tokio::test]
+async fn an_event_log_taken_away_does_not_prevent_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::with_store(open(dir.path()), |_| {});
+    h.file_gift(json!({})).await;
+    std::fs::rename(dir.path().join("audit.log"), dir.path().join("audit.log.1")).unwrap();
+    h.file_gift(json!({ "order_ref": "2" })).await;
+    let config = h.state.config.clone();
+    drop(h);
+    let started = ebc_server::AppState::new(config, open(dir.path())).map(|_| ());
+    assert!(started.is_ok(), "{}", started.unwrap_err());
+}
+
+/// The service may start; what is deleted by age still waits seven days.
+#[tokio::test]
+async fn accepting_a_gap_says_nothing_about_the_clock() {
+    let h = Harness::new();
+    let gift = h.file_gift(json!({})).await;
+    h.state.maintain().unwrap();
+    h.clock.advance(3 * 365 * DAY);
+    assert!(h.state.check_before_serving().is_err());
+    h.state.accept_gap().unwrap();
+    h.state.check_before_serving().unwrap();
+    h.state.maintain().unwrap();
+    h.clock.set(T0 + 600);
+    let kept = h.state.db.view(|db| db.gifts[&text(&gift, "id")].message.is_some());
+    assert!(kept, "README: after a stop that long, nothing is deleted for 7 days");
+}
+
+#[tokio::test]
+async fn small_corrections_of_the_clock_do_not_put_deletions_off_for_ever() {
+    let h = Harness::new();
+    let id = text(&h.file_gift(json!({})).await, "id");
+    for _ in 0..150 {
+        h.live(6);
+        h.clock.advance(-120);
+        h.state.maintain().unwrap();
+    }
+    let days = (h.state.now() - T0) / DAY;
+    let kept = h.state.db.view(|db| db.gifts[&id].message.is_some());
+    assert!(!kept, "names still there after {days} days (limit: 730)");
+}
+
+/// The log goes on in a new file every month; whole files are deleted at the end of the
+/// retention, and what remains still verifies.
+#[tokio::test]
+async fn the_event_log_is_archived_by_the_month_and_deleted_by_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::with_store(open(dir.path()), |c| c.retention_log_secs = 90 * DAY);
+    let archives = || h.state.db.store().event_archives().unwrap();
+    let lines = || ebc_server::audit::verify(&h.state.db.store().read_events().unwrap()).unwrap();
+    h.file_gift(json!({})).await;
+    let early = h.state.db.view(|db| db.audit_head.clone());
+    h.live(31);
+    assert_eq!(archives().len(), 1);
+    let gift = text(&h.file_gift(json!({ "order_ref": "2" })).await, "id");
+    assert_eq!(ebc_server::audit::gaps(&lines()), []);
+    assert!(lines().iter().any(|line| line.seq == early.seq && line.hash == early.hash));
+    // A backup made now is older than the next archives, and is brought up to date.
+    let backup = std::fs::read(dir.path().join("db.json")).unwrap();
+    h.shelf(Method::POST, &format!("/api/partner/v1/gifts/{gift}/cancel"), "").await;
+    let noted = h.state.db.view(|db| db.audit_head.clone());
+    h.live(95);
+    let (first, last) = ebc_server::audit::gaps(&lines())[0];
+    assert!(first == 1 && last >= early.seq, "the oldest file is gone");
+    assert!(lines().iter().any(|line| line.seq == noted.seq && line.hash == noted.hash));
+    let config = h.state.config.clone();
+    drop(h);
+    drop(ebc_server::AppState::new(config, open(dir.path())).unwrap());
+    std::fs::write(dir.path().join("db.json"), backup).unwrap();
+    let restored = Harness::with_store(open(dir.path()), |_| {});
+    let status = restored.state.db.view(|db| db.gifts[&gift].status);
+    assert_eq!(status, ebc_model::GiftStatus::Cancelled);
+}
+
+/// A store must find its order as long as it has to serve the card: until the end of the
+/// validity, also once the book is in an account; five years when the gift says nothing.
+/// In the end the record itself goes, and its code is an unknown one.
+#[tokio::test]
+async fn the_order_reference_stays_until_the_validity_ends_and_then_the_record_goes() {
+    let h = Harness::with(|c| {
+        loopback(c);
+        c.retention_log_secs = 2_000 * DAY;
+    });
+    let fulfilled = async |overrides: serde_json::Value| {
+        let id = text(&account_gift(&h, overrides).await, "id");
+        let path = format!("{API}/gifts/{id}/fulfilled");
+        h.partner_json(Method::POST, &path, &json!({ "account_ref": "x" }), &[]).await;
+        id
+    };
+    let limited = fulfilled(json!({ "valid_days": 1_000 })).await;
+    let open = fulfilled(json!({ "order_ref": "2" })).await;
+    let gift = account_gift(&h, json!({ "order_ref": "3" })).await;
+    let cancelled = text(&gift, "id");
+    h.partner(Method::POST, &format!("{API}/gifts/{cancelled}/cancel"), "", &[]).await;
+    let has_ref =
+        |id: &str| h.state.db.view(|db| db.gifts.get(id).map(|gift| gift.order_ref.is_some()));
+    h.live(731);
+    assert_eq!(has_ref(&cancelled), Some(false), "nothing is served any more");
+    assert_eq!((has_ref(&limited), has_ref(&open)), (Some(true), Some(true)));
+    h.live(270);
+    assert_eq!((has_ref(&limited), has_ref(&open)), (Some(false), Some(true)));
+    h.live(826);
+    assert_eq!(has_ref(&open), Some(false));
+    h.live(180);
+    assert_eq!((has_ref(&cancelled), has_ref(&open)), (None, None));
+    let page = h.get(&format!("/k/{}", text(&gift, "code"))).await;
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
 }

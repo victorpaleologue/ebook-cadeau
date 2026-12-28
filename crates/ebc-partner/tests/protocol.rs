@@ -93,6 +93,7 @@ fn what_the_browser_sees_opens_only_the_activation_page() {
             HEADER_KEY => pairs["ebc_key"].clone().leak(),
             HEADER_TIMESTAMP => pairs["ebc_ts"].clone().leak(),
             HEADER_NONCE => "0123456789abcdef",
+            HEADER_CONTENT_SHA256 => return None,
             _ => format!("hmac-sha256={}", pairs["ebc_sig"]).leak(),
         })
     };
@@ -183,6 +184,9 @@ fn malformed_headers_and_lines_are_refused() {
             HEADER_KEY => "0123456789abcdef",
             HEADER_TIMESTAMP => "1800000000",
             HEADER_NONCE => "0123456789abcdef",
+            HEADER_CONTENT_SHA256 => {
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
             _ => "hmac-sha256=8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01",
         })
     };
@@ -202,13 +206,17 @@ fn malformed_headers_and_lines_are_refused() {
         (HEADER_SIGNATURE, "hmac-sha256=00"),
         (HEADER_SIGNATURE, "ed25519=00"),
         (HEADER_SIGNATURE, ""),
+        (HEADER_CONTENT_SHA256, "e3b0"),
+        (HEADER_CONTENT_SHA256, ""),
     ] {
         let headers = |asked: &'static str| if asked == name { Some(value) } else { good(asked) };
         let outcome = Received::from_lookup(headers);
         // A trailing line break is trimmed like any header white space.
         let trimmed = value.ends_with('\n') && value.trim().len() == 16;
         assert_eq!(outcome.is_ok(), trimmed, "{name}: {value:?}");
-        assert!(Received::from_lookup(|n| (n != name).then(|| good(n)).flatten()).is_err());
+        // The announced hash is the core's requirement, not the format's.
+        let without = Received::from_lookup(|n| (n != name).then(|| good(n)).flatten());
+        assert_eq!(without.is_ok(), name == HEADER_CONTENT_SHA256, "{name}");
     }
     let target = ("a".to_owned(), "/x\ny".to_owned());
     let request = Request::new(Purpose::Webhook, "p", &target, "GET", b"", NOW, &[1; 16]);
@@ -222,7 +230,8 @@ fn malformed_headers_and_lines_are_refused() {
 fn published_vectors() {
     let secret = Secret::parse(
         "ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01",
-        SecretPolicy::Production,
+        // Published: refused in production.
+        SecretPolicy::Development,
     )
     .unwrap();
     let body = br#"{"order_ref":"ORD-1"}"#;
@@ -247,4 +256,106 @@ fn published_vectors() {
         format!("redirect: {url}"),
     ];
     assert_eq!(lines.join("\n"), include_str!("vectors.txt").trim());
+}
+
+fn received(pairs: &[(&'static str, String)]) -> Received {
+    Received::from_lookup(|name| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str()))
+        .unwrap()
+}
+
+#[test]
+fn a_public_key_is_no_shared_secret_and_a_signature_has_one_form() {
+    let s = secret(3);
+    let key = SigningKey::generate(&[9; 32]).unwrap();
+    let target = ("ebk.example".to_owned(), "/api/partner/v1/gifts".to_owned());
+    let request =
+        Request::new(Purpose::PartnerRequest, "septante", &target, "POST", b"{}", NOW, &[1; 16]);
+    let hmac = received(&Signer::Shared(s.clone()).sign(&request).unwrap().pairs());
+    let signed = received(&Signer::Ed25519(key.clone()).sign(&request).unwrap().pairs());
+    let publics = [key.public_key()];
+    let ring = Keyring::new(s);
+    let verify = |verifier: Verifier<'_>, r: &Received| {
+        verifier.verify(
+            r,
+            Purpose::PartnerRequest,
+            "ebk.example",
+            "POST",
+            "/api/partner/v1/gifts",
+            &sha256_hex(b"{}"),
+        )
+    };
+    assert!(verify(Verifier::Public(&publics), &hmac).is_err());
+    assert!(verify(Verifier::Shared(&ring), &signed).is_err());
+    assert!(verify(Verifier::Public(&publics), &signed).is_ok());
+    // The public key used as an HMAC secret.
+    let as_secret = Secret::parse(&key.public_key().to_text(), SecretPolicy::Development).unwrap();
+    let mut confused = received(&Signer::Shared(as_secret).sign(&request).unwrap().pairs());
+    assert!(verify(Verifier::Public(&publics), &confused).is_err());
+    confused.key_id = key.public_key().key_id();
+    assert!(verify(Verifier::Public(&publics), &confused).is_err());
+    // s + L: the classic second valid form of the same signature.
+    const L: [u8; 32] = [
+        0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde,
+        0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+    ];
+    let mut twisted = signed;
+    if let ebc_partner::Signature::Ed25519(bytes) = &mut twisted.signature {
+        let mut carry = 0u16;
+        for i in 0..32 {
+            let sum = u16::from(bytes[32 + i]) + u16::from(L[i]) + carry;
+            bytes[32 + i] = sum as u8;
+            carry = sum >> 8;
+        }
+    }
+    assert!(verify(Verifier::Public(&publics), &twisted).is_err());
+}
+
+#[test]
+fn private_addresses_wrapped_in_ipv6_are_not_public() {
+    for ip in [
+        "::ffff:169.254.169.254",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b:1::a00:1",
+        "2002:a00:1::",
+        "2001:0:53aa:64c:0:0:f5ff:fffe",
+        "::127.0.0.1",
+        "fec0::1",
+        "fe80::1",
+        "::ffff:0:127.0.0.1",
+        "100:0:0:1::1",
+        "5f00::1",
+        "192.0.0.170",
+        "255.255.255.255",
+    ] {
+        assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+#[test]
+fn a_link_request_is_bound_to_host_port_partner_and_path() {
+    let s = secret(2);
+    let ring = || Keyring::new(s.clone());
+    let mut url = "https://store.example/ebc/file".parse().unwrap();
+    LinkRequest { gift_id: "g_1".into(), order_ref: "O".into(), claim: 1 }.append_to(&mut url);
+    let target = Request::target_of(&url);
+    let request =
+        Request::new(Purpose::LinkRequest, "septante", &target, "GET", b"", NOW, &[7; 16]);
+    let pairs = Signer::Shared(s.clone()).sign(&request).unwrap().pairs();
+    let look = |name: &'static str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str());
+    let inbox = CoreInbox::new("septante", "https://store.example", ring()).unwrap();
+    let other_host = CoreInbox::new("septante", "https://preprod.example", ring()).unwrap();
+    let other_port = CoreInbox::new("septante", "https://store.example:8443", ring()).unwrap();
+    let other_partner = CoreInbox::new("autre", "https://store.example", ring()).unwrap();
+    for wrong in [&other_host, &other_port, &other_partner] {
+        assert!(wrong.link_request(&target.1, look, NOW).is_err());
+    }
+    assert!(inbox.licence_request(&target.1, look, NOW).is_err(), "another purpose");
+    assert!(inbox.link_request(&target.1.replace("claim=1", "claim=2"), look, NOW).is_err());
+    assert!(inbox.link_request(&target.1, look, NOW + 61).is_err());
+    assert!(inbox.link_request(&target.1, look, NOW - 61).is_err());
+    assert!(inbox.link_request(&target.1, look, NOW).is_ok());
+    for later in [0, 1, 59, 60] {
+        assert!(inbox.link_request(&target.1, look, NOW + later).is_err(), "once");
+    }
 }

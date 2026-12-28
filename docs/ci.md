@@ -20,7 +20,7 @@ automated adversarial review works. Everything described here lives in `.github/
 |---|---|---|---|
 | `ci.yml` | push to `main` and `claude/**`, every pull request, merge queue, manual | fmt, clippy, tests, wasm build, docs, cargo-deny, actionlint, browser end-to-end tests, print check; summarised by the job **`ci-ok`** | **Yes** — make `ci-ok` a required check |
 | `claude-review.yml` | pull request opened / updated / marked ready (not drafts, not Dependabot, not forks), manual with a PR number | sparring review: prosecutors, defenders, judge; inline comments + summary; job **`spar`** fails on a blocking finding | Yes, if you make `spar` a required check |
-| `dependabot-auto-merge.yml` | pull requests opened by Dependabot | turns on auto-merge (squash) for patch/minor updates and all GitHub Actions updates | No — it relies on `ci-ok` being required |
+| `dependabot-auto-merge.yml` | pull requests opened by Dependabot | turns on auto-merge (squash) for patch and minor updates; majors, GitHub Actions included, wait for a human | No — it relies on `ci-ok` being required |
 | `audit.yml` | daily at 05:17 UTC, manual | `cargo deny check advisories`; opens / updates / closes an issue | No — it reports |
 | Dependabot (`dependabot.yml`) | weekly, Monday 06:00 Europe/Paris | opens update pull requests for Cargo, GitHub Actions and the Rust toolchain | — |
 
@@ -39,7 +39,7 @@ Independent jobs, run in parallel:
 | `wasm` | `bash scripts/wasm-crates.sh build --locked` | `cargo build --workspace --target wasm32-unknown-unknown` minus the host-only crates; the exclude list lives **only** in `scripts/wasm-crates.sh` |
 | `docs` | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | |
 | `deny (advisories)`, `deny (bans licenses sources)` | `cargo deny check <checks>` via `EmbarkStudios/cargo-deny-action` | configuration in `deny.toml`; two matrix legs so that a new advisory is not confused with a licence problem |
-| `actionlint` | `actionlint` (pinned release, with shellcheck), then `shellcheck scripts/*.sh e2e/*.sh` | lints every workflow, including the shell in `run:` steps, and the helper scripts; annotations through `.github/actionlint-matcher.json` (copied from actionlint, MIT) |
+| `actionlint` | `actionlint` (pinned version, built with `go install`, which checks it against Go's checksum database; with shellcheck), then `shellcheck scripts/*.sh e2e/*.sh deploy/*.sh` | lints every workflow, including the shell in `run:` steps, and the helper scripts; annotations through `.github/actionlint-matcher.json` (copied from actionlint, MIT) |
 | `e2e` | print tools, `wasm-bindgen` CLI (version from `Cargo.lock`), `npm ci` + `npx playwright install --with-deps chromium` in `e2e/`, then `EBC_E2E_REQUIRE_TOOLS=1 bash e2e/run.sh` | real-browser journeys against the demo constellation (section 7); uploads `e2e/artifacts` (screenshots, PDFs, EPUBs) when it fails |
 | `print-check` | print tools, then `bash e2e/print-check.sh target/print-check` | sample cards for every format × profile checked by `ebc preflight`, `qpdf --check`, `pdffonts`, `gs`, `pdfinfo -box`; uploads them as `reference-cards` |
 | **`ci-ok`** | — | `needs` every job above and fails if any of them failed, was cancelled or was skipped. **This is the only check branch protection needs.** |
@@ -123,7 +123,7 @@ The sparring review runs in Claude Code, from the repository root:
 | Ecosystem | Directory | Grouping | Open PR limit |
 |---|---|---|---|
 | `cargo` | `/` (workspace `Cargo.toml` + `Cargo.lock`) | all minor + patch bumps in one pull request; each major bump separately | 5 |
-| `github-actions` | `/` (`.github/workflows`) | everything in one pull request (actions are pinned by major tag, so every update is a major) | 3 |
+| `github-actions` | `/` (`.github/workflows`) | everything in one pull request (actions are pinned by major tag, so every update is a major and waits for a human) | 3 |
 | `rust-toolchain` | `/` (`rust-toolchain.toml`) | single dependency | 1 |
 
 Weekly on Monday, with a **7-day cooldown**: a release is only proposed once it is a week old
@@ -140,9 +140,9 @@ For pull requests opened by `dependabot[bot]` from a branch of this repository:
 
 1. `dependabot/fetch-metadata` reads what the pull request updates (it also verifies that the
    commits are Dependabot's own).
-2. Decision: **auto-merge** when the highest bump is **patch or minor**, or when the ecosystem
-   is **GitHub Actions** (any bump). Otherwise — a major bump, or metadata that cannot be
-   classified — the workflow does nothing and switches a stale auto-merge off.
+2. Decision: **auto-merge** when the highest bump is **patch or minor**. Otherwise — a major
+   bump, GitHub Actions included, or metadata that cannot be classified — the workflow does
+   nothing and switches a stale auto-merge off.
 3. Guard: the workflow reads the branch protection of the base branch and enables auto-merge
    **only if `ci-ok` is a required status check** there (classic protection or a ruleset) and
    the repository allows auto-merge. Otherwise it emits a warning and leaves the pull request
@@ -164,9 +164,13 @@ Limits to keep in mind:
 - Dependabot classifies versions positionally. A `0.x` minor bump (`0.15` → `0.16`) counts as
   "minor" although Cargo treats it as breaking. CI is the safety net; if that proves too
   permissive, restrict the `cargo-minor-patch` group to `patch`.
-- GitHub Actions updates auto-merge even for majors, and only `ci.yml` exercises them on the
-  pull request. A major bump of an action used only in `audit.yml`, `claude-review.yml` or
-  `dependabot-auto-merge.yml` is merged untested: read the pull request when it touches those.
+- Read action updates before merging them: an action runs with this repository's tokens, and
+  one used only in `audit.yml`, `claude-review.yml` or `dependabot-auto-merge.yml` is exercised
+  by no pull request.
+- **Actions are pinned by major tag, not by commit**: a tag can be moved to other code by whoever
+  takes over the action's repository. The hashes could not be checked from the environment these
+  files were written in, so they were not invented. Run `scripts/pin-actions.sh` (it needs `gh`,
+  signed in), read the diff, commit it; Dependabot then keeps hash and comment up to date.
 - If `main` requires approving reviews, auto-merge waits for one. Either approve Dependabot
   pull requests by hand or do not require reviews for a single-maintainer repository.
 - With a merge queue, the built-in token cannot enqueue a pull request; you would need a PAT
@@ -413,7 +417,7 @@ was read directly from its repository at the tag used, and the Dependabot option
 | `actions/upload-artifact` | `@v7` | `v7` tag (7.0.2), no `v8`; inputs `name`, `path`, `retention-days`, `if-no-files-found` |
 | `actions/setup-node` | `@v7` (job `e2e`) | `v7` tag (7.1.0), no `v8`; inputs `node-version`, `cache`, `cache-dependency-path` |
 | `actions/cache` | not used (`rust-cache` covers it) | latest major is `v6` (6.1.0) |
-| `rhysd/actionlint` | 1.7.12, via its download script pinned to the same tag | the CI step was executed locally; the release binary lints the four workflows cleanly |
+| `rhysd/actionlint` | 1.7.12, `go install …@v1.7.12` | executed locally; lints the four workflows cleanly |
 | Dependabot `rust-toolchain` ecosystem | `package-ecosystem: rust-toolchain` | listed in GitHub's supported-ecosystems table, enabled on github.com; updates `channel = "1.xx.y"` |
 | Dependabot `cooldown` | `default-days: 7` | documented for cargo, GitHub Actions and Rust toolchain |
 | Claude Code CLI | 2.1.322 (the version `claude-code-action@v1` installs today) | with that exact version: the four agents in `.claude/agents/` are registered as subagent types, the tool that launches them is `Agent`, and `--json-schema` returns `structured_output` for the schema used in the workflow |
@@ -439,8 +443,7 @@ against the real repository.
 4. **Dependabot auto-merge.** `pull_request_target` with `contents: write` +
    `pull-requests: write` is what the fetch-metadata README documents; GitHub's own tutorial
    still shows `pull_request`. Check on the first Dependabot pull request that the job gets a
-   token that may enable auto-merge, and that `package-ecosystem` reads `github_actions` for
-   Actions updates (both spellings are accepted by the workflow).
+   token that may enable auto-merge, and that majors are left alone.
 5. **`rustup toolchain install` without arguments** installs the pinned toolchain with rustup
    1.28+ (verified with 1.28.2). The runner image's rustup version was not checked; the
    `|| rustup show` fallback covers older ones.

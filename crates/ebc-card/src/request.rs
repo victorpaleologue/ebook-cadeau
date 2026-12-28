@@ -342,6 +342,17 @@ impl OutputProfile {
     }
 }
 
+/// How often the code of the card works, as the legal lines say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeUse {
+    /// A limited number of times: a file or a licence is handed out again within a limit.
+    /// The default, because it is never false.
+    #[default]
+    Limited,
+    /// Once: the book is added to one account.
+    Once,
+}
+
 /// Everything that goes on one card.
 ///
 /// Build one with [`CardRequest::new`] and set the public fields that differ from the
@@ -399,6 +410,11 @@ pub struct CardRequest {
     pub legal_lines: Vec<String>,
     /// Where to get help, printed in the legal lines (e.g. `"ebk.example/aide"`).
     pub help_url: Option<String>,
+    /// Where the privacy notice is, printed in the legal lines (e.g.
+    /// `"ebk.example/confidentialite"`): the card carries the names of two people.
+    pub privacy_url: Option<String>,
+    /// How often the code works. "Single use" is only true of a book added to an account.
+    pub code_use: CodeUse,
     /// When the gift must be collected by, as seconds since the Unix epoch; `None` prints
     /// "no time limit".
     pub expires_unix: Option<i64>,
@@ -447,6 +463,8 @@ impl CardRequest {
             store_name: None,
             legal_lines: Vec::new(),
             help_url: None,
+            privacy_url: None,
+            code_use: CodeUse::default(),
             expires_unix: None,
             locale: Locale::default(),
             format: CardFormat::poche(),

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use ebc_partner::{
-    Keyring, PublicKey, Secret, SecretPolicy, Verifier, check_url, is_loopback_host,
+    Keyring, ProxyHeader, PublicKey, Secret, SecretPolicy, Verifier, check_url, is_loopback_host,
     is_private_host,
 };
 use serde::Deserialize;
@@ -24,6 +24,9 @@ pub struct PartnerPolicy {
     /// `partner_file`: whether this partner may create gifts whose *file* is handed to
     /// whoever holds the card. Off by default: account delivery is the default lane.
     pub partner_file: bool,
+    /// `reseller_licence`: whether this partner may create gifts that hand over a licence
+    /// file (LCP, ACSM). Off by default, like the file lane.
+    pub reseller_licence: bool,
     /// `send_to_device`: whether recipients may have this partner's files e-mailed to a
     /// reading device (Send to Kindle). Off by default; needs `EBC_SMTP_URL` too.
     pub send_to_device: bool,
@@ -45,6 +48,8 @@ pub struct PartnerPolicy {
     /// `pending_webhooks`: events waiting for delivery before new ones are dropped (the
     /// gift list of §4.8 is the way to catch up).
     pub pending_webhooks: u32,
+    /// `requests_per_minute`: signed requests answered per minute; beyond, `429`.
+    pub requests_per_minute: u32,
 }
 
 impl Default for PartnerPolicy {
@@ -53,6 +58,7 @@ impl Default for PartnerPolicy {
             new_gifts: true,
             unavailable: false,
             partner_file: false,
+            reseller_licence: false,
             send_to_device: false,
             max_claims: 5,
             gifts_per_day: 2_000,
@@ -62,6 +68,7 @@ impl Default for PartnerPolicy {
             storage_bytes: 1024 * 1024 * 1024,
             sends_per_day: 200,
             pending_webhooks: 1_000,
+            requests_per_minute: 600,
         }
     }
 }
@@ -88,6 +95,10 @@ pub struct Partner {
     /// telephone number or a URL. Shown when the partner does not deliver, and on the
     /// privacy page.
     pub customer_contact: Option<String>,
+    /// The partner's postal address, named on the privacy page with its name.
+    pub postal_address: Option<String>,
+    /// How to reach the partner's data protection officer, if it has one.
+    pub data_protection_officer: Option<String>,
     /// When set, the gift pages and typed codes of this partner's gifts redirect here,
     /// with the code in `ebc_code`: the partner serves its cards itself from now on.
     pub successor_url: Option<String>,
@@ -107,6 +118,8 @@ impl Partner {
             webhook_url: None,
             redirect_hosts: Vec::new(),
             customer_contact: None,
+            postal_address: None,
+            data_protection_officer: None,
             successor_url: None,
             policy: PartnerPolicy::default(),
         }
@@ -165,12 +178,16 @@ struct PartnerEntry {
     #[serde(default)]
     redirect_hosts: Vec<String>,
     customer_contact: Option<String>,
+    postal_address: Option<String>,
+    data_protection_officer: Option<String>,
     successor_url: Option<String>,
     new_gifts: Option<bool>,
     #[serde(default)]
     unavailable: bool,
     #[serde(default)]
     partner_file: bool,
+    #[serde(default)]
+    reseller_licence: bool,
     #[serde(default)]
     send_to_device: bool,
     max_claims: Option<u32>,
@@ -181,6 +198,7 @@ struct PartnerEntry {
     storage_mb: Option<u32>,
     sends_per_day: Option<u32>,
     pending_webhooks: Option<u32>,
+    requests_per_minute: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -271,6 +289,7 @@ impl PartnersFile {
         if let Some(url) = &entry.webhook_url {
             check_url(url, development).map_err(|error| refuse(format!("webhook_url: {error}")))?;
         }
+        let filled = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
         let defaults = PartnerPolicy::default();
         let max_claims = entry.max_claims.unwrap_or(defaults.max_claims);
         if !(1..=MAX_CLAIMS).contains(&max_claims) {
@@ -282,12 +301,15 @@ impl PartnersFile {
             public_keys,
             webhook_url: entry.webhook_url,
             redirect_hosts: entry.redirect_hosts,
-            customer_contact: entry.customer_contact.filter(|text| !text.trim().is_empty()),
+            customer_contact: filled(entry.customer_contact),
+            postal_address: filled(entry.postal_address),
+            data_protection_officer: filled(entry.data_protection_officer),
             successor_url: entry.successor_url,
             policy: PartnerPolicy {
                 new_gifts: entry.new_gifts.unwrap_or(defaults.new_gifts),
                 unavailable: entry.unavailable,
                 partner_file: entry.partner_file,
+                reseller_licence: entry.reseller_licence,
                 send_to_device: entry.send_to_device,
                 max_claims,
                 gifts_per_day: entry.gifts_per_day.unwrap_or(defaults.gifts_per_day),
@@ -306,6 +328,10 @@ impl PartnersFile {
                     .map_or(defaults.storage_bytes, |mb| u64::from(mb) * 1024 * 1024),
                 sends_per_day: entry.sends_per_day.unwrap_or(defaults.sends_per_day),
                 pending_webhooks: entry.pending_webhooks.unwrap_or(defaults.pending_webhooks),
+                requests_per_minute: entry
+                    .requests_per_minute
+                    .unwrap_or(defaults.requests_per_minute)
+                    .max(1),
             },
             id: id.clone(),
         };
@@ -413,6 +439,10 @@ pub struct Config {
     /// `EBC_RETENTION_ORDER_REF_DAYS`: how long the partner's order reference is kept once
     /// the gift can no longer be claimed (default 730 days).
     pub retention_order_ref_secs: i64,
+    /// `EBC_RETENTION_LOG_DAYS`: how long a line of the event log is kept (default 2190
+    /// days, six years: the five years within which a contract can be sued on, and one).
+    /// The log is archived month by month and deleted by whole files.
+    pub retention_log_secs: i64,
     /// `EBC_BLOCKLIST`: path of the operator's file of blocked ISBNs and ISBN prefixes.
     pub blocklist: Option<PathBuf>,
     /// `EBC_OPERATOR`: who operates the service (name, address, registration), shown on
@@ -421,6 +451,9 @@ pub struct Config {
     /// `EBC_CONTACT_EMAIL`: the service's single point of contact (DSA arts 11–12; notices
     /// about a gift record), shown in the footer and on the help page.
     pub contact_email: Option<String>,
+    /// `EBC_ACCESS_LOG_DAYS`: how long the reverse proxy keeps its log with visitors' IP
+    /// addresses, said on the privacy page (`None`: no such log, nothing is said).
+    pub access_log_days: Option<u32>,
     /// `EBC_SEND_MAX_MB`: largest file fetched from a partner and attached to a
     /// send-to-device e-mail (default 50 MB, Send to Kindle's own limit). The file is only
     /// held in memory while it is sent.
@@ -444,8 +477,11 @@ pub struct Config {
     pub max_connections: u32,
     /// `EBC_WEB_DIR`: directory of the static web app served at `/app/`.
     pub web_dir: Option<PathBuf>,
-    /// `EBC_TRUST_PROXY`: honour `X-Forwarded-For` for client identification.
+    /// `EBC_TRUST_PROXY`: believe the reverse proxy about who the client is.
     pub trust_proxy: bool,
+    /// The header it says it in: `X-Forwarded-For` with `1`, `Forwarded` (RFC 7239) with
+    /// `forwarded`.
+    pub proxy_header: ProxyHeader,
 
     /// Largest accepted cover image, in bytes (20 MB).
     pub max_cover_bytes: usize,
@@ -550,9 +586,11 @@ impl Config {
             retention_unclaimed_secs: 730 * 86_400,
             retention_card_pdf_secs: 30 * 86_400,
             retention_order_ref_secs: 730 * 86_400,
+            retention_log_secs: 2_190 * 86_400,
             blocklist: None,
             operator: None,
             contact_email: None,
+            access_log_days: None,
             max_send_bytes: 50 * 1024 * 1024,
             send_concurrency: 2,
             sends_per_address_per_day: 5,
@@ -563,6 +601,7 @@ impl Config {
             max_connections: 1_024,
             web_dir: None,
             trust_proxy: false,
+            proxy_header: ProxyHeader::default(),
             max_cover_bytes: 20 * 1024 * 1024,
             max_card_pdf_bytes: 64 * 1024 * 1024,
             session_ttl_secs: 15 * 60,
@@ -611,13 +650,22 @@ impl Config {
         let development = config.dev_mode;
         // `NAME`, or the content of the file named by `NAME_FILE`.
         let secret_text = |name: &str| -> Result<Option<String>, ServerError> {
-            if let Some(value) = get(name) {
-                return Ok(Some(value));
+            let path = match (get(name), get(&format!("{name}_FILE"))) {
+                (Some(_), Some(_)) => {
+                    return Err(ServerError::Config(format!(
+                        "{name} and {name}_FILE are both set: keep one"
+                    )));
+                }
+                (None, None) => return Ok(None),
+                (value @ Some(_), None) => return Ok(value),
+                (None, Some(path)) => path,
+            };
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| ServerError::Config(format!("{name}_FILE ({path}): {e}")))?;
+            match text.trim() {
+                "" => Err(ServerError::Config(format!("{name}_FILE ({path}) is empty"))),
+                text => Ok(Some(text.to_owned())),
             }
-            let Some(path) = get(&format!("{name}_FILE")) else { return Ok(None) };
-            std::fs::read_to_string(&path)
-                .map(|text| Some(text.trim().to_owned()))
-                .map_err(|e| ServerError::Config(format!("{name}_FILE ({path}): {e}")))
         };
         let secret = |name: &str| -> Result<Option<Secret>, ServerError> {
             secret_text(name)?
@@ -709,6 +757,9 @@ impl Config {
         config.retention_card_pdf_secs = i64::from(days) * 86_400;
         let days = positive("EBC_RETENTION_ORDER_REF_DAYS", 730)?;
         config.retention_order_ref_secs = i64::from(days) * 86_400;
+        config.access_log_days = Some(number("EBC_ACCESS_LOG_DAYS", 0)?).filter(|days| *days > 0);
+        let days = positive("EBC_RETENTION_LOG_DAYS", 2_190)?;
+        config.retention_log_secs = i64::from(days) * 86_400;
         config.send_concurrency = positive("EBC_SEND_CONCURRENCY", config.send_concurrency)?;
         config.sends_per_address_per_day =
             positive("EBC_SEND_PER_ADDRESS_PER_DAY", config.sends_per_address_per_day)?;
@@ -734,7 +785,20 @@ impl Config {
         config.body_idle_timeout_secs = u64::from(positive("EBC_BODY_IDLE_TIMEOUT_SECS", 30)?);
         config.max_connections = positive("EBC_MAX_CONNECTIONS", 1_024)?;
         config.web_dir = get("EBC_WEB_DIR").map(PathBuf::from);
-        config.trust_proxy = flag("EBC_TRUST_PROXY", get("EBC_TRUST_PROXY"))?;
+        match get("EBC_TRUST_PROXY") {
+            Some(value) if value.eq_ignore_ascii_case("forwarded") => {
+                (config.trust_proxy, config.proxy_header) = (true, ProxyHeader::Forwarded);
+            }
+            value => config.trust_proxy = flag("EBC_TRUST_PROXY", value)?,
+        }
+        for partner in &config.partners {
+            if partner.keys.iter().any(|a| config.code_keys.iter().any(|b| a == b)) {
+                return Err(ServerError::Config(format!(
+                    "EBC_CODE_SECRET is also the secret of partner {:?}: every use needs its own",
+                    partner.id
+                )));
+            }
+        }
         Ok(config)
     }
 
@@ -787,6 +851,13 @@ impl Config {
                 partner.id
             ));
         }
+        for partner in self.partners.iter().filter(|p| p.postal_address.is_none()) {
+            warnings.push(format!(
+                "partner {:?} has no postal_address: /confidentialite cannot fully name the \
+                 controller (GDPR art. 14)",
+                partner.id
+            ));
+        }
         warnings
     }
 
@@ -800,6 +871,7 @@ impl Config {
             retention_unclaimed_secs: self.retention_unclaimed_secs,
             retention_card_pdf_secs: self.retention_card_pdf_secs,
             retention_order_ref_secs: self.retention_order_ref_secs,
+            retention_record_secs: self.retention_log_secs,
         }
     }
 
@@ -807,6 +879,12 @@ impl Config {
     #[must_use]
     pub fn audience(&self) -> String {
         ebc_partner::audience_of(&self.public_url).unwrap_or_default()
+    }
+
+    /// The header in which a trusted reverse proxy names the client; `None` without one.
+    #[must_use]
+    pub fn trusted_header(&self) -> Option<ProxyHeader> {
+        self.trust_proxy.then_some(self.proxy_header)
     }
 
     /// The partner with this id, if configured.
@@ -960,7 +1038,10 @@ mod tests {
     }
 
     const DEV: (&str, &str) = ("EBC_DEV_MODE", "1");
-    const SECRET: &str = "ebc_sk_8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01";
+    /// A secret nobody published: drawn anew for each test run.
+    fn random_secret() -> String {
+        generate_secret().unwrap().expose().to_owned()
+    }
 
     #[test]
     fn warnings_flag_hosts_that_are_hard_to_type_and_missing_legal_information() {
@@ -980,12 +1061,12 @@ mod tests {
         (bare.contact_email, bare.operator) = (None, None);
         bare.smtp_url = Some("smtp://relay.example:25".to_owned());
         bare.partners = PartnersFile::parse(PARTNERS, true).unwrap().partners;
-        assert_eq!(bare.warnings().len(), 5, "{:?}", bare.warnings());
+        assert_eq!(bare.warnings().len(), 7, "{:?}", bare.warnings());
         for tls in
             ["smtps://relay.example", "smtp://relay.example?tls=required", "smtp://127.0.0.1"]
         {
             bare.smtp_url = Some(tls.to_owned());
-            assert_eq!(bare.warnings().len(), 4, "{tls}");
+            assert_eq!(bare.warnings().len(), 6, "{tls}");
         }
     }
 
@@ -1038,9 +1119,10 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("EBC_CODE_SECRET"), "{error}");
+        let own = random_secret();
         let config = Config::from_lookup(env(&[
             ("EBC_PUBLIC_URL", "https://ebk.example/"),
-            ("EBC_CODE_SECRET", SECRET),
+            ("EBC_CODE_SECRET", &own),
         ]))
         .unwrap();
         assert_eq!(config.public_url, "https://ebk.example");
@@ -1048,17 +1130,24 @@ mod tests {
             (config.public_host(), config.audience().as_str()),
             ("ebk.example", "ebk.example")
         );
-        assert_eq!(config.code_keys.current().expose(), SECRET);
+        assert_eq!(config.code_keys.current().expose(), own);
         // From a file, as service managers hand secrets over.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("secret");
-        std::fs::write(&path, format!("{SECRET}\n")).unwrap();
-        let config = Config::from_lookup(env(&[
-            ("EBC_PUBLIC_URL", "https://ebk.example/"),
-            ("EBC_CODE_SECRET_FILE", path.to_str().unwrap()),
-        ]))
-        .unwrap();
-        assert_eq!(config.code_keys.current().expose(), SECRET);
+        std::fs::write(&path, format!("{own}\n")).unwrap();
+        let public = ("EBC_PUBLIC_URL", "https://ebk.example/");
+        let file = ("EBC_CODE_SECRET_FILE", path.to_str().unwrap());
+        let config = Config::from_lookup(env(&[public, file])).unwrap();
+        assert_eq!(config.code_keys.current().expose(), own);
+        // Both at once: which one counts would be a guess. An empty file is a mistake.
+        assert!(Config::from_lookup(env(&[public, file, ("EBC_CODE_SECRET", &own)])).is_err());
+        std::fs::write(&path, "\n").unwrap();
+        assert!(Config::from_lookup(env(&[public, file])).is_err());
+        // The secret of the codes is nobody else's.
+        std::fs::write(&path, format!("[[partners]]\nid = \"a\"\nsecret = \"{own}\"\n")).unwrap();
+        let shared = [public, ("EBC_CODE_SECRET", &own), ("EBC_PARTNERS", path.to_str().unwrap())];
+        let error = Config::from_lookup(env(&shared)).unwrap_err().to_string();
+        assert!(error.contains("own") && !error.contains(&own), "{error}");
     }
 
     #[test]
@@ -1139,7 +1228,14 @@ mod tests {
         assert_eq!(config.rate_unknown_per_10min, 3);
         assert_eq!(config.rate_unknown_global_per_10min, 40);
         assert_eq!(config.web_dir.as_deref(), Some(Path::new("/srv/web")));
-        assert!(config.trust_proxy);
+        assert!(config.trust_proxy && config.proxy_header == ProxyHeader::XForwardedFor);
+        let rfc = Config::from_lookup(env(&[
+            DEV,
+            ("EBC_CODE_SECRET", "0123456789abcdef0123"),
+            ("EBC_TRUST_PROXY", "forwarded"),
+        ]))
+        .unwrap();
+        assert!(rfc.trust_proxy && rfc.proxy_header == ProxyHeader::Forwarded);
         assert_eq!(config.public_host(), "127.0.0.1:8080");
     }
 

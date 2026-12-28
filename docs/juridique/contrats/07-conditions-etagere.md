@@ -39,7 +39,7 @@ bloqués.
 
 **Par une personne, avant que le livre puisse être offert**, si l'ISBN n'est pas encore confirmé comme le vôtre, si le
 même livre est hébergé par un autre compte ou si le fichier porte une trace connue de librairie ; en situation B, aussi
-pour votre premier dépôt et pour tout dépôt fait par un distributeur. **En situation A, cette personne, c'est vous** :
+pour vos dépôts tant que nous n'en avons pas accepté un, et pour tout dépôt fait par un distributeur. **En situation A, cette personne, c'est vous** :
 un second regard, non un contrôle indépendant.
 
 **Ce que nous ne faisons pas**, à savoir pour vous comme pour les tiers :
@@ -103,7 +103,8 @@ remis jusqu'à sa décision. Si le signalement est fondé :
 1. le livre n'est plus remis, ses cartes sont **suspendues** et son fichier est gardé hors d'accès ;
 2. vous recevez les raisons par écrit, avec un lien signé pour contester **sans vous connecter**, même si votre compte
    est suspendu ou fermé. Vous avez six mois à partir de l'envoi, et pouvez aussi saisir un juge ;
-3. si nous vous donnons raison, le livre et ses cartes fonctionnent de nouveau et la sanction est levée ;
+3. si nous vous donnons raison, le livre et ses cartes fonctionnent de nouveau et la sanction est levée ; un livre dont
+   l'examen n'était pas terminé l'attend de nouveau ;
 4. quand la décision ne peut plus être contestée, le fichier est effacé et les cartes sont annulées. Nous pouvons
    effacer tout de suite un contenu manifestement illicite ou visé par un juge.
 
@@ -122,7 +123,7 @@ cœur peut bloquer un titre après un signalement étayé.
 04](04-annexe-rgpd-article-28.md) s'applique entre nous, vous y tenez la place du Revendeur. La notice montrée au lecteur
 porte **votre nom et un contact** : choisissez-le en conséquence. L'étagère garde un an le prénom du bénéficiaire, pour que
 vous distinguiez vos cartes, et ne garde ni le vôtre ni le message une fois le cadeau créé. Si un bénéficiaire s'oppose à
-l'usage de son prénom, écrivez-nous : nous l'effaçons à la main, sans annuler son cadeau.
+l'usage de son prénom, effacez-le depuis la page du livre : son cadeau reste valable.
 
 **Votre compte (B).** Nous sommes responsables de ses données. Nous demandons vos nom ou raison sociale, courriel et adresse
 postale, pour savoir avec qui nous contractons et garder la preuve de votre déclaration. Ni téléphone, ni date de naissance.
@@ -135,11 +136,14 @@ postale, pour savoir avec qui nous contractons et garder la preuve de votre déc
 | Signalements, décisions et réclamations | Cinq ans après réception, une fois décidés |
 | Journal des téléchargements : numéro du cadeau, date, présentation | Cinq ans |
 | Trace pseudonymisée du réseau de chaque téléchargement | Six mois |
+| Traces pseudonymisées des cinq derniers réseaux d'où vous vous êtes connecté | Durée du compte |
 
-**Compte inactif.** Sans connexion pendant deux ans, votre compte est fermé après un avertissement un mois avant, **si tous
-vos cadeaux ont été annulés**. Un seul cadeau non annulé, même déjà utilisé, le garde ouvert, et vos données avec lui.
+**Compte inactif.** Sans connexion pendant deux ans, votre compte est fermé après un avertissement un mois avant, **si aucun
+de vos cadeaux ne peut plus servir** : annulé, expiré, ou utilisé autant de fois que permis. Un cadeau encore utilisable,
+même si une partie seulement de ses présentations a servi, le garde ouvert, et vos données avec lui.
 
-Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL ; contact ci-dessus.
+Vos droits : accès (vous téléchargez vos données depuis votre compte), correction, effacement, limitation, portabilité,
+réclamation à la CNIL ; contact ci-dessus.
 
 ## 9. Service, prix et responsabilité
 
@@ -156,8 +160,8 @@ Vos droits : accès, correction, effacement, limitation, réclamation à la CNIL
 ## 10. Arrêter
 
 Vous pouvez partir à tout moment. Nous pouvons arrêter l'étagère avec **douze mois** de préavis, hors contenu
-illicite. Dans les deux cas nous vous rendons, à la main, vos fichiers et la liste de vos cadeaux : l'étagère n'a pas
-encore d'export. Fermer votre compte efface vos livres et annule vos codes ; prévenez vos lecteurs.
+illicite. Dans les deux cas nous vous rendons, à la main, vos fichiers ; vous téléchargez vous-même vos données et la liste
+de vos cadeaux. Fermer votre compte efface vos livres et annule vos codes ; prévenez vos lecteurs.
 
 **Faire vivre vos cartes ailleurs.** Le cœur sait renvoyer vos codes vers une page que vous indiquez, tant qu'il
 fonctionne ; c'est à cette page de reconnaître les codes, que vous aurez conservés. L'étagère que nous publions ne sait pas
@@ -211,11 +215,11 @@ Fait à ______________, le ______________  Signatures : ____________________
   ligne (étude, § 7.2).
 - **Codes** : l'étagère ne les enregistre plus. Mais qui est connecté au compte peut afficher ceux des cadeaux actifs, et
   le cœur peut toujours les recalculer : ne pas dire que « personne n'y a accès ».
-- **Compte inactif** : la documentation de l'étagère parle d'un cadeau « encore utilisable » ; le code compte tout cadeau
-  non annulé, même épuisé. Une identité peut donc être gardée sans terme : à corriger (question du logiciel, liste de
-  [00-LISEZ-MOI.md](00-LISEZ-MOI.md)).
-- **Opposition d'un bénéficiaire** : l'étagère n'a pas de bouton pour effacer un prénom sans annuler le cadeau ; le cœur a
-  la commande, que nous devons lancer avec les clés de l'étagère. À développer.
+- **Compte inactif** : un cadeau dont une présentation reste possible garde le compte ouvert sans terme, faute de date
+  limite proposée par l'étagère. À décider avec la question ouverte n° 2 de [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
+- **Durées** : elles supposent une horloge juste ; si elle saute, rien n'est effacé pendant sept jours.
+- **Adresse IP et port** : enregistrés seulement si le serveur placé devant les transmet ; la configuration de `deploy/` le
+  fait, essayée en IPv4 seulement.
 - **Prix** : un auteur qui vend est éditeur au sens de la loi n° 2011-590 (étude, § 3.2 ; certitude moyenne).
 - **Consommateur ?** Un auteur qui n'agit pas à titre professionnel peut relever du droit de la consommation : à vérifier
   avant de proposer la situation B à des particuliers.

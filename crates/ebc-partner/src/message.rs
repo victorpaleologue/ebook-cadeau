@@ -19,6 +19,11 @@ pub const HEADER_NONCE: &str = "x-ebc-nonce";
 /// `X-EBC-Signature`: `hmac-sha256=<64 hex>` or `ed25519=<128 hex>`.
 pub const HEADER_SIGNATURE: &str = "x-ebc-signature";
 
+/// `X-EBC-Content-SHA256`: SHA-256 of the body, lower-case hexadecimal (of the empty string
+/// when there is none). The signature covers it already; saying it ahead lets the receiver
+/// check the signature before it reads a byte of the body.
+pub const HEADER_CONTENT_SHA256: &str = "x-ebc-content-sha256";
+
 /// Accepted distance between the timestamp of a partner's request and the clock.
 pub const PARTNER_REQUEST_WINDOW_SECS: i64 = 300;
 /// The same for a link or licence request.
@@ -277,11 +282,12 @@ impl Signer {
             timestamp: request.timestamp,
             nonce: request.nonce.clone(),
             signature,
+            body_sha256: request.body_sha256.clone(),
         })
     }
 }
 
-/// The five headers of a signed request, ready to send.
+/// The six headers of a signed request, ready to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedHeaders {
     partner: String,
@@ -289,18 +295,20 @@ pub struct SignedHeaders {
     timestamp: i64,
     nonce: String,
     signature: Signature,
+    body_sha256: String,
 }
 
 impl SignedHeaders {
     /// Name and value of each header.
     #[must_use]
-    pub fn pairs(&self) -> [(&'static str, String); 5] {
+    pub fn pairs(&self) -> [(&'static str, String); 6] {
         [
             (HEADER_PARTNER, self.partner.clone()),
             (HEADER_KEY, self.key_id.clone()),
             (HEADER_TIMESTAMP, self.timestamp.to_string()),
             (HEADER_NONCE, self.nonce.clone()),
             (HEADER_SIGNATURE, self.signature.to_text()),
+            (HEADER_CONTENT_SHA256, self.body_sha256.clone()),
         ]
     }
 }
@@ -318,13 +326,17 @@ pub struct Received {
     pub nonce: String,
     /// The signature.
     pub signature: Signature,
+    /// The announced hash of the body, when the sender gave one. The receiver that relies
+    /// on it must compare it with the hash of what arrives.
+    pub content_sha256: Option<String>,
 }
 
 impl Received {
     /// Reads the headers through `lookup` (header names in lower case).
     ///
     /// # Errors
-    /// [`ProtocolError::Malformed`] when one is missing or not well-formed.
+    /// [`ProtocolError::Malformed`] when one is missing (but for the hash of the body,
+    /// which only the core requires) or not well-formed.
     pub fn from_lookup<'h>(
         lookup: impl Fn(&'static str) -> Option<&'h str>,
     ) -> Result<Self, ProtocolError> {
@@ -340,7 +352,14 @@ impl Received {
         if !plain(partner) || !plain(key_id) || !is_nonce(nonce) {
             return Err(ProtocolError::Malformed);
         }
+        let content_sha256 = lookup(HEADER_CONTENT_SHA256).map(str::trim);
+        let is_hash =
+            |t: &str| t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if content_sha256.is_some_and(|text| !is_hash(text)) {
+            return Err(ProtocolError::Malformed);
+        }
         Ok(Self {
+            content_sha256: content_sha256.map(str::to_owned),
             partner: partner.to_owned(),
             key_id: key_id.to_owned(),
             timestamp: parse_timestamp(get(HEADER_TIMESTAMP)?)?,

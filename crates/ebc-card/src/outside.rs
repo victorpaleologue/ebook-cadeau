@@ -554,7 +554,9 @@ impl Composer<'_> {
                 TextField::DisplayUrl,
             ),
             (&fonts.body, imprint, ParaSpec::fixed(small, 1.3, 2), TextField::Imprint),
-            (&fonts.body, credit, ParaSpec::fixed(credit_pt, 1.3, 2), TextField::Credit),
+            // The author of the cover is named in full (CPI, art. L121-1): the credit takes
+            // the lines it needs, then gets smaller, down to what printers accept.
+            (&fonts.body, credit, ParaSpec::new(credit_pt, MIN_TYPE_PT, 1.3, 5), TextField::Credit),
         ];
         let mut block: Vec<(&Font, Para)> = Vec::new();
         for (font, text, spec, field) in lines {

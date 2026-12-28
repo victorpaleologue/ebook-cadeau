@@ -6,7 +6,7 @@ use axum::extract::rejection::FormRejection;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use ebc_model::{GiftCode, Locale};
+use ebc_model::Locale;
 use maud::html as markup;
 use serde::Deserialize;
 
@@ -16,16 +16,26 @@ use crate::codes;
 use crate::legal::{L, l, lf};
 use crate::mail;
 use crate::pages::{Chrome, error_box, layout};
-use crate::rate::Verdict;
 use crate::service::CodeLookup;
 use crate::state::AppState;
 use crate::store::NoticeRecord;
 use crate::text::{S, s, sf};
 
-/// Notices kept at the same time; beyond, the form refers to the contact address.
-const MAX_NOTICES: usize = 5_000;
-/// Acknowledgements mailed to one address per 24 hours.
+/// Notices kept at the same time, by kind, so that a flood of one kind does not close the
+/// form to the others; beyond, it refers to the contact address. `ebc-server remove-notice`
+/// makes room.
+const MAX_ABOUT_A_GIFT: usize = 2_000;
+const MAX_WITH_ADDRESS: usize = 2_000;
+const MAX_ANONYMOUS: usize = 1_000;
+/// Notices per client network and day, beside the limit per ten minutes.
+const MAX_PER_CLIENT_AND_DAY: u32 = 10;
+/// Acknowledgements mailed to one address per 24 hours, and to all together.
 const MAX_LETTERS_PER_ADDRESS: usize = 3;
+const MAX_LETTERS_PER_DAY: u32 = 200;
+/// Mails to the operator about new notices, per hour. All are in `ebc-server notices`.
+const MAX_ANNOUNCED_PER_HOUR: u32 = 20;
+/// Codes looked up for one notice.
+const MAX_CODES_PER_NOTICE: usize = 3;
 
 /// Query of the pages: `lang` (one of the seven), `p` (a partner id).
 #[derive(Debug, Default, Deserialize)]
@@ -52,17 +62,25 @@ pub(crate) async fn privacy(
         Some(partner) => lf(locale, L::PrivacyWho, &[("partner", partner.display_name())]),
         None => l(locale, L::PrivacyWhoUnknown).to_owned(),
     };
-    let contact = partner
-        .and_then(|p| p.customer_contact.as_deref())
-        .or(state.config.contact_email.as_deref())
-        .unwrap_or("—");
+    let ours = state.config.contact_email.as_deref().unwrap_or("—");
+    let contact = partner.and_then(|p| p.customer_contact.as_deref()).unwrap_or(ours);
+    let contact = [("contact", contact)];
     let days = |secs: i64| (secs / 86_400).to_string();
-    let durations = lf(
+    let config = &state.config;
+    let names = lf(
         locale,
         L::PrivacyHowLong,
         &[
-            ("claimed", &days(state.config.retention_after_claim_secs)),
-            ("unclaimed", &days(state.config.retention_unclaimed_secs)),
+            ("claimed", &days(config.retention_after_claim_secs)),
+            ("unclaimed", &days(config.retention_unclaimed_secs)),
+        ],
+    );
+    let rest = lf(
+        locale,
+        L::PrivacyHowLongRest,
+        &[
+            ("order", &days(config.retention_order_ref_secs)),
+            ("record", &days(config.retention_log_secs)),
         ],
     );
     let title = l(locale, L::PrivacyTitle);
@@ -72,16 +90,35 @@ pub(crate) async fn privacy(
         markup! {
             h1 { (title) }
             div id="privacy" {
+                p id="privacy-object" { strong { (lf(locale, L::PrivacyObject, &contact)) } }
+                h2 { (l(locale, L::PrivacyWhoHead)) }
                 p id="privacy-controller" { (who) }
+                @if let Some(address) = partner.and_then(|p| p.postal_address.as_deref()) {
+                    p id="privacy-address" { (lf(locale, L::PrivacyAddress, &[("address", address)])) }
+                }
+                @if let Some(officer) = partner.and_then(|p| p.data_protection_officer.as_deref()) {
+                    p id="privacy-officer" { (lf(locale, L::PrivacyOfficer, &[("officer", officer)])) }
+                }
+                @if let Some(operator) = config.operator.as_deref() {
+                    p id="privacy-operator" { (lf(locale, L::TermsOperator, &[("operator", operator)])) }
+                }
                 h2 { (l(locale, L::PrivacySourceHead)) }
                 p { (l(locale, L::PrivacySource)) }
                 p { (l(locale, L::PrivacyNotKept)) }
+                @if let Some(kept) = config.access_log_days {
+                    p id="privacy-logs" {
+                        (lf(locale, L::PrivacyLogs, &[("days", &kept.to_string()), ("contact", ours)]))
+                    }
+                }
                 h2 { (l(locale, L::PrivacyWhyHead)) }
                 p { (l(locale, L::PrivacyWhy)) }
+                h2 { (l(locale, L::PrivacyRecipientsHead)) }
+                p id="privacy-recipients" { (l(locale, L::PrivacyRecipients)) }
                 h2 { (l(locale, L::PrivacyHowLongHead)) }
-                p { (durations) }
+                p { (names) }
+                p id="privacy-rest" { (rest) }
                 h2 { (l(locale, L::PrivacyRightsHead)) }
-                p id="privacy-contact" { (lf(locale, L::PrivacyRights, &[("contact", contact)])) }
+                p id="privacy-contact" { (lf(locale, L::PrivacyRights, &contact)) }
             }
         },
     );
@@ -197,21 +234,30 @@ fn field(text: &str, max: usize) -> Option<String> {
     (!text.is_empty() && text.chars().count() <= max).then_some(text)
 }
 
-/// The gift a typed code stands for. A wrong code counts like one typed on the home page,
-/// and the answer to the visitor is the same either way: the form tests no code.
-fn gift_of(state: &AppState, visitor: &Visitor, location: &str) -> Option<String> {
-    let code = GiftCode::parse_typed(location).ok()?;
+/// The gift a notice is about: one whose id (`g_…`) or code stands anywhere in the text, in
+/// a sentence or an address. A wrong code counts like one typed on the home page, and the
+/// answer to the visitor is the same either way: the form tests no code.
+fn gift_of(state: &AppState, visitor: &Visitor, text: &str) -> Option<String> {
+    let named = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| word.starts_with("g_"))
+        .find(|word| state.db.view(|db| db.gifts.contains_key(*word)));
+    if let Some(id) = named {
+        return Some(id.to_owned());
+    }
     let now = state.now();
-    if state.code_limiter.check(&visitor.client, now).is_blocked() {
-        return None;
-    }
-    match state.lookup_code(&code) {
-        CodeLookup::Gift(gift) => Some(gift.id),
-        _ => {
-            let _ = state.code_limiter.record_failure(&visitor.client, now);
-            None
+    codes::find_codes(text).iter().take(MAX_CODES_PER_NOTICE).find_map(|code| {
+        if state.code_limiter.check(&visitor.client, now).is_blocked() {
+            return None;
         }
-    }
+        match state.lookup_code(code) {
+            CodeLookup::Gift(gift) => Some(gift.id),
+            _ => {
+                let _ = state.code_limiter.record_failure(&visitor.client, now);
+                None
+            }
+        }
+    })
 }
 
 /// `POST /signaler`: keeps the notice — gift codes masked — acknowledges it on the page and
@@ -228,13 +274,6 @@ pub(crate) async fn notice_submit(
     let refuse = |status: StatusCode, text: &str| {
         html(status, form_page(chrome, &form, &[text.to_owned()]), None)
     };
-    if let Verdict::Blocked { retry_after_secs, .. } =
-        state.notice_limiter.check(&visitor.client, now)
-    {
-        let minutes = retry_after_secs.div_ceil(60).to_string();
-        let text = sf(locale, S::WaitMinutes, &[("minutes", &minutes)]);
-        return with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, &text), retry_after_secs);
-    }
     let email = field(&form.email, 254);
     let address = email.as_deref().and_then(|e| e.parse::<lettre::Address>().ok());
     let complete = (field(&form.location, 500), field(&form.explanation, 5_000));
@@ -244,8 +283,16 @@ pub(crate) async fn notice_submit(
     if form.good_faith.as_deref() != Some("1") || (email.is_some() && address.is_none()) {
         return refuse(StatusCode::BAD_REQUEST, l(locale, L::NoticeIncomplete));
     }
-    if state.notice_limiter.record_failure(&visitor.client, now).is_blocked() {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, s(locale, S::TryAgain));
+    let (short, long) =
+        (format!("notice:{}", visitor.client), format!("notices:{}", visitor.client));
+    let admitted = state
+        .pace
+        .admit(&short, state.config.notices_per_10min, crate::rate::WINDOW_SECS, now)
+        .and_then(|()| state.pace.admit(&long, MAX_PER_CLIENT_AND_DAY, 86_400, now));
+    if let Err(seconds) = admitted {
+        let minutes = seconds.div_ceil(60).to_string();
+        let text = sf(locale, S::WaitMinutes, &[("minutes", &minutes)]);
+        return with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, &text), seconds);
     }
     let Ok(token) = codes::random_hex(state.entropy.as_ref(), 8) else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, s(locale, S::TryAgain));
@@ -253,7 +300,7 @@ pub(crate) async fn notice_submit(
     let notice = NoticeRecord {
         id: format!("n_{token}"),
         at: now,
-        gift_id: gift_of(&state, &visitor, &location),
+        gift_id: gift_of(&state, &visitor, &format!("{location}\n{explanation}")),
         location: codes::mask_codes(&location),
         explanation: codes::mask_codes(&explanation),
         name: field(&form.name, 200).map(|name| codes::mask_codes(&name)),
@@ -261,7 +308,16 @@ pub(crate) async fn notice_submit(
     };
     let reference = notice.id.clone();
     let stored = state.db.update(|db| {
-        if db.notices.len() >= MAX_NOTICES {
+        let kind = |n: &NoticeRecord| match (&n.gift_id, &n.email) {
+            (Some(_), _) => MAX_ABOUT_A_GIFT,
+            (None, Some(_)) => MAX_WITH_ADDRESS,
+            (None, None) => MAX_ANONYMOUS,
+        };
+        let same = |n: &&NoticeRecord| {
+            n.gift_id.is_some() == notice.gift_id.is_some()
+                && (n.gift_id.is_some() || n.email.is_some() == notice.email.is_some())
+        };
+        if db.notices.values().filter(same).count() >= kind(&notice) {
             return None;
         }
         let letters = db
@@ -279,18 +335,25 @@ pub(crate) async fn notice_submit(
     });
     let letters = match stored {
         Ok(Some(letters)) => letters,
-        Ok(None) | Err(_) => {
-            return refuse(StatusCode::SERVICE_UNAVAILABLE, s(locale, S::TryAgain));
+        Ok(None) => {
+            tracing::error!("the notice form is full: `ebc-server notices` and `remove-notice`");
+            let contact = state.config.contact_email.as_deref().unwrap_or("—");
+            let text = lf(locale, L::NoticeFull, &[("contact", contact)]);
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, &text);
         }
+        Err(_) => return refuse(StatusCode::SERVICE_UNAVAILABLE, s(locale, S::TryAgain)),
     };
     tracing::warn!(%reference, "a notice was received: `ebc-server notices` shows it");
     let received = lf(locale, L::NoticeReceived, &[("reference", &reference)]);
     let subject = l(locale, L::NoticeTitle);
-    if let Some(address) = address.filter(|_| letters < MAX_LETTERS_PER_ADDRESS) {
+    let may_write = letters < MAX_LETTERS_PER_ADDRESS
+        && state.pace.admit("notice-letters", MAX_LETTERS_PER_DAY, 86_400, now).is_ok();
+    if let Some(address) = address.filter(|_| may_write) {
         post_letter(&state, address, format!("{subject} — {reference}"), received.clone());
     }
     if let Some(operator) =
         state.config.contact_email.as_deref().and_then(|e| e.parse::<lettre::Address>().ok())
+        && state.pace.admit("notice-announced", MAX_ANNOUNCED_PER_HOUR, 3_600, now).is_ok()
     {
         let text = format!(
             "A notice was received ({reference}). Its content is not in this mail; read it on the \

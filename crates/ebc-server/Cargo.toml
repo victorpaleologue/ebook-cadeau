@@ -65,3 +65,4 @@ scraper = "0.29.0"
 tempfile = "3.27.0"
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tower = { version = "0.5.3", features = ["util"] }
+tokio = { version = "1.54.1", features = ["test-util"] }

@@ -140,7 +140,7 @@ code runs on the server, in the command line and in the browser.
 
 | Program | What it is |
 |---|---|
-| `ebc-server` | The core web service: redemption pages, partner API (stores and shelves: gifts, suspension, ISBN blocks, export), event log, OPDS feeds, pairing, send-to-device, print orders, serving the web app at `/app/`. No file hosting, no creator API. One binary, configured by environment variables (`crates/ebc-server/README.md`) |
+| `ebc-server` | The core web service: redemption pages, partner API (stores and shelves: gifts, suspension, ISBN blocks, export and extract per publisher), operator commands, event log, OPDS feeds, pairing, send-to-device, print orders, serving the web app at `/app/`. No file hosting, no creator API. One binary, configured by environment variables (`crates/ebc-server/README.md`) |
 | `ebc` (`ebc-cli`) | Command line: `isbn`, `lookup`, `cover`, `fontid`, `card`, `preflight`, `qr` |
 | `ebc-shelf` | The shelf: hosts rights holders' files and creates their gifts as a partner of the core; accounts by e-mail link, upload gate, notice and action, statements of reasons, repeat-infringer policy, retention (`crates/ebc-shelf/README.md`) |
 | `ebc-wasm` + `web/` | The **card designer** in the browser: type or look up a book, choose the cover and spine, write the message, preview both sides live, download the PDF — generated on the user's device, no cookies, no trackers. When `config.json` names a shelf it offers "Host your own book on ‹shelf›" as a link (the shelf owns uploads); a shelf's gift links open it with the code, title and author filled in |
@@ -171,7 +171,7 @@ Fictional, clearly labelled ("demo — not affiliated"):
 never do I/O; output is deterministic (same input, same bytes); print correctness is a tested
 property; e-reader pages need no JavaScript; legally conservative defaults.
 
-**Tests.** About 1 930 automated Rust tests, plus:
+**Tests.** About 2 100 automated Rust tests, plus:
 
 | Layer | What it proves |
 |---|---|
@@ -186,7 +186,7 @@ property; e-reader pages need no JavaScript; legally conservative defaults.
 WebAssembly build, licence and security audit (`cargo deny`), workflow lint, browser tests,
 print check. The latest run (commit `ab5d778`) is fully green. **Dependabot** proposes weekly
 dependency updates; minor and patch updates merge automatically once CI passes (after the owner
-enables it). A **daily audit** opens an issue if a dependency gets a security advisory.
+enables it), major ones wait for a person. A **daily audit** opens an issue if a dependency gets a security advisory.
 
 **Automated review.** Pull requests are reviewed by a "sparring" process: prosecutor agents look
 for defects through different lenses, a defender tries to refute each finding, a judge keeps
@@ -194,6 +194,11 @@ what survives, and blocking findings fail the check (`.claude/agents/`, `claude-
 needs an API secret). The same approach was used on the whole repository before the last
 commit: three independent reviewers (security, print, cross-component correctness) found 23
 problems, each proven by a failing test; all were fixed and those tests stay in the suite.
+
+**Security.** At the end of December 2026 both services and their protocol were reviewed from the
+seats of an attacker, a cryptographer and a rights holder, reworked, reviewed again and corrected.
+These reviews are **internal and AI-assisted, not a third-party audit**: `docs/security/README.md`
+says what was checked, what was fixed and what remains; `SECURITY.md` how to report a flaw.
 
 ---
 
@@ -337,6 +342,8 @@ Sample cards (PDF and page images) are in `docs/samples/`.
 - No lawyer has reviewed the legal studies or the shelf's legal pages and statements of
   reasons; no native speaker the translations.
 - No store has been approached; all business volumes are assumptions.
+- No service is installed anywhere: the deployment kit was tried on a development machine, without TLS.
+- No outside firm has tested the security.
 
 **Known technical gaps** (full list in `docs/STATUS.md`): per-printer profile records (only
 the built-in profiles carry an ink limit) and print briefs, CMYK JPEG covers are neither
@@ -346,7 +353,8 @@ style or output profile, the learned font model is not built.
 
 **Owner actions to switch everything on**: add the review secret, enable auto-merge and branch
 protection on `main` (required check `ci-ok`), create the Dependabot labels, allow the ISBN
-hosts for the live catalogue tests (`docs/STATUS.md`, "Owner actions").
+hosts for the live catalogue tests, pin the actions by commit (`scripts/pin-actions.sh`), switch private
+vulnerability reporting on and fill in the address in `SECURITY.md` (`docs/STATUS.md`, "Owner actions").
 
 **Suggested next steps, cheapest first**
 
@@ -365,7 +373,11 @@ hosts for the live catalogue tests (`docs/STATUS.md`, "Owner actions").
 | `README.md` | Short introduction and quick start |
 | `docs/STATUS.md` | Exact state, check results, known gaps, decisions to veto, owner actions |
 | `docs/architecture.md` | Design principles and the contract of every crate |
-| `docs/api.md` | The HTTP contract (v0.4), with an integration guide for stores: redemption pages, partner API with `partner_file` delivery and print orders, printer interface, configuration |
+| `docs/api.md` | The HTTP contract (v0.5), with an integration guide for stores: redemption pages, partner API with `partner_file` delivery and print orders, printer interface, configuration |
+| `docs/security/README.md`, `SECURITY.md` | What the internal security reviews checked, the limits that remain, how to report a flaw |
+| `docs/juridique/` | In French: the study of French law, model contracts (not reviewed by a lawyer), and the list of commitments the software keeps |
+| `deploy/` | Deployment kit, in French: units, proxy, encrypted backup and restore, runbooks for incidents and data breaches |
+| `THIRD-PARTY-NOTICES.md` | Licences of what the programs contain |
 | `docs/ci.md` | What CI runs, the review process, Dependabot, how to run everything locally |
 | `docs/research/` | The twelve studies, their fact-check reports and the researchers' notes |
 | `docs/business/` | Business model report, results and charts |

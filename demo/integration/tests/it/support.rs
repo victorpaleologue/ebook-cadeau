@@ -151,6 +151,7 @@ pub(crate) fn third_partner(id: &str, name: &str, secret: &str, base: &str) -> e
     let mut partner = ebc_server::Partner::new(id, name, secret);
     partner.redirect_hosts = vec![base.trim_start_matches("http://").to_owned()];
     partner.policy.partner_file = true;
+    partner.policy.reseller_licence = true;
     partner
 }
 

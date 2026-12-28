@@ -15,6 +15,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use ebc_model::Locale;
+use ebc_partner::ProxyHeader;
 use ebc_partner::ct_eq;
 use percent_encoding::AsciiSet;
 
@@ -61,6 +62,8 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(account::home))
         .route("/healthz", get(health))
+        .route("/robots.txt", get(robots))
+        .route("/.well-known/tdmrep.json", get(tdm_reservation))
         .route("/static/shelf.css", get(style))
         .route("/connexion", get(auth::sign_in_page).post(auth::sign_in))
         .route("/connexion/{token}", get(auth::confirm_page).post(auth::confirm))
@@ -68,6 +71,7 @@ pub fn app(state: AppState) -> Router {
         .route("/compte", get(account::account))
         .route("/compte/identite", get(account::identity_page).post(account::identity_save))
         .route("/compte/fermer", post(account::close))
+        .route("/compte/donnees.json", get(account::export))
         .route("/compte/decisions/{id}", get(account::decision_page).post(account::appeal))
         .route(
             "/decisions/{notice}/{account}/{key}",
@@ -80,6 +84,7 @@ pub fn app(state: AppState) -> Router {
         .route("/livres/{id}/exemplaires", post(books::set_marking))
         .route("/cadeaux/{id}/code", post(books::show_code))
         .route("/cadeaux/{id}/annuler", post(books::cancel_gift))
+        .route("/cadeaux/{id}/oublier", post(books::forget_gift))
         .route("/cadeaux/{id}/nouveau-code", post(books::reissue_gift))
         .route("/cadeaux/{id}/reessayer", post(books::retry_gift))
         .route("/cadeaux/{id}/carte.pdf", get(books::card))
@@ -120,6 +125,18 @@ pub fn app(state: AppState) -> Router {
             },
         ))
         .with_state(state)
+}
+
+/// `GET /robots.txt`: a shelf has no catalogue and nothing for robots.
+async fn robots() -> &'static str {
+    "User-agent: *\nDisallow: /\n"
+}
+
+/// `GET /.well-known/tdmrep.json`: text and data mining is reserved for the whole site
+/// (Directive (EU) 2019/790, art. 4(3)), as the header of every answer says too.
+async fn tdm_reservation() -> Response {
+    let rule = r#"[{"location":"/","tdm-reservation":1}]"#;
+    ([(header::CONTENT_TYPE, "application/json")], rule).into_response()
 }
 
 /// Whether the shelf runs and can store things; `503` when the disk is full or read-only.
@@ -314,10 +331,19 @@ impl FromRequestParts<AppState> for Visitor {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Infallible> {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
-        if !state.config.trust_proxy && parts.headers.contains_key("x-forwarded-for") {
-            warn_about_proxy(state, peer);
+        let trusted = state.config.trust_proxy.then_some(state.config.proxy_header);
+        match trusted {
+            None if parts.headers.contains_key("x-forwarded-for")
+                || parts.headers.contains_key("forwarded") =>
+            {
+                warn_about_proxy(state, peer);
+            }
+            Some(header) if forwarded_client(header, &parts.headers).is_none() => {
+                warn_about_address(state, header);
+            }
+            _ => {}
         }
-        let (address, port) = client_address(state.config.trust_proxy, &parts.headers, peer);
+        let (address, port) = client_address(trusted, &parts.headers, peer);
         let token = |name: &str| {
             cookie(&parts.headers, name)
                 .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -386,25 +412,15 @@ fn warn_about_proxy(state: &AppState, peer: Option<SocketAddr>) {
     }
 }
 
-/// The client's address and port: the peer's, or — only with `EBC_SHELF_TRUST_PROXY=1` —
-/// those of the last `X-Forwarded-For` entry (the one the trusted proxy appended), which
-/// may be written `address:port`. Without a port in it, the port is unknown.
+/// The client's address and port: the peer's, or — only behind a proxy the operator
+/// declared — those of the last entry of the header it writes (`X-Forwarded-For`, or
+/// `Forwarded`). Without a port in it, the port is unknown.
 fn client_address(
-    trust_proxy: bool,
+    trusted: Option<ProxyHeader>,
     headers: &HeaderMap,
     peer: Option<SocketAddr>,
 ) -> (Option<IpAddr>, Option<u16>) {
-    let forwarded = trust_proxy
-        .then(|| {
-            let last = headers.get_all("x-forwarded-for").iter().next_back()?;
-            let entry = last.to_str().ok()?.rsplit(',').next()?.trim();
-            entry
-                .parse::<SocketAddr>()
-                .map(|a| (a.ip(), Some(a.port())))
-                .or_else(|_| entry.parse::<IpAddr>().map(|ip| (ip, None)))
-                .ok()
-        })
-        .flatten();
+    let forwarded = trusted.and_then(|header| forwarded_client(header, headers));
     let Some((ip, port)) = forwarded.or_else(|| peer.map(|p| (p.ip(), Some(p.port())))) else {
         return (None, None);
     };
@@ -413,6 +429,24 @@ fn client_address(
         v4 @ IpAddr::V4(_) => v4,
     };
     (Some(ip), port)
+}
+
+/// The client named by the last line of the proxy's header.
+fn forwarded_client(header: ProxyHeader, headers: &HeaderMap) -> Option<(IpAddr, Option<u16>)> {
+    header.client(headers.get_all(header.name()).iter().next_back()?.to_str().ok()?)
+}
+
+/// Says once that the proxy's header is missing or cannot be read.
+fn warn_about_address(state: &AppState, header: ProxyHeader) {
+    use std::sync::atomic::Ordering;
+    if !state.address_warned.swap(true, Ordering::Relaxed) {
+        tracing::error!(
+            header = header.name(),
+            "the reverse proxy does not say who the client is in the header \
+             EBC_SHELF_TRUST_PROXY names, or not in a known form: all visitors are taken for \
+             one, and the connection log holds the proxy's address"
+        );
+    }
 }
 
 /// IPv4 /24 or IPv6 /56: one subscriber line is one client.
@@ -517,7 +551,8 @@ mod tests {
             if let Ok(value) = HeaderValue::from_str(entry) {
                 headers.insert("x-forwarded-for", value);
             }
-            let (ip, port) = client_address(trust, &headers, peer);
+            let trusted = trust.then_some(ProxyHeader::XForwardedFor);
+            let (ip, port) = client_address(trusted, &headers, peer);
             (network_key(ip), port)
         };
         let direct = ("203.0.113.0/24".to_owned(), Some(4711));

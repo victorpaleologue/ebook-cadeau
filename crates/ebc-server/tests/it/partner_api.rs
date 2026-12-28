@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use crate::common::{
-    Harness, PARTNER_ID, PARTNER_SECRET, Receiver, T0, UA_KOBO, UA_PHONE, assert_page, fresh_nonce,
-    genuine, partner, secret, signed_headers,
+    API, Harness, PARTNER_ID, PARTNER_SECRET, Receiver, T0, UA_KOBO, UA_PHONE, account_gift,
+    assert_page, fresh_nonce, genuine, loopback, partner, secret, signed_headers, text,
 };
 use axum::body::{Body, Bytes};
 use axum::http::{Method, StatusCode};
@@ -939,20 +939,20 @@ async fn card_pdf_answers_501_without_a_renderer() {
 }
 
 #[tokio::test]
-async fn failed_authentications_are_budgeted_per_network_before_anything_is_read() {
+async fn failed_authentications_are_budgeted_per_network_and_genuine_requests_pass() {
     let h = Harness::with(|c| c.rate_partner_fail_per_10min = 3);
     let forged = |client: &'static str| {
         let h = &h;
         async move {
             let card = "/api/partner/v1/gifts/g_00000000000000000000000000000000/card.pdf";
-            // Signed for another body.
-            let signed = signed(PARTNER_SECRET, T0, &Method::PUT, card, b"%PDF-1.7 another");
+            let wrong = "mauvais-secret-0123456789";
+            let signed = signed(wrong, T0, &Method::PUT, card, b"%PDF-1.7 a card");
             let mut headers = as_refs(&signed);
             headers.push(("x-forwarded-for", client));
             h.call(Method::PUT, card, &headers, &b"%PDF-1.7 a card"[..]).await
         }
     };
-    // A well-formed but wrong signature: the body is hashed, the MAC compared, 401.
+    // Well-formed but wrong signatures: 401, and the body stays unread.
     for _ in 0..3 {
         let reply = forged("198.51.100.7").await;
         assert_eq!(
@@ -960,14 +960,20 @@ async fn failed_authentications_are_budgeted_per_network_before_anything_is_read
             (StatusCode::UNAUTHORIZED, "bad_signature")
         );
     }
-    // The network's budget is spent: 429 before anything is looked at.
+    // The network's budget is spent.
     let blocked = forged("198.51.100.8").await;
     assert_eq!(
         (blocked.status, error_code(&blocked).as_str()),
         (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
     );
     assert!(blocked.has_header("retry-after"));
-    // Other networks — the genuine partner — are not affected.
+    // A genuine request is answered all the same, though it comes from that network: a
+    // neighbour at the same hosting company cannot lock a store out.
+    let path = "/api/partner/v1/gifts/g_1";
+    let own = [("x-forwarded-for", "198.51.100.9")];
+    let neighbour = h.partner(Method::GET, path, Bytes::new(), &own).await;
+    assert_eq!(neighbour.status, StatusCode::NOT_FOUND);
+    // Other networks have their own budget.
     assert_eq!(forged("203.0.113.9").await.status, StatusCode::UNAUTHORIZED);
     let genuine = h
         .partner(
@@ -978,6 +984,11 @@ async fn failed_authentications_are_budgeted_per_network_before_anything_is_read
         )
         .await;
     assert_eq!(genuine.status, StatusCode::NOT_FOUND);
+    // Genuine headers in front of another body are refused too.
+    let card = "/api/partner/v1/gifts/g_1/card.pdf";
+    let other = signed(PARTNER_SECRET, T0, &Method::PUT, card, b"%PDF-1.7 another");
+    let reply = h.call(Method::PUT, card, &as_refs(&other), &b"%PDF-1.7 a card"[..]).await;
+    assert_eq!(error_code(&reply), "bad_signature");
     // And the window slides.
     h.clock.advance(600);
     let later = h
@@ -1091,4 +1102,50 @@ async fn a_registered_public_key_replaces_the_shared_secret_and_leaves_evidence(
     assert!(evidence.proves(&public));
     assert_eq!(evidence.body_sha256, ebc_partner::sha256_hex(&body));
     assert_eq!((evidence.method.as_str(), evidence.path_and_query.as_str()), ("POST", path));
+}
+
+/// The author of a cover is named in full, and the cover is not cropped.
+#[cfg(feature = "card")]
+#[tokio::test]
+async fn a_credit_of_200_characters_is_printed_whole_on_every_format() {
+    let h = Harness::with(loopback);
+    let mut image = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut image, 1_400, 2_100);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&vec![200u8; 1_400 * 2_100 * 3]).unwrap();
+    }
+    let credit =
+        "Illustration de couverture d'après une photographie de Jeanne-Marguerite Roy ".repeat(3);
+    let credit: String = credit.chars().take(200).collect();
+    let id = text(
+        &account_gift(
+            &h,
+            json!({ "cover_rights": "print_licence", "cover_credit": credit.trim() }),
+        )
+        .await,
+        "id",
+    );
+    let put = h.partner(Method::PUT, &format!("{API}/gifts/{id}/cover"), image, &[]).await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.text());
+    let short = text(&account_gift(&h, json!({ "order_ref": "2" })).await, "id");
+    let mut seen = Vec::new();
+    for (id, format) in
+        [(&short, "poche"), (&id, "poche"), (&id, "a6"), (&id, "digest"), (&id, "a5")]
+    {
+        let path = format!("{API}/gifts/{id}/card.pdf?format={format}");
+        let card = h.partner(Method::GET, &path, "", &[]).await;
+        assert_eq!(
+            card.status,
+            StatusCode::OK,
+            "{format}: {}",
+            String::from_utf8_lossy(&card.body[..card.body.len().min(300)])
+        );
+        let warnings = card.headers.get("x-ebc-card-warnings").map_or("", |v| v.to_str().unwrap());
+        seen.push(format!("{format}: {warnings}"));
+    }
+    assert!(!seen.iter().any(|w| w.contains("crop")), "{seen:?}");
+    assert!(!seen[0].contains("text_clamped"), "the same card without a long credit: {seen:?}");
+    assert!(!seen.iter().any(|w| w.contains("text_clamped")), "{seen:?}");
 }

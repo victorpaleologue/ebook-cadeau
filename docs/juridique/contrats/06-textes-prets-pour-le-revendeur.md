@@ -124,7 +124,7 @@ l'éditeur ou au distributeur à la date d'achat, code utilisé ou non.
 | « Le code est refusé » | Faute de frappe (il n'y a que des consonnes) ; code annulé ou remplacé | Redonner le code conservé, ou le nouveau |
 | « Déjà utilisé » alors que non | Nombre et date des utilisations du code | Réémettre et rappeler que la carte est au porteur. Impossible si le livre est déjà sur un compte : décider d'une remise directe |
 | « La limite est atteinte » (mode fichier) | Usage normal ou carte diffusée ? | Usage normal : réémettre, ou remettre le livre directement |
-| « La carte dit "usage unique" » (mode fichier) | — | Le code peut servir [5] fois ; la mention doit être corrigée dans le logiciel |
+| « Combien de fois le code sert-il ? » (mode fichier) | — | [5] fois au plus ; la carte dit « un nombre limité de fois » |
 | « Je n'ai pas de liseuse compatible » | Format, appareil | Aider ; sinon, geste commercial |
 | « Je veux être remboursé » | Case cochée **et** confirmation envoyée ? Livre demandé ? | Appliquer le droit ou le geste commercial ; **toujours annuler le Cadeau** en cas de remboursement |
 | « Je voulais un autre titre » | Livre demandé ? | Non : annuler, rembourser, refaire. Il n'y a pas d'échange automatique |
@@ -155,8 +155,8 @@ cadeau comme un prêt, un partage ou une revente.
   2011/83/UE, art. 22 **[S]**.
 - **Validité** : une expiration courte d'un droit payé risque d'être jugée abusive (C. conso., art. L212-1 **[M]**). Le
   logiciel accepte une date limite, facultative ; le choix d'en mettre une est à prendre avec l'exploitant et l'avocat.
-- **« Usage unique »** : ces mots sont aujourd'hui imprimés sur la carte dans tous les modes. Ils sont inexacts en mode
-  fichier et contrediraient ce que vous annoncez avant l'achat ; ne pas ouvrir ce mode avant la correction.
+- **Mention de la carte** : « Usage unique » en mode compte ; en mode fichier, « Usage personnel : le code ne sert qu'un
+  nombre limité de fois ». Annoncer le nombre exact avant l'achat.
 - **Marquage** : le service ne marque rien. S'il est promis à l'éditeur, c'est vous qui le posez ; le numéro du cadeau
   et celui de la présentation, reçus avec chaque demande, évitent d'y écrire un nom.
 - **Taux de TVA** : CGI, art. 278-0 bis **[M]** ; qualification du code (bon à usage unique) et bénéficiaire à

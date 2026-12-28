@@ -124,6 +124,8 @@ jobs:
         with:
           ref: ${{ needs.eligibility.outputs.head_sha }}
           fetch-depth: 0
+          # Code of the pull request is built below: the token does not stay on the disk.
+          persist-credentials: false
 
       # On pull_request events the action replaces .claude/ and CLAUDE.md with the versions of
       # the BASE branch (a pull request cannot rewrite its own reviewer) and keeps the pull

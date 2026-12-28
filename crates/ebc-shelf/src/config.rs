@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use ebc_partner::{Keyring, Secret, SecretPolicy, Signer, SigningKey, check_url};
+use ebc_partner::{Keyring, ProxyHeader, Secret, SecretPolicy, Signer, SigningKey, check_url};
 
 /// Who may upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +216,9 @@ pub struct Config {
     pub max_concurrent_uploads: u32,
     /// `EBC_SHELF_TRUST_PROXY`: identify clients by the last `X-Forwarded-For` entry.
     pub trust_proxy: bool,
+    /// The header the proxy names the client in: `X-Forwarded-For`, or `Forwarded` with
+    /// `EBC_SHELF_TRUST_PROXY=forwarded`.
+    pub proxy_header: ProxyHeader,
     /// Time-out of calls to the core and to the SMTP server, in milliseconds.
     pub outbound_timeout_ms: u64,
 }
@@ -311,6 +314,7 @@ impl Config {
             max_connections: 1_024,
             max_concurrent_uploads: 4,
             trust_proxy: false,
+            proxy_header: ProxyHeader::default(),
             outbound_timeout_ms: 15_000,
         }
     }
@@ -326,6 +330,17 @@ impl Config {
             if let Ok(path) = std::env::var(format!("{name}_FILE")) {
                 let text = std::fs::read_to_string(&path)
                     .map_err(|e| bad(name, format!("{name}_FILE cannot be read: {e}")))?;
+                // An empty file would silently do without: with the shared secret, say, in
+                // place of the signing key.
+                if text.trim().is_empty() {
+                    return Err(bad(name, format!("the file of {name}_FILE is empty")));
+                }
+                if std::env::var(name).is_ok_and(|value| !value.trim().is_empty()) {
+                    return Err(bad(
+                        name,
+                        format!("{name} and {name}_FILE are both set: keep one"),
+                    ));
+                }
                 from_files.insert(name, text);
             }
         }
@@ -471,6 +486,7 @@ impl Config {
         let partner_signing_key = text("EBC_SHELF_PARTNER_SIGNING_KEY");
         if let Some(key) = &partner_signing_key {
             SigningKey::parse(key)
+                .and_then(|key| key.check(policy))
                 .map_err(|e| bad("EBC_SHELF_PARTNER_SIGNING_KEY", e.to_string()))?;
         }
         let mb = |name: &'static str, default: u64| -> Result<u64, ConfigError> {
@@ -517,6 +533,7 @@ impl Config {
         if suspend_after_upheld == 0 || suspend_after_false_declarations == 0 {
             return Err(bad("EBC_SHELF_SUSPEND_AFTER_*", "must be at least 1"));
         }
+        let forwarded = text("EBC_SHELF_TRUST_PROXY").as_deref() == Some("forwarded");
         let config = Self {
             dev_mode,
             bind,
@@ -587,7 +604,12 @@ impl Config {
             body_idle_timeout_secs: number("EBC_SHELF_BODY_IDLE_TIMEOUT_SECS", 30)?,
             max_connections: small("EBC_SHELF_MAX_CONNECTIONS", 1_024)?,
             max_concurrent_uploads: small("EBC_SHELF_MAX_CONCURRENT_UPLOADS", 4)?.max(1),
-            trust_proxy: flag("EBC_SHELF_TRUST_PROXY", false)?,
+            trust_proxy: forwarded || flag("EBC_SHELF_TRUST_PROXY", false)?,
+            proxy_header: if forwarded {
+                ProxyHeader::Forwarded
+            } else {
+                ProxyHeader::XForwardedFor
+            },
             outbound_timeout_ms: 15_000,
         };
         if config.link_ttl_secs > 3_600 {
@@ -749,15 +771,18 @@ mod tests {
         assert!(!config.is_https() && config.dev_mode);
     }
 
-    const KEY_A: &str = "8f0c1f5c9a7be2d4463f0f7f1c5de0a9b1c2d3e4f5061728394a5b6c7d8e9f01";
-    const KEY_B: &str = "2b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfe";
+    /// Computed: a key written here would be a published one.
+    fn key(name: &str) -> &'static str {
+        let digest = ebc_partner::hmac_sha256(b"shelf configuration tests", name.as_bytes());
+        ebc_partner::hex(&digest).leak()
+    }
 
     fn production(changes: &[(&'static str, &'static str)]) -> Result<Config, ConfigError> {
         let mut pairs = vec![
             ("EBC_SHELF_PUBLIC_URL", "https://etagere.example"),
             ("EBC_SHELF_OPERATOR_EMAIL", "a@exemple.fr"),
-            ("EBC_SHELF_SECRET", KEY_A),
-            ("EBC_SHELF_PARTNER_SECRET", KEY_B),
+            ("EBC_SHELF_SECRET", key("a")),
+            ("EBC_SHELF_PARTNER_SECRET", key("b")),
             ("EBC_CORE_URL", "https://ebk.example"),
         ];
         for change in changes {
@@ -789,7 +814,7 @@ mod tests {
             ("EBC_SHELF_SECRET", ""),
             ("EBC_SHELF_SECRET", "short"),
             ("EBC_SHELF_SECRET", "a-long-enough-secret-value"),
-            ("EBC_SHELF_PARTNER_SECRET", KEY_A),
+            ("EBC_SHELF_PARTNER_SECRET", key("a")),
             ("EBC_SHELF_PARTNER_SECRET", "dev-secret-etagere-0123456789"),
             ("EBC_SHELF_PARTNER_PREVIOUS_SECRET", "aaaaaaaaaaaaaaaa"),
             ("EBC_SHELF_PARTNER_SIGNING_KEY", "ebc_ed_1"),
@@ -829,7 +854,7 @@ mod tests {
         let mut config = production(&[]).unwrap();
         config.smtp_url = Some("smtps://user:smtp-password@mail.example".to_owned());
         let shown = format!("{config:?}");
-        for secret in [KEY_A, KEY_B, "smtp-password"] {
+        for secret in [key("a"), key("b"), "smtp-password"] {
             assert!(!shown.contains(secret), "{shown}");
         }
     }

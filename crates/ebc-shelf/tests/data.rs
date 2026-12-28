@@ -7,11 +7,12 @@ mod common;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use axum::http::StatusCode;
 use common::*;
 use ebc_partner::sha256_hex;
-use ebc_shelf::store::{AccountStatus, Marking, StoreError};
+use ebc_shelf::store::{AccountStatus, Blob, DeliveryEvent, Marking, StoreError};
 use ebc_shelf::{AppState, Config, FileStore, ManualClock, MemoryMailer, MemoryStore, Store};
 use serde_json::json;
 
@@ -121,10 +122,11 @@ async fn starting_on_an_older_data_directory_removes_codes_and_needless_identity
         "Oyonnax",
         "1980-02-03",
         "+33 6",
-        "orphan",
     ] {
         assert!(!after.contains(gone), "{gone} is still on the disk");
     }
+    // A file no record names stays: the records may be older than it.
+    assert!(after.contains("orphan"));
     let db = shelf.state.snapshot();
     // What the shelf needs is still there.
     assert_eq!(db.gifts[0].core_id.as_deref(), Some("g_1"));
@@ -459,11 +461,9 @@ async fn every_download_leaves_one_trace_whatever_its_form() {
         assert!(client.len() == 16 && !client.contains('.'), "a pseudonym, not an address");
     }
     // Pseudonyms go after the security-log period, the rest after the longer one.
-    shelf.clock.advance(181 * DAY);
-    shelf.state.purge();
+    shelf.live(181 * DAY).await;
     assert!(log(&shelf).iter().all(|e| e.client.is_none()) && log(&shelf).len() == 3);
-    shelf.clock.advance(1_826 * DAY);
-    shelf.state.purge();
+    shelf.live(1_826 * DAY).await;
     assert!(log(&shelf).is_empty());
 }
 
@@ -476,22 +476,19 @@ async fn an_inactive_account_is_warned_then_closed_unless_a_card_is_still_out() 
     upload_ok(&mut idle, "Un", "", &epub("Un", None, &[])).await;
     let mut giving = signed_in(&shelf, AUTHOR).await;
     let book = upload_ok(&mut giving, "Deux", "", &epub("Deux", None, &[])).await;
-    let (gift, _, _) = make_gift(&mut giving, &book).await;
+    let (gift, core_id, _) = make_gift(&mut giving, &book).await;
     signed_in(&shelf, OPERATOR).await;
     let state_of = |email: &str| {
         let db = shelf.state.snapshot();
         db.accounts.iter().find(|a| a.email == email).unwrap().status.clone()
     };
-    shelf.clock.advance(699 * DAY);
-    shelf.state.maintain().await;
+    shelf.live(699 * DAY).await;
     let sent = shelf.mail.sent_to("partie@exemple.fr").len();
-    shelf.clock.advance(2 * DAY);
-    shelf.state.maintain().await;
+    shelf.live(2 * DAY).await;
     let mails = shelf.mail.sent_to("partie@exemple.fr");
     assert_eq!(mails.len(), sent + 1);
     assert!(mails.last().unwrap().text.contains("sera fermé"));
-    shelf.clock.advance(31 * DAY);
-    shelf.state.maintain().await;
+    shelf.live(31 * DAY).await;
     assert!(matches!(state_of("partie@exemple.fr"), AccountStatus::Closed { .. }));
     assert_eq!(shelf.store.blob_names().len(), 1);
     // A card that can still be used keeps its account; the recipient's name does not stay.
@@ -499,4 +496,208 @@ async fn an_inactive_account_is_warned_then_closed_unless_a_card_is_still_out() 
     let record = shelf.state.snapshot().gift(&gift).unwrap().clone();
     assert!(record.is_live() && record.recipient_name.is_none());
     assert_eq!(state_of(OPERATOR), AccountStatus::Active);
+    // Used up at the core, it cannot be used any more: warned in turn, then closed.
+    shelf.core.set_status(&core_id, "exhausted");
+    shelf.live(2 * DAY).await;
+    assert_eq!(shelf.state.snapshot().gift(&gift).unwrap().finished_at.map(|_| ()), Some(()));
+    shelf.live(31 * DAY).await;
+    assert!(matches!(state_of(AUTHOR), AccountStatus::Closed { .. }));
+}
+
+#[tokio::test]
+async fn a_start_with_a_wrong_clock_erases_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = on_disk(dir.path(), T0).await;
+    let mut operator = signed_in(&first, OPERATOR).await;
+    let mut author = signed_in(&first, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    make_gift(&mut author, &book).await;
+    uphold(&first, &mut operator, &book, &[]).await;
+    first.state.maintain().await;
+    drop((operator, author));
+    drop(first);
+    // Restarted a minute later, with a clock two years ahead.
+    let second = on_disk(dir.path(), T0 + 2 * 365 * DAY).await;
+    second.state.maintain().await;
+    let snapshot = second.state.snapshot();
+    assert!(snapshot.book(&book).unwrap().keeps_file(), "erased: {:?}", snapshot.gifts[0].state);
+}
+
+#[tokio::test]
+async fn a_full_disk_does_not_send_the_same_mail_twice() {
+    #[derive(Debug, Default)]
+    struct Full(MemoryStore, AtomicBool);
+    impl Full {
+        fn check(&self) -> Result<(), StoreError> {
+            if self.1.load(Ordering::SeqCst) {
+                Err(StoreError::Full { path: "db.json".into() })
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Store for Full {
+        fn load(&self) -> Result<ebc_shelf::Db, StoreError> {
+            self.0.load()
+        }
+        fn save(&self, _: &ebc_shelf::Db) -> Result<(), StoreError> {
+            self.check()
+        }
+        fn append_delivery(&self, _: &DeliveryEvent) -> Result<(), StoreError> {
+            self.check()
+        }
+        fn replace_deliveries(&self, _: &[DeliveryEvent]) -> Result<(), StoreError> {
+            self.check()
+        }
+        fn put_blob(&self, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
+            self.0.put_blob(sha256, bytes)
+        }
+        fn open_blob(&self, sha256: &str) -> Result<Option<Blob>, StoreError> {
+            self.0.open_blob(sha256)
+        }
+        fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
+            self.0.delete_blob(sha256)
+        }
+        fn blob_names(&self) -> Result<Vec<String>, StoreError> {
+            Store::blob_names(&self.0)
+        }
+        fn probe(&self) -> Result<(), StoreError> {
+            self.check()
+        }
+    }
+    /// A relay that is away until told otherwise.
+    struct Relay(AtomicBool, AtomicUsize);
+    impl ebc_shelf::Mailer for Relay {
+        fn send(&self, _: ebc_shelf::OutgoingMail, _: i64) -> ebc_shelf::mail::MailFuture<'_> {
+            let away = self.0.load(Ordering::SeqCst);
+            if !away {
+                self.1.fetch_add(1, Ordering::SeqCst);
+            }
+            Box::pin(async move {
+                if away {
+                    Err(ebc_shelf::mail::MailError::Transport("away".into()))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+    }
+    let store = Arc::new(Full::default());
+    let relay = Arc::new(Relay(AtomicBool::new(true), AtomicUsize::new(0)));
+    let clock = Arc::new(ManualClock::new(T0));
+    let state = AppState::builder(Config::for_tests())
+        .mailer(relay.clone())
+        .clock(clock.clone())
+        .store(store.clone())
+        .build()
+        .unwrap();
+    let shelf = Shelf {
+        router: ebc_shelf::app(state.clone()),
+        state,
+        mail: Arc::new(MemoryMailer::new()),
+        clock,
+        store: Arc::new(MemoryStore::new()),
+        core: start_core(&Config::for_tests().partner_secret).await.1,
+    };
+    notice_from(&shelf, "203.0.113.1", "Le livre de Jeanne Roy", "a@exemple.fr").await;
+    assert_eq!(shelf.state.snapshot().outbox.len(), 2);
+    store.1.store(true, Ordering::SeqCst);
+    relay.0.store(false, Ordering::SeqCst);
+    for _ in 0..12 {
+        shelf.clock.advance(300);
+        shelf.state.maintain().await;
+    }
+    let sent = relay.1.load(Ordering::SeqCst);
+    assert!(sent <= 2, "two mails sent {sent} times in an hour");
+}
+
+#[tokio::test]
+async fn records_older_than_the_files_erase_none_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let shelf = on_disk(dir.path(), T0).await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let db = dir.path().join("db.json");
+    let old = std::fs::read(&db).unwrap();
+    upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let files = || std::fs::read_dir(dir.path().join("files")).unwrap().count();
+    assert_eq!(files(), 1);
+    drop(author);
+    drop(shelf);
+    std::fs::write(&db, old).unwrap();
+    drop(on_disk(dir.path(), T0).await);
+    assert_eq!(files(), 1);
+}
+
+#[tokio::test]
+async fn every_network_that_uses_a_link_is_in_the_log() {
+    let shelf = shelf().await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let (gift, core_id, _) = make_gift(&mut author, &book).await;
+    let path = download_path(&shelf, &core_id, &gift).await;
+    for n in 0..30 {
+        assert_eq!(
+            Browser::at(&shelf, &format!("203.0.{n}.4")).get(&path).await.status,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(shelf.state.snapshot().deliveries.len(), 30);
+}
+
+/// The person who receives the card objects: the names go, here and at the core, and the
+/// gift keeps working.
+#[tokio::test]
+async fn the_names_of_a_gift_are_forgotten_without_cancelling_it() {
+    let shelf = shelf().await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let (gift, core_id, _) = make_gift(&mut author, &book).await;
+    author.get(&format!("/livres/{book}")).await;
+    // The core is away: it is told later.
+    *shelf.core.down.lock().unwrap() = true;
+    let reply = author.post(&format!("/cadeaux/{gift}/oublier"), &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    let record = shelf.state.snapshot().gift(&gift).unwrap().clone();
+    assert!(record.recipient_name.is_none() && record.is_live() && record.forget_pending);
+    *shelf.core.down.lock().unwrap() = false;
+    shelf.state.maintain().await;
+    assert!(!shelf.state.snapshot().gift(&gift).unwrap().forget_pending);
+    assert!(shelf.core.calls.lock().unwrap().contains(&format!("forget {core_id}")));
+    assert_eq!(link_request(&shelf, &core_id, &gift, 1).await.status, StatusCode::OK);
+    // Another account cannot do it.
+    let mut other = signed_in(&shelf, "autre@exemple.fr").await;
+    other.get("/compte").await;
+    let reply = other.post(&format!("/cadeaux/{gift}/oublier"), &[]).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_account_takes_its_own_data_away_and_nobody_elses() {
+    let shelf = shelf().await;
+    let mut author = signed_in(&shelf, AUTHOR).await;
+    let book = upload_ok(&mut author, "Un", "", &epub("Un", None, &[])).await;
+    let (gift, _, code) = make_gift(&mut author, &book).await;
+    let mut other = signed_in(&shelf, "autre@exemple.fr").await;
+    let theirs = upload_ok(&mut other, "Deux", "", &epub("Deux", None, &[])).await;
+    let reply = author.get("/compte/donnees.json").await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let text = reply.text();
+    for mine in [AUTHOR, "Jeanne Roy", &book, &gift, "declared_at", "upload"] {
+        assert!(text.contains(mine), "{mine}");
+    }
+    for hidden in ["autre@exemple.fr", &theirs, &code] {
+        assert!(!text.contains(hidden), "{hidden}");
+    }
+    let stranger = Browser::new(&shelf).get("/compte/donnees.json").await;
+    assert_eq!(stranger.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn robots_and_text_mining_are_turned_away() {
+    let shelf = shelf().await;
+    let mut anybody = Browser::new(&shelf);
+    assert!(anybody.get("/robots.txt").await.text().contains("Disallow: /"));
+    let home = anybody.get("/").await;
+    assert_eq!(home.headers["tdm-reservation"], "1");
+    assert!(anybody.get("/.well-known/tdmrep.json").await.text().contains("tdm-reservation"));
 }

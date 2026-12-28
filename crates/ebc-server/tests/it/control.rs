@@ -3,15 +3,13 @@
 use std::sync::Arc;
 
 use crate::common::*;
+use axum::body::Bytes;
 use axum::http::{Method, StatusCode};
+use ebc_partner::Signer;
 use ebc_server::{CardRenderError, CardRenderer, CardRequest};
 use serde_json::{Value, json};
 
 const ISBN: &str = "9782070360024";
-
-fn text(value: &Value, key: &str) -> String {
-    value[key].as_str().unwrap().to_owned()
-}
 
 async fn post(h: &Harness, path: &str, body: Value) -> Reply {
     let body = if body.is_null() { String::new() } else { body.to_string() };
@@ -20,10 +18,6 @@ async fn post(h: &Harness, path: &str, body: Value) -> Reply {
 
 async fn claim(h: &Harness, code: &str) -> StatusCode {
     h.post_form(&format!("/k/{code}/download"), &[]).await.status
-}
-
-fn events(h: &Harness) -> Vec<ebc_server::audit::AuditLine> {
-    ebc_server::audit::verify(&h.state.db.store().read_events().unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -172,8 +166,15 @@ async fn a_partner_that_stops_keeps_its_gifts_working() {
 async fn an_endpoint_that_keeps_failing_is_announced_on_the_page() {
     let h = Harness::new();
     let shop = start_shop().await;
-    let bad = text(&h.file_gift_at(&shop, "/ebc/refuse", json!({})).await, "code");
+    let refused = text(&h.file_gift_at(&shop, "/ebc/refuse", json!({})).await, "code");
     let good = text(&h.file_gift_at(&shop, "/ebc/file", json!({})).await, "code");
+    // A gift the partner refuses (refunded, say) tells nothing about its other gifts.
+    for _ in 0..3 {
+        assert_eq!(claim(&h, &refused).await, StatusCode::BAD_GATEWAY);
+    }
+    assert!(!h.get(&format!("/k/{good}")).await.has_id("partner-failing"));
+    let bad = text(&h.file_gift_at(&shop, "/ebc/file", json!({})).await, "code");
+    shop.fail_first.store(3, std::sync::atomic::Ordering::SeqCst);
     for _ in 0..3 {
         assert!(!h.get(&format!("/k/{good}")).await.has_id("partner-failing"));
         assert_eq!(claim(&h, &bad).await, StatusCode::BAD_GATEWAY);
@@ -410,4 +411,202 @@ async fn the_event_log_tells_what_happened_to_a_gift() {
         let request = lines[index].event.request.as_ref().unwrap();
         assert_eq!(request.partner, SHELF_ID);
     }
+}
+
+#[tokio::test]
+async fn blocks_exports_and_actions_reach_the_partners_own_gifts_only() {
+    let h = Harness::with(loopback);
+    let gift =
+        h.file_gift(json!({ "book": { "title": "Le Horla", "isbn13": "9782070360024" } })).await;
+    let (id, code) = (text(&gift, "id"), text(&gift, "code"));
+    let session = h.post_form(&format!("/k/{code}/download"), &[]).await.location();
+    let blocks = json!({ "isbn": "9782070360024", "urgent": true });
+    let own = h
+        .shelf(
+            Method::POST,
+            &format!("{API}/blocks"),
+            json!({ "isbn_prefix": "97899" }).to_string(),
+        )
+        .await
+        .json();
+    // The other partner: an urgent block and a cover withdrawal for the very same ISBN.
+    for (path, body) in
+        [("blocks", blocks), ("cover-withdrawals", json!({ "isbn": "9782070360024" }))]
+    {
+        let reply = h.partner_json(Method::POST, &format!("{API}/{path}"), &body, &[]).await;
+        assert!(reply.status.is_success(), "{}", reply.text());
+    }
+    assert_eq!(h.get(&session).await.status, StatusCode::SEE_OTHER, "session untouched");
+    for action in ["suspend", "resume", "forget", "cancel", "reissue"] {
+        let reply = h.partner(Method::POST, &format!("{API}/gifts/{id}/{action}"), "", &[]).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{action}");
+    }
+    for path in [format!("gifts/{id}"), format!("gifts/{id}/code"), format!("gifts/{id}/card.pdf")]
+    {
+        let reply = h.partner(Method::GET, &format!("{API}/{path}"), "", &[]).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let remove = format!("{API}/blocks/{}/remove", text(&own, "id"));
+    assert_eq!(h.partner(Method::POST, &remove, "", &[]).await.status, StatusCode::NOT_FOUND);
+    let look =
+        h.partner_json(Method::POST, &format!("{API}/lookup"), &json!({ "code": code }), &[]).await;
+    assert_eq!(look.status, StatusCode::NOT_FOUND);
+    for path in ["gifts", "gifts.csv", "blocks"] {
+        let page = h.partner(Method::GET, &format!("{API}/{path}"), "", &[]).await.text();
+        assert!(!page.contains(&id) && !page.contains(&text(&own, "id")), "{page}");
+    }
+    // A cursor made from the other partner's gift.
+    let cursor = format!("{API}/gifts?after={}.{id}", T0 - 1);
+    assert!(!h.partner(Method::GET, &cursor, "", &[]).await.text().contains(&id));
+}
+
+/// A French Excel cuts a quoted field at its semicolons.
+#[tokio::test]
+async fn the_csv_carries_no_formula_where_semicolons_separate_cells() {
+    let h = Harness::with(loopback);
+    let book = json!({ "title": "Un", "publisher": "Démo;=1+cmd|' /C calc'!A0;fin" });
+    account_gift(&h, json!({ "book": book })).await;
+    let csv = h.partner(Method::GET, &format!("{API}/gifts.csv"), "", &[]).await.text();
+    let line = csv.lines().nth(1).unwrap();
+    let cells: Vec<&str> = line.split(';').collect();
+    assert!(!cells.iter().any(|c| c.starts_with(['=', '+', '-', '@'])), "{cells:?}");
+}
+
+/// After a leak of a partner's secret the log says which codes went with it.
+#[tokio::test]
+async fn reading_a_code_or_a_card_leaves_a_line_in_the_log() {
+    let h = Harness::with(loopback);
+    let id = text(&account_gift(&h, json!({})).await, "id");
+    let before = events(&h).len();
+    for path in ["code", "card.pdf"] {
+        let reply = h.partner(Method::GET, &format!("{API}/gifts/{id}/{path}"), "", &[]).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+    }
+    assert!(events(&h).len() > before);
+}
+
+#[tokio::test]
+async fn an_urgent_block_of_the_operator_ends_open_sessions_and_is_logged() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_path_buf();
+    let h = Harness::with(|c| c.blocklist = Some(path.clone()));
+    let gift = h.file_gift(json!({})).await;
+    let session =
+        h.post_form(&format!("/k/{}/download", text(&gift, "code")), &[]).await.location();
+    std::fs::write(&path, "9782070360024 urgent\n").unwrap();
+    h.state.maintain().unwrap();
+    let page = h.get(&format!("/k/{}", text(&gift, "code"))).await;
+    assert!(page.has_id("suspended"));
+    assert_ne!(h.get(&session).await.status, StatusCode::SEE_OTHER);
+    // The log says since when, and until when.
+    std::fs::write(&path, "").unwrap();
+    h.state.maintain().unwrap();
+    let logged: Vec<_> = events(&h)
+        .into_iter()
+        .filter(|line| line.event.event.starts_with("operator."))
+        .map(|line| (line.event.event, line.event.isbn, line.event.detail))
+        .collect();
+    let isbn = Some("9782070360024".to_owned());
+    let urgent = Some("urgent".to_owned());
+    assert_eq!(
+        logged,
+        [
+            ("operator.block_added".to_owned(), isbn.clone(), urgent.clone()),
+            ("operator.block_removed".to_owned(), isbn, urgent),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_head_request_is_good_once_like_a_get() {
+    let h = Harness::with(loopback);
+    let path = format!("{API}/gifts");
+    let signer = Signer::Shared(secret(PARTNER_SECRET));
+    for expected in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+        let who = (PARTNER_ID, T0, &[0xab; 16]);
+        let reply = h.signed_with(&signer, who, Method::HEAD, &path, Bytes::new(), &[]).await;
+        assert_eq!(reply.status, expected);
+    }
+}
+
+/// What the operator does by hand: one gift, one cover, one notice.
+#[tokio::test]
+async fn the_operator_suspends_one_gift_withdraws_covers_and_removes_notices() {
+    use ebc_server::operator::Command;
+    let h = Harness::new();
+    let gift = h.file_gift(json!({ "cover_rights": "print_licence" })).await;
+    let (id, code) = (text(&gift, "id"), text(&gift, "code"));
+    let session = h.post_form(&format!("/k/{code}/download"), &[]).await.location();
+    let obey = |command: Command| h.state.obey(&command);
+    obey(Command::Suspend { gift: id.clone() }).unwrap();
+    assert_eq!(h.get(&session).await.status, StatusCode::NOT_FOUND, "sessions end");
+    // The partner cannot lift it.
+    let resumed = h.shelf(Method::POST, &format!("{API}/gifts/{id}/resume"), "").await.json();
+    assert_eq!(
+        (&resumed["suspended"], &resumed["suspended_by"]),
+        (&json!(true), &json!("operator"))
+    );
+    assert!(h.get(&format!("/k/{code}")).await.has_id("suspended"));
+    obey(Command::Resume { gift: id.clone() }).unwrap();
+    assert!(!h.get(&format!("/k/{code}")).await.has_id("suspended"));
+
+    // A cover: by ISBN for every partner, whose own lift changes nothing; or of one gift.
+    let cover = format!("{API}/gifts/{id}/cover");
+    let png = include_bytes!("../../../../docs/samples/poche-home_a4-typographic-fr-1.png");
+    let put = || h.shelf(Method::PUT, &cover, &png[..]);
+    assert_eq!(put().await.status, StatusCode::OK);
+    obey(Command::WithdrawCover { what: "978-2-07-036002-4".to_owned() }).unwrap();
+    assert!(h.state.db.view(|db| db.gifts[&id].cover.is_none()));
+    let lift = json!({ "isbn": "9782070360024", "lift": true }).to_string();
+    h.shelf(Method::POST, &format!("{API}/cover-withdrawals"), lift).await;
+    assert_eq!(put().await.status, StatusCode::CONFLICT);
+    obey(Command::RestoreCover { isbn: "9782070360024".to_owned() }).unwrap();
+    assert_eq!(put().await.status, StatusCode::OK);
+    obey(Command::WithdrawCover { what: id.clone() }).unwrap();
+    assert_eq!(put().await.status, StatusCode::CONFLICT);
+
+    let form = [("location", "Le Horla"), ("explanation", "x"), ("good_faith", "1")];
+    h.post_form("/signaler", &form).await;
+    let notice = h.state.db.view(|db| db.notices.keys().next().unwrap().clone());
+    obey(Command::RemoveNotice { notice: notice.clone() }).unwrap();
+    assert!(h.state.db.view(|db| db.notices.is_empty()));
+    for unknown in [
+        Command::Suspend { gift: "g_404".to_owned() },
+        Command::WithdrawCover { what: "g_404".to_owned() },
+        Command::WithdrawCover { what: "9782070360025".to_owned() },
+        Command::RemoveNotice { notice },
+    ] {
+        assert!(h.state.obey(&unknown).is_err(), "{unknown:?}");
+    }
+    let names: Vec<String> = events(&h).into_iter().map(|line| line.event.event).collect();
+    for event in ["operator.suspended", "operator.resumed", "gift.cover_refused", "notice.removed"]
+    {
+        assert!(names.iter().any(|name| name == event), "{event}");
+    }
+}
+
+/// A publisher gets the lines of its own books, without the store's order references.
+#[tokio::test]
+async fn an_extract_holds_one_publishers_books_and_nothing_of_the_stores() {
+    let h = Harness::with(loopback);
+    for (n, isbn) in ["9782070360024", "9782253004226"].into_iter().enumerate() {
+        let book = json!({ "title": "Un", "isbn13": isbn });
+        account_gift(&h, json!({ "book": book, "order_ref": format!("ORD-{n}") })).await;
+    }
+    let path = format!("{API}/gifts.csv?isbn_prefix=978-2-07");
+    let csv = h.partner(Method::GET, &path, "", &[]).await.text();
+    assert_eq!(csv.lines().count(), 2, "{csv}");
+    assert!(csv.contains("9782070360024") && !csv.contains("ORD-") && !csv.contains("order_ref"));
+    // The operator makes the same extract, when the store agreed.
+    let by_hand = h.state.obey(&ebc_server::operator::Command::Extract {
+        partner: PARTNER_ID.to_owned(),
+        isbn: "978-2-07".to_owned(),
+    });
+    assert_eq!(by_hand.unwrap(), csv);
+    let path = format!("{API}/gifts?isbn_prefix=9782253004226");
+    let list = h.partner(Method::GET, &path, "", &[]).await.json();
+    assert_eq!(list["gifts"].as_array().unwrap().len(), 1);
+    assert!(list["gifts"][0].get("order_ref").is_none());
+    let wrong = h.partner(Method::GET, &format!("{API}/gifts?isbn_prefix=123"), "", &[]).await;
+    assert_eq!(wrong.status, StatusCode::BAD_REQUEST);
 }

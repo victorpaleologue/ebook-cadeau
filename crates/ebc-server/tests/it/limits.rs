@@ -1,7 +1,7 @@
 //! What one card, one visitor, one network or one partner can consume.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::common::*;
@@ -9,10 +9,6 @@ use axum::http::{Method, StatusCode};
 use ebc_model::GiftCode;
 use ebc_server::{FileStore, Store};
 use serde_json::json;
-
-fn text(value: &serde_json::Value, key: &str) -> String {
-    value[key].as_str().unwrap().to_owned()
-}
 
 /// A shop whose links live 20 s, so that a session has to ask for new ones.
 async fn short_link_shop(now: Arc<AtomicI64>) -> (Receiver, Arc<AtomicUsize>) {
@@ -497,4 +493,116 @@ async fn links_are_never_mixed_between_gifts() {
         let target = h.get(session).await.location();
         assert!(target.ends_with(&format!("/book-{n}.epub")), "{n}: {target}");
     }
+}
+
+/// One claim, one line in the log and one write; a card cannot keep the service busy.
+#[tokio::test]
+async fn a_button_pressed_again_and_again_is_one_claim() {
+    let h = Harness::with(loopback);
+    let gift = account_gift(&h, json!({})).await;
+    let path = format!("/k/{}/redeem", text(&gift, "code"));
+    let mut accepted = 0;
+    for _ in 0..300 {
+        accepted += u32::from(h.post_form(&path, &[]).await.status == StatusCode::SEE_OTHER);
+    }
+    let logged = events(&h).iter().filter(|l| l.event.event == "gift.redirected").count();
+    assert!(accepted <= 30 && logged == 1, "{accepted} accepted, {logged} lines logged");
+}
+
+#[tokio::test]
+async fn one_card_makes_a_limited_number_of_pair_codes() {
+    let h = Harness::new();
+    let gift = h.file_gift(json!({})).await;
+    let path = format!("/k/{}/pair", text(&gift, "code"));
+    let mut accepted = 0;
+    for _ in 0..200 {
+        accepted += u32::from(h.post_form(&path, &[]).await.status == StatusCode::OK);
+    }
+    assert!(accepted <= 30, "{accepted}");
+    assert_eq!(h.state.db.view(|db| db.pairs.len()), 1, "pressed again: the same code");
+}
+
+/// The card is reissued while the partner prepares the link of its old code.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_claim_under_way_dies_with_the_code_it_was_made_with() {
+    let waiting = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(AtomicBool::new(false));
+    let (w, r) = (waiting.clone(), release.clone());
+    let shop = Receiver::start(move |request| {
+        w.store(true, Ordering::SeqCst);
+        while !r.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let host = request.headers["host"].to_str().unwrap();
+        let link =
+            json!({ "download_url": format!("http://{host}/dl/x.epub"), "expires_at": T0 + 300 });
+        (StatusCode::OK, link.to_string().into_bytes())
+    })
+    .await;
+    let h = Arc::new(Harness::new());
+    let gift = h.file_gift_at(&shop, "/ebc/file", json!({ "max_claims": 1 })).await;
+    let (id, old) = (text(&gift, "id"), text(&gift, "code"));
+    let thief = {
+        let (h, path) = (h.clone(), format!("/k/{old}/download"));
+        tokio::spawn(async move { h.post_form(&path, &[]).await })
+    };
+    while !waiting.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let reissued = h.shelf(Method::POST, &format!("{API}/gifts/{id}/reissue"), "").await;
+    assert_eq!(reissued.status, StatusCode::OK);
+    release.store(true, Ordering::SeqCst);
+    let thief = thief.await.unwrap();
+    let left = h.shelf(Method::GET, &format!("{API}/gifts/{id}"), "").await.json();
+    assert_ne!(
+        thief.status,
+        StatusCode::SEE_OTHER,
+        "claims left on the new card: {}",
+        left["claims_left"]
+    );
+}
+
+#[tokio::test]
+async fn clients_behind_a_proxy_are_told_apart_with_or_without_a_port() {
+    let h = Harness::new();
+    for n in 0..10u64 {
+        let code = ebc_model::GiftCode::from_payload(n + 1).unwrap().compact();
+        h.get_from(&format!("/k/{code}"), "198.51.100.7:40000").await;
+    }
+    let gift = h.file_gift(json!({})).await;
+    let other = h.get_from(&format!("/k/{}", text(&gift, "code")), "203.0.113.9:40001").await;
+    assert_eq!(other.status, StatusCode::OK, "another visitor is locked out");
+}
+
+/// One partner cannot fill the store of used nonces of the others, nor ask without end.
+#[tokio::test]
+async fn requests_are_limited_partner_by_partner() {
+    let h = Harness::with(|c| {
+        c.partners = vec![partner(&["127.0.0.1"], None), shelf()];
+        c.partners[1].policy.requests_per_minute = 5;
+    });
+    let path = "/api/partner/v1/blocks";
+    for _ in 0..5 {
+        assert_eq!(h.shelf(Method::GET, path, "").await.status, StatusCode::OK);
+    }
+    let refused = h.shelf(Method::GET, path, "").await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(refused.text().contains("requests_per_minute") && refused.has_header("retry-after"));
+    assert_eq!(h.partner(Method::GET, path, "", &[]).await.status, StatusCode::OK);
+    h.clock.advance(60);
+    assert_eq!(h.shelf(Method::GET, path, "").await.status, StatusCode::OK);
+}
+
+/// Licences are a lane of their own, closed like the file lane.
+#[tokio::test]
+async fn the_licence_lane_is_off_unless_enabled() {
+    let h = Harness::with(|c| {
+        c.partners = vec![partner(&["127.0.0.1"], None)];
+        c.partners[0].policy.reseller_licence = false;
+    });
+    let body = json!({ "book": { "title": "Un" }, "delivery":
+        { "type": "reseller_licence", "format": "lcpl", "url": "http://127.0.0.1/l" } });
+    let reply = h.partner_json(Method::POST, "/api/partner/v1/gifts", &body, &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.text().contains("delivery_not_enabled"), "{}", reply.text());
 }

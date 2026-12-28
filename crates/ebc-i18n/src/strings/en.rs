@@ -44,6 +44,8 @@ pub(super) fn text(msg: Msg) -> &'static str {
             "{title}. One digital copy, already paid for: nothing to pay."
         }
         Msg::CardSingleUse => "Single use.",
+        Msg::CardLimitedUse => "For personal use: the code works a limited number of times.",
+        Msg::CardPrivacy => "Personal data: {url}",
         Msg::FoldHere => "Fold here",
         Msg::CutHere => "Cut here",
         Msg::PrintedWith => "Card made with eBook Cadeau",

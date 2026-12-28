@@ -547,6 +547,22 @@ strings! {
     Reissue => ["Nouveau code (carte perdue)", "New code (lost card)", "Neuer Code (Karte verloren)", "Nuevo código (tarjeta perdida)", "Nuovo codice (biglietto perso)", "Nieuwe code (kaart kwijt)", "Novo código (cartão perdido)"];
     /// Cancel button.
     CancelGift => ["Annuler ce cadeau", "Cancel this gift", "Dieses Geschenk stornieren", "Anular este regalo", "Annulla questo regalo", "Dit cadeau annuleren", "Anular esta oferta"];
+    /// Forget button.
+    ForgetGift => ["Effacer les prénoms et le message", "Erase the names and the message", "Namen und Nachricht löschen", "Borrar los nombres y el mensaje", "Cancella i nomi e il messaggio", "Namen en bericht wissen", "Apagar os nomes e a mensagem"];
+    /// Export heading.
+    ExportTitle => ["Vos données", "Your data", "Ihre Daten", "Tus datos", "I tuoi dati", "Je gegevens", "Os seus dados"];
+    /// What the export holds.
+    ExportHelp => [
+        "Compte, identité, livres, déclarations, cadeaux, remises et décisions, dans un fichier JSON. Les fichiers des livres et les codes des cartes n’y sont pas.",
+        "Account, identity, books, declarations, gifts, deliveries and decisions, in one JSON file. The book files and the codes of the cards are not in it.",
+        "Konto, Identität, Bücher, Erklärungen, Geschenke, Auslieferungen und Entscheidungen in einer JSON-Datei. Die Buchdateien und die Codes der Karten sind nicht enthalten.",
+        "Cuenta, identidad, libros, declaraciones, regalos, entregas y decisiones, en un archivo JSON. No incluye los archivos de los libros ni los códigos de las tarjetas.",
+        "Account, identità, libri, dichiarazioni, regali, consegne e decisioni, in un file JSON. Non contiene i file dei libri né i codici dei biglietti.",
+        "Account, identiteit, boeken, verklaringen, cadeaus, leveringen en beslissingen in één JSON-bestand. De boekbestanden en de codes van de kaarten zitten er niet in.",
+        "Conta, identidade, livros, declarações, ofertas, entregas e decisões, num ficheiro JSON. Não inclui os ficheiros dos livros nem os códigos dos cartões.",
+    ];
+    /// Export link.
+    ExportLink => ["Télécharger mes données", "Download my data", "Meine Daten herunterladen", "Descargar mis datos", "Scarica i miei dati", "Mijn gegevens downloaden", "Descarregar os meus dados"];
     /// Retry button.
     Retry => ["Réessayer", "Try again", "Erneut versuchen", "Reintentar", "Riprova", "Opnieuw proberen", "Tentar novamente"];
     /// Delete book.

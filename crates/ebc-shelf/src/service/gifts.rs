@@ -9,6 +9,9 @@ use crate::core::{BookPayload, Contributor, CoreError, Delivery, IssuedCode, New
 use crate::state::{AppState, WriteError};
 use crate::store::{Account, AccountStatus, Book, Db, Gift, GiftState, Removal, StoreError};
 
+/// Gifts of inactive accounts whose state is asked from the core in a day.
+const STATUS_CALLS_PER_DAY: usize = 200;
+
 /// The gift form.
 #[derive(Debug, Clone)]
 pub(crate) struct GiftForm {
@@ -186,6 +189,8 @@ impl AppState {
                     deliveries: 0,
                     last_claim: 0,
                     last_delivery_at: None,
+                    forget_pending: false,
+                    finished_at: None,
                 });
             }
             Ok(())
@@ -254,6 +259,9 @@ impl AppState {
             gift.core_id = core_id.map(str::to_owned);
             gift.giver_name = None;
             gift.message = None;
+            if gift.forget_pending {
+                gift.recipient_name = None;
+            }
             if matches!(gift.state, GiftState::Pending { .. }) {
                 gift.core_pending = !deliverable;
                 gift.state =
@@ -339,6 +347,9 @@ impl AppState {
         let event = connection.event(self.now(), &account.id, gift_id, "reissue");
         let _ = self.write(|db| {
             db.content_log.push(event);
+            if let Some(gift) = db.gifts.iter_mut().find(|g| g.id == gift_id) {
+                gift.finished_at = None;
+            }
             Ok::<(), ()>(())
         });
         Ok(Issued::new(gift_id, answer))
@@ -395,14 +406,104 @@ impl AppState {
         }
     }
 
-    /// Tells the core about cancellations, suspensions and resumptions it does not know.
-    /// Stops at the first sign that the core cannot be reached or refuses everything.
+    /// The owner erases the names and the message of a gift, which keeps working: the person
+    /// who receives it objected, or asks for it. Gone here at once, at the core as soon as
+    /// it is told.
+    pub(crate) async fn forget_gift(
+        &self,
+        account: &Account,
+        gift_id: &str,
+        connection: &Connection,
+    ) -> Result<(), GiftError> {
+        let event = connection.event(self.now(), &account.id, gift_id, "forget");
+        self.write(|db| {
+            let gift = db
+                .gifts
+                .iter_mut()
+                .find(|g| g.id == gift_id && g.account_id == account.id && !g.is_cancelled())
+                .ok_or(GiftError::Forbidden)?;
+            // Not yet confirmed: the core may hold the names without the shelf knowing, and
+            // asking again takes the same request. They go with its answer.
+            if gift.core_id.is_some() {
+                forget_names(gift);
+            }
+            gift.forget_pending = true;
+            db.content_log.push(event);
+            Ok::<(), GiftError>(())
+        })?;
+        self.settle().await;
+        Ok(())
+    }
+
+    /// Asks the core, once a day, which gifts of accounts nobody has used for long can still
+    /// be used. One that is used up or expired no longer keeps its account open.
+    pub(crate) async fn refresh_finished(&self) {
+        use std::sync::atomic::Ordering;
+        let now = self.now();
+        if now.saturating_sub(self.finished_asked_at.load(Ordering::Relaxed)) < DAY {
+            return;
+        }
+        self.finished_asked_at.store(now, Ordering::Relaxed);
+        let since = now - self.config.retention.inactive_account_days * DAY + 31 * DAY;
+        let open: Vec<(String, String)> = self.read(|db| {
+            let idle = |g: &&Gift| {
+                db.account(&g.account_id)
+                    .is_some_and(|a| a.last_seen_at <= since && !self.is_operator(a))
+            };
+            let open = db.gifts.iter().filter(|g| g.is_live() && g.finished_at.is_none());
+            open.filter(idle)
+                .filter_map(|g| Some((g.id.clone(), g.core_id.clone()?)))
+                .take(STATUS_CALLS_PER_DAY)
+                .collect()
+        });
+        let mut finished = Vec::new();
+        for (id, core_id) in open {
+            match self.core.status(&core_id, now).await {
+                Ok(gift)
+                    if matches!(gift.status.as_str(), "exhausted" | "expired" | "cancelled") =>
+                {
+                    finished.push(id);
+                }
+                // The core has forgotten it: so has everybody who held the card.
+                Err(CoreError::Api { status: 404, code }) if !code.starts_with("http_") => {
+                    finished.push(id);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "the core did not say which gifts are used up");
+                    break;
+                }
+            }
+        }
+        if !finished.is_empty() {
+            let _ = self.write(|db| {
+                for gift in db.gifts.iter_mut().filter(|g| finished.contains(&g.id)) {
+                    gift.finished_at = Some(now);
+                }
+                Ok::<(), ()>(())
+            });
+        }
+    }
+
+    /// Tells the core about cancellations, suspensions, resumptions and erasures it does not
+    /// know. Stops at the first sign that the core cannot be reached or refuses everything.
+    /// A creation it refuses (the contract ended, the day's quota is spent) holds back other
+    /// creations only: whatever must stop is told all the same.
     pub(crate) async fn sync_core(&self) {
         let waiting: Vec<String> = self
             .read(|db| db.gifts.iter().filter(|g| g.awaits_core()).map(|g| g.id.clone()).collect());
+        let mut creations_refused = false;
         for gift_id in waiting {
+            let unknown = self.read(|db| db.gift(&gift_id).is_some_and(|g| g.core_id.is_none()));
+            if unknown && creations_refused {
+                continue;
+            }
             match self.sync_gift(&gift_id).await {
                 Ok(()) => {}
+                Err(error @ CoreError::Api { status: 403 | 429, .. }) if unknown => {
+                    tracing::warn!(gift = %gift_id, %error, "the core takes no creation now");
+                    creations_refused = true;
+                }
                 Err(
                     error @ (CoreError::Transport(_)
                     | CoreError::Api { status: 401 | 403 | 429 | 502 | 503, .. }),
@@ -450,10 +551,17 @@ impl AppState {
             (None, None) => None,
         };
         if let Some(id) = &core_id {
+            let state_told =
+                gift.core_pending || matches!(gift.state, GiftState::CancelPending { .. });
             let told = match gift.state {
+                _ if !state_told => Ok(()),
                 GiftState::CancelPending { .. } => self.core.cancel(id, now).await,
                 GiftState::Suspended { .. } => self.core.suspend(id, now).await,
                 _ => self.core.resume(id, now).await,
+            };
+            let told = match told {
+                Ok(()) if gift.forget_pending => self.core.forget(id, now).await,
+                other => other,
             };
             match told {
                 Ok(()) => {}
@@ -468,6 +576,10 @@ impl AppState {
             if let Some(current) = db.gifts.iter_mut().find(|g| g.id == gift_id) {
                 if current.state == gift.state {
                     current.core_pending = false;
+                }
+                if gift.forget_pending {
+                    current.forget_pending = false;
+                    forget_names(current);
                 }
                 if matches!(current.state, GiftState::CancelPending { .. })
                     && current.state == gift.state

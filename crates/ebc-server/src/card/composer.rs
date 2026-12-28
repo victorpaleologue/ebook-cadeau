@@ -29,7 +29,7 @@
 //! The output is deterministic for a given gift: the creation date of the PDF is the
 //! gift's, nothing reads the clock.
 
-use ebc_card::{CardError, CoverInput, FontSet, RightsBasis};
+use ebc_card::{CardError, CodeUse, CoverInput, FontSet, RightsBasis};
 use ebc_layout::{PrintProfile, Sheet};
 
 use super::{
@@ -132,6 +132,11 @@ impl CardRenderer for ComposedCardRenderer {
         let host = typed_host(&request.public_url);
         card.claim_url.clone_from(&request.claim_url);
         card.help_url = Some(format!("{host}/aide"));
+        card.privacy_url = Some(format!("{host}/confidentialite"));
+        card.code_use = match request.delivery_type {
+            "reseller_redirect" => CodeUse::Once,
+            _ => CodeUse::Limited,
+        };
         card.display_url = host;
         card.giver.clone_from(&request.giver_name);
         card.recipient.clone_from(&request.recipient_name);

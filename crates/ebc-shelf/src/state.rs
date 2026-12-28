@@ -58,6 +58,10 @@ pub(crate) struct Link {
     pub(crate) seen: Vec<String>,
 }
 
+/// Networks written in the delivery log for one link, which lives five minutes. One passed
+/// around in public has more; the log then holds enough to see it.
+const LOGGED_NETWORKS: usize = 1_000;
+
 /// Fixed-window counters keyed by client, address or account.
 #[derive(Debug, Default)]
 pub(crate) struct Counters {
@@ -189,10 +193,16 @@ pub struct Inner {
     /// Whether the last write succeeded, and when the disk was last probed.
     storage_ok: AtomicBool,
     probed_at: AtomicI64,
+    /// Mails that left but are still in the outbox, because the disk refused the change.
+    sent_mails: Mutex<HashSet<String>>,
+    /// When the core was last asked which gifts are used up.
+    pub(crate) finished_asked_at: AtomicI64,
     /// When the delivery log was last rewritten.
     pub(crate) log_purged_at: AtomicI64,
     /// Whether the operator was warned about an undeclared reverse proxy.
     pub(crate) proxy_warned: AtomicBool,
+    /// Whether the operator was warned about an unreadable proxy header.
+    pub(crate) address_warned: AtomicBool,
 }
 
 impl std::fmt::Debug for Inner {
@@ -313,15 +323,19 @@ impl AppStateBuilder {
             busy: Busy::default(),
             storage_ok: AtomicBool::new(true),
             probed_at: AtomicI64::new(i64::MIN),
+            sent_mails: Mutex::new(HashSet::new()),
+            finished_asked_at: AtomicI64::new(i64::MIN),
             log_purged_at: AtomicI64::new(i64::MIN),
             proxy_warned: AtomicBool::new(false),
+            address_warned: AtomicBool::new(false),
         })))
     }
 }
 
 /// Brings loaded records to the present form and the store in line with them: migrates
 /// (which scrubs what older versions kept, see [`Db::migrate`]), frees the operator's
-/// account from a sanction, deletes files no record uses.
+/// account from a sanction. **It deletes no file**: one that no record names may belong to
+/// records newer than these, when a backup of `db.json` was put in place.
 fn prepare(db: &mut Db, store: &dyn Store, config: &Config, now: i64) -> Result<(), StoreError> {
     let old_log = db.version < Db::VERSION && !db.deliveries.is_empty();
     let mut changed = db.migrate(now);
@@ -339,13 +353,26 @@ fn prepare(db: &mut Db, store: &dyn Store, config: &Config, now: i64) -> Result<
     if changed {
         store.save(db)?;
     }
-    for name in store.blob_names()? {
-        if !db.books.iter().any(|b| b.keeps_file() && b.sha256 == name) {
-            tracing::info!("a stored file no record uses was deleted");
-            store.delete_blob(&name)?;
-        }
+    let orphans = orphans(db, store)?.len();
+    if orphans > 0 {
+        tracing::error!(
+            files = orphans,
+            "stored files that no record names: is db.json older than the files? Put the right \
+             one back. If this is the right one, `ebc-shelf delete-orphans` removes them \
+             (README, \"The data directory\")"
+        );
     }
     Ok(())
+}
+
+/// The stored files no record names. Copies marked for one gift are not among them: they are
+/// made again when asked for, and were deleted with their last link or at the last start.
+///
+/// # Errors
+/// When the store cannot be read.
+pub fn orphans(db: &Db, store: &dyn Store) -> Result<Vec<String>, StoreError> {
+    let named = |name: &String| db.books.iter().any(|b| b.keeps_file() && b.sha256 == *name);
+    Ok(store.blob_names()?.into_iter().filter(|name| !named(name)).collect())
 }
 
 /// Why a write failed.
@@ -492,6 +519,10 @@ impl AppState {
         !account.email.is_empty() && account.email == self.config.operator_email
     }
 
+    pub(crate) fn sent_mails(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.sent_mails.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn links(&self) -> MutexGuard<'_, HashMap<String, Link>> {
         self.links.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -545,7 +576,7 @@ impl AppState {
         let link =
             links.get_mut(token_hash).filter(|l| l.expires_at > now && l.file_name == file_name)?;
         link.requests = link.requests.saturating_add(1);
-        let new = !link.seen.iter().any(|c| c == client) && link.seen.len() < 20;
+        let new = !link.seen.iter().any(|c| c == client) && link.seen.len() < LOGGED_NETWORKS;
         if new {
             link.seen.push(client.to_owned());
         }

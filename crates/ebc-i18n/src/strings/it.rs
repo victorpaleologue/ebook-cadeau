@@ -42,6 +42,8 @@ pub(super) fn text(msg: Msg) -> &'static str {
         }
         Msg::CardLegalLineNoAuthor => "{title}. Una copia digitale, già pagata: niente da pagare.",
         Msg::CardSingleUse => "Utilizzabile una sola volta.",
+        Msg::CardLimitedUse => "Uso personale: il codice funziona un numero limitato di volte.",
+        Msg::CardPrivacy => "Dati personali: {url}",
         Msg::FoldHere => "Piegare qui",
         Msg::CutHere => "Tagliare qui",
         Msg::PrintedWith => "Biglietto creato con eBook Cadeau",

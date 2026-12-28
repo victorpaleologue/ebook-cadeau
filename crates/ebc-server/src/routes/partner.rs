@@ -10,12 +10,13 @@
 //! secret or with its Ed25519 key. The timestamp must be within 300 s of the server clock.
 //! An unknown partner gets the same `401 bad_signature` as a wrong signature.
 //!
-//! Partner ids are not secret, so nothing expensive happens before the signature is
-//! known to be possibly right: malformed headers, an unknown partner or a stale timestamp
-//! are refused before the body is read; the body is then hashed while it arrives, inside
-//! the in-flight body budget shared by all requests, and kept only once the signature
-//! matches. Failed authentications are budgeted per client network
-//! (`EBC_RATE_PARTNER_FAIL_PER_10MIN`): beyond, `429` before anything is read.
+//! Partner ids are not secret, so nothing expensive happens before the sender is known.
+//! `X-EBC-Content-SHA256` announces the hash of the body, which the signature covers: the
+//! signature is checked **before a byte of the body is read**, and the body against the
+//! announced hash afterwards. Strangers therefore hold no memory of the service. Failed
+//! authentications are budgeted per client network (`EBC_RATE_PARTNER_FAIL_PER_10MIN`):
+//! beyond, they get `429`; a genuine request is answered whatever its neighbours do.
+//! Genuine requests are limited per partner (`requests_per_minute`).
 //!
 //! # Replays
 //!
@@ -24,8 +25,8 @@
 //! request again is answered with the response it got the first time — success or error —
 //! and never acts twice; the same nonce with anything else is `401 replayed`. The
 //! `Idempotency-Key` is an *additional* key that lets a partner retry with a fresh
-//! signature. The nonces of `GET` requests are kept in memory; a repeated one is
-//! `401 replayed`.
+//! signature. The nonces of `GET` and `HEAD` requests are kept in memory, for each partner
+//! apart; a repeated one is `401 replayed`.
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -33,14 +34,14 @@ use std::net::SocketAddr;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use ebc_model::{Delivery, GiftCode, GiftStatus};
 use ebc_partner::{Evidence, ProtocolError, Purpose, Received};
 use serde::Deserialize;
 
 use super::{
-    MAX_JSON_BYTES, ReadBody, client_key, code_members, header_text, json, parse_json, read_body,
+    MAX_JSON_BYTES, ReadBody, client_of, code_members, header_text, json, parse_json, read_body,
     status_json,
 };
 use crate::audit::AuditEvent;
@@ -50,7 +51,7 @@ use crate::config::Partner;
 use crate::error::ApiError;
 use crate::names::{ascii_file_name, content_disposition};
 use crate::rate::Verdict;
-use crate::service::{CodeLookup, GiftRequest};
+use crate::service::{CodeLookup, GiftRequest, quota};
 use crate::state::AppState;
 use crate::store::{BlobRef, BlockRecord, GiftRecord, IdempotencyRecord, IdempotentOutcome};
 
@@ -82,10 +83,8 @@ fn refused(error: ProtocolError) -> ApiError {
     ApiError::unauthorized(error.code(), message)
 }
 
-/// Verifies the signature headers and reads the body (at most `limit` bytes).
-///
-/// Everything that can be refused without the body is refused first; failures count
-/// against the client's partner budget.
+/// Verifies the signature, then reads the body (at most `limit` bytes) and checks that it is
+/// the one that was signed. Failures count against the client's partner budget.
 pub(super) async fn authenticate(
     state: &AppState,
     request: Request,
@@ -94,49 +93,89 @@ pub(super) async fn authenticate(
     let (parts, body) = request.into_parts();
     let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     super::warn_about_proxy(state, &parts.headers, peer);
-    let client = client_key(state.config.trust_proxy, &parts.headers, peer);
+    let client = client_of(state, &parts.headers, peer);
     let now = state.now();
-    if let Verdict::Blocked { retry_after_secs, .. } = state.partner_limiter.check(&client, now) {
-        return Err(ApiError::too_many(
-            "too many failed partner authentications from this network",
-            retry_after_secs,
-        ));
-    }
-    let failed = |error: ApiError| {
-        let _ = state.partner_limiter.record_failure(&client, now);
-        error
-    };
-    let received = Received::from_lookup(|name| header_text(&parts.headers, name))
-        .map_err(|error| failed(refused(error)))?;
-    let Some(partner) = state.config.partner(&received.partner).cloned() else {
-        return Err(failed(refused(ProtocolError::UnknownKey)));
-    };
-    // The window is checked before the body is read: stale requests cost nothing.
     let window = state.config.partner_clock_skew_secs;
-    received.check_time(now, window).map_err(|error| failed(refused(error)))?;
-    let read = read_body(state, &parts.headers, body, limit).await?;
-    let body_sha256 = read.sha256_hex();
-    let path_and_query =
-        parts.uri.path_and_query().map_or_else(|| parts.uri.path(), |pq| pq.as_str());
-    let evidence = partner
-        .request_verifier()
-        .verify(
+    let verified = (|| {
+        let received = Received::from_lookup(|name| header_text(&parts.headers, name))?;
+        let partner = state.config.partner(&received.partner).ok_or(ProtocolError::UnknownKey)?;
+        received.check_time(now, window)?;
+        let sha256 = received.content_sha256.as_deref().ok_or(ProtocolError::Malformed)?;
+        let path_and_query =
+            parts.uri.path_and_query().map_or_else(|| parts.uri.path(), |pq| pq.as_str());
+        let evidence = partner.request_verifier().verify(
             &received,
             Purpose::PartnerRequest,
             &state.config.audience(),
             parts.method.as_str(),
             path_and_query,
-            &body_sha256,
-        )
-        .map_err(|error| failed(refused(error)))?;
-    if parts.method == axum::http::Method::GET {
-        let key = format!("{}\n{}", partner.id, received.nonce);
-        let until = received.timestamp.saturating_add(window).saturating_add(1);
-        if !state.nonces.use_once(&key, now, until) {
-            return Err(refused(ProtocolError::Replayed));
+            sha256,
+        )?;
+        Ok((partner.clone(), evidence))
+    })();
+    let (partner, evidence) = verified.map_err(|error: ProtocolError| {
+        if let Verdict::Blocked { retry_after_secs, .. } = state.partner_limiter.check(&client, now)
+        {
+            return ApiError::too_many(
+                "too many failed partner authentications from this network",
+                retry_after_secs,
+            );
+        }
+        let _ = state.partner_limiter.record_failure(&client, now);
+        refused(error)
+    })?;
+    state
+        .pace
+        .admit(&format!("partner:{}", partner.id), partner.policy.requests_per_minute, 60, now)
+        .map_err(|seconds| {
+            let mut error = quota("requests_per_minute");
+            error.retry_after = Some(seconds);
+            error
+        })?;
+    if matches!(parts.method, Method::GET | Method::HEAD) {
+        let until = evidence.timestamp.saturating_add(window).saturating_add(1);
+        if !use_nonce(state, &partner.id, &evidence.nonce, now, until) {
+            let full = state.nonces.get(&partner.id).is_some_and(|nonces| nonces.is_full(now));
+            return Err(if full {
+                quota("requests_per_minute")
+            } else {
+                refused(ProtocolError::Replayed)
+            });
         }
     }
+    let read = read_body(state, &parts.headers, body, limit, &partner.id, &evidence.body_sha256)
+        .await
+        .inspect_err(|error| {
+            // Somebody else's headers in front of another body, or none at all.
+            if matches!(error.status, StatusCode::UNAUTHORIZED | StatusCode::REQUEST_TIMEOUT) {
+                let _ = state.partner_limiter.record_failure(&client, now);
+            }
+        })?;
+    let body_sha256 = evidence.body_sha256.clone();
     Ok(Authed { partner, body: read.bytes.clone(), body_sha256, evidence, parts, _read: read })
+}
+
+/// Uses a nonce of `partner` once, in memory. `false`: it was used, or there is no room.
+fn use_nonce(state: &AppState, partner: &str, nonce: &str, now: i64, until: i64) -> bool {
+    state.nonces.get(partner).is_some_and(|nonces| nonces.use_once(nonce, now, until))
+}
+
+/// Notes in the log that a partner read something that opens a gift: its code or its card.
+/// After a leak of the partner's secret, this tells which codes went with it.
+fn log_reading(
+    state: &AppState,
+    event: &str,
+    gift: &GiftRecord,
+    evidence: &Evidence,
+) -> Result<(), ApiError> {
+    let now = state.now();
+    state.db.update(|db| {
+        db.log(AuditEvent {
+            request: Some(evidence.clone()),
+            ..AuditEvent::of_gift(event, now, gift)
+        });
+    })?;
+    Ok(())
 }
 
 /// What an idempotent handler produced.
@@ -230,8 +269,19 @@ where
         let (status, body) = match &record.outcome {
             IdempotentOutcome::Response { status, body } => (*status, body.clone()),
             IdempotentOutcome::GiftCode { status, gift_id, reissue } => {
-                match state.gift(gift_id).and_then(|gift| code_body(state, &gift, *reissue)) {
-                    Some(body) => (*status, body.to_string()),
+                let found = state.gift(gift_id).and_then(|gift| {
+                    let body = code_body(state, &gift, *reissue)?;
+                    Some((gift, body))
+                });
+                match found {
+                    Some((gift, body)) => {
+                        // The code goes out once more.
+                        let logged = log_reading(state, "gift.code_read", &gift, &authed.evidence);
+                        if let Err(error) = logged {
+                            return error.into_response();
+                        }
+                        (*status, body.to_string())
+                    }
                     None => {
                         return ApiError::conflict(
                             "idempotency_conflict",
@@ -272,7 +322,8 @@ where
         }
     };
     // Nonces that could not be written to the database are remembered in memory.
-    if state.nonces.contains(&nonce_key, now) {
+    let forgotten = |nonces: &ebc_partner::NonceCache| nonces.contains(&authed.evidence.nonce, now);
+    if state.nonces.get(&authed.partner.id).is_some_and(forgotten) {
         return refused(ProtocolError::Replayed).into_response();
     }
     if let Some(record) = remembered() {
@@ -333,7 +384,7 @@ where
     });
     if let Err(error) = saved {
         // The request is not answered again, but it is refused, until the window is over.
-        let _ = state.nonces.use_once(&nonce_key, now, nonce_until);
+        let _ = use_nonce(state, &authed.partner.id, &authed.evidence.nonce, now, nonce_until);
         tracing::error!(%error, "could not persist an idempotency record");
     }
     match result {
@@ -549,6 +600,7 @@ pub(crate) async fn card_pdf(
             .map(|bytes| (bytes.to_vec(), cover.media_type.clone())),
         None => None,
     };
+    log_reading(&state, "gift.card_read", &gift, &authed.evidence)?;
     let card = CardRequest {
         gift_id: gift.id.clone(),
         book: gift.book.clone(),
@@ -790,6 +842,7 @@ pub(crate) async fn code(
     let code = state.derived_code(&gift).ok_or_else(|| {
         ApiError::conflict("code_unavailable", "the code cannot be reproduced; reissue the gift")
     })?;
+    log_reading(&state, "gift.code_read", &gift, &authed.evidence)?;
     Ok(json(StatusCode::OK, &serde_json::Value::Object(code_members(&state, &code))))
 }
 
@@ -902,7 +955,7 @@ pub(crate) async fn add_block(State(state): State<AppState>, request: Request) -
             if same.is_none()
                 && db.blocks.values().filter(|b| b.partner == block.partner).count() >= MAX_BLOCKS
             {
-                return Err(crate::service::quota("blocks"));
+                return Err(quota("blocks"));
             }
             let block = BlockRecord { id: same.unwrap_or(block.id.clone()), ..block.clone() };
             db.blocks.insert(block.id.clone(), block.clone());

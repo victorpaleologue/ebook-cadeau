@@ -35,6 +35,8 @@ cargo run -p ebc-cli -- card --title "Les Vagues du soir" --author "Jeanne Roy" 
 | `demo/` | Fictional eBook stores, a fictional printer and simulated e-readers for tests |
 | `e2e/` | Playwright end-to-end tests |
 | `docs/` | Architecture, research (ISBN sources, print, printers, UX, legal, business) |
+| `deploy/` | Deployment kit in French: systemd units, Caddy, encrypted backup and restore, runbooks |
+| [`docs/security/`](docs/security/README.md), [`SECURITY.md`](SECURITY.md) | What was reviewed (internally), what remains, how to report a flaw |
 | `tools/` | Scripts: font corpus, business model, training |
 | `assets/fonts/` | Bundled fonts, all under the SIL Open Font License |
 

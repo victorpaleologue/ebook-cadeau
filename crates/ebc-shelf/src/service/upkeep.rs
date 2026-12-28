@@ -32,6 +32,8 @@ impl AppState {
         });
         for mail in due {
             let Some(_guard) = self.busy.take(&mail.id) else { continue };
+            // Sent before, but the disk was full and it could not be crossed off: not again.
+            let already = self.sent_mails().contains(&mail.id);
             // Another task may have sent it since the list was made.
             if !self.read(|db| db.outbox.iter().any(|m| m.id == mail.id && m.next_at <= now)) {
                 continue;
@@ -41,8 +43,11 @@ impl AppState {
                 subject: mail.subject.clone(),
                 text: mail.text.clone(),
             };
-            let sent = self.mailer.send(outgoing, now).await;
-            let _ = self.write(|db| {
+            let sent = if already { Ok(()) } else { self.mailer.send(outgoing, now).await };
+            if sent.is_ok() {
+                self.sent_mails().insert(mail.id.clone());
+            }
+            let crossed_off = self.write(|db| {
                 match &sent {
                     Ok(()) => {
                         db.outbox.retain(|m| m.id != mail.id);
@@ -61,6 +66,9 @@ impl AppState {
                 }
                 Ok::<(), ()>(())
             });
+            if crossed_off.is_ok() {
+                self.sent_mails().remove(&mail.id);
+            }
             if let Err(error) = sent {
                 tracing::warn!(mail = %mail.id, %error, "a mail was not sent; will retry");
             }
@@ -72,9 +80,25 @@ impl AppState {
     /// names; files of books whose gifts were all cancelled; declarations of erased books;
     /// old decided notices; identities of closed accounts; inactive accounts; decisions
     /// that became final. Returns the number of records changed.
+    ///
+    /// Nothing at all while the clock is not believed ([`Db::clock_is_believed`]): after a
+    /// jump, or a start with a time far from the last one noted, it waits seven days.
     pub fn purge(&self) -> usize {
         self.drop_expired_links();
         let now = self.now();
+        let mut noted = self.read(Db::clone_times);
+        if noted.note_time(now) {
+            let kept = self.write(|db| {
+                db.note_time(now);
+                Ok::<(), ()>(())
+            });
+            if kept.is_err() {
+                return 0;
+            }
+        }
+        if !self.read(|db| db.clock_is_believed(now)) {
+            return 0;
+        }
         let mut changed = self.purge_deliveries(now) + self.finish_decisions();
         let result = self.write(|db| {
             let (count, erased) = self.purge_records(db, now);
@@ -244,7 +268,9 @@ impl AppState {
                 matches!(a.status, AccountStatus::Active | AccountStatus::Suspended { .. })
                     && !self.is_operator(a)
                     && a.last_seen_at + limit - INACTIVITY_NOTICE <= now
-                    && !db.gifts.iter().any(|g| g.account_id == a.id && !g.is_cancelled())
+                    && !db.gifts.iter().any(|g| {
+                        g.account_id == a.id && !g.is_cancelled() && g.finished_at.is_none()
+                    })
             })
             .map(|a| (a.id.clone(), a.inactivity_warned_at))
             .collect();
@@ -280,6 +306,7 @@ impl AppState {
     /// Periodic work: [`AppState::purge`], then the mails and the messages to the core that
     /// are still waiting.
     pub async fn maintain(&self) {
+        self.refresh_finished().await;
         let _ = self.purge();
         self.flush_outbox().await;
         self.sync_core().await;

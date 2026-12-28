@@ -46,15 +46,15 @@ Ces durées valent instruction du Revendeur. La colonne « Tenu par » dit ce qu
 | Nom et adresse postale | Transmis à l'imprimeur, non enregistrés par le service ; chez l'imprimeur : [À COMPLÉTER — proposition : 30 jours après l'envoi] | Logiciel ; contrat avec l'imprimeur, à faire |
 | Adresse de la liseuse | Non enregistrée. La date de l'envoi reste un jour dans la fiche, puis au journal des opérations | Logiciel |
 | Fichier du livre envoyé par courriel | Non enregistré par l'Exploitant ; effacé de la mémoire après l'envoi | Logiciel |
-| Référence de commande | Tant que le Cadeau peut être réclamé, sans terme s'il n'a pas de date limite ; puis **730 jours** [réglable ; à décider : deux ou cinq ans] après l'annulation, l'expiration, la dernière présentation permise ou l'ajout à un compte | Logiciel |
-| Reste de la fiche : numéro du Cadeau, titre, ISBN, dates, statut, prix, pays, empreintes du Code et du compte, empreinte de la demande signée | [durée à fixer] | **Personne : le logiciel ne les efface pas. À développer** |
-| Journal des opérations (numéro du Cadeau, revendeur, ISBN, date, catégorie d'appareil ; ni nom, ni Code, ni adresse) | [durée à fixer, par exemple celle de la prescription], puis archivage | **Exploitant, à la main : le logiciel n'en efface rien** |
+| Référence de commande | Tant que le Cadeau est valable — cinq ans après sa création s'il n'a pas de date limite, même ajouté à un compte — et au moins **730 jours** [réglable ; à décider : deux ou cinq ans] après la dernière présentation permise, l'ajout à un compte, l'expiration ou l'annulation (730 jours seuls après une annulation). Un Cadeau sans date limite encore utilisable la garde sans terme | Logiciel |
+| Reste de la fiche : numéro du Cadeau, titre, ISBN, dates, statut, prix, pays, empreintes du Code et du compte, empreinte de la demande signée | **2 190 jours** (six ans) [réglable ; à décider] après que le Cadeau n'est plus utilisable ; sans terme s'il le reste | Logiciel |
+| Journal des opérations (numéro du Cadeau, revendeur, ISBN, date, catégorie d'appareil ; ni nom, ni Code, ni adresse) | **2 190 jours**, même réglage, par fichiers d'un mois | Logiciel |
 | Signalements reçus par l'Exploitant (nom et courriel de l'auteur) | 12 mois | Logiciel |
-| Journaux du serveur placé devant l'application (adresse IP, heure, sans l'adresse des pages, qui contient les Codes) | Six mois | À régler avant l'ouverture |
-| Sauvegardes | Trente jours glissants : une donnée effacée disparaît des sauvegardes au plus tard trente jours après. L'exemplaire du dépôt de continuité est remplacé chaque mois | À mettre en place avant l'ouverture : il n'y a pas de sauvegarde aujourd'hui |
+| Journaux du serveur placé devant l'application (adresse IP, heure, sans l'adresse des pages, qui contient les Codes) | Six mois | Configuration fournie ; à installer avant l'ouverture |
+| Sauvegardes | Trente jours glissants : une donnée effacée disparaît des sauvegardes au plus tard trente jours après. L'exemplaire du dépôt de continuité est remplacé chaque mois | Procédure et scripts fournis, essayés en développement ; à installer avant l'ouverture : il n'y a pas de sauvegarde aujourd'hui |
 
-**Report possible.** Après un saut de l'horloge ou un arrêt de plus de deux jours, les effacements à date fixe
-attendent sept jours, pour qu'une horloge fausse n'efface rien à tort. Les prénoms et le message ne s'affichent
+**Report possible.** Quand l'horloge avance de plus de deux jours ou recule de plus d'une heure, service en marche ou
+arrêté, les effacements à date fixe attendent sept jours, pour qu'une horloge fausse n'efface rien à tort. Les prénoms et le message ne s'affichent
 plus dès l'échéance. L'annulation et l'effacement sur demande ne sont jamais reportés.
 
 ## 4. Engagements de l'Exploitant
@@ -137,12 +137,11 @@ registre.
 ## 7. Notice pour le Bénéficiaire (article 14)
 
 *L'Exploitant l'affiche, pour le compte du Revendeur, par un lien visible sur la page du Cadeau, dès la
-première visite. La Carte porte : « Vos données : [adresse courte]/confidentialite ».*
+première visite. La Carte porte : « Données personnelles : [adresse courte]/confidentialite ».*
 
-***Avant l'ouverture* : le logiciel affiche déjà une page « Vos données », liée depuis chaque page de Cadeau, mais
-plus courte que ce texte. Il y manque l'adresse du Revendeur, son délégué, la référence de commande et sa durée,
-les destinataires et le sort des journaux ; la Carte n'en porte pas encore la mention. Le texte ci-dessous est la
-cible, non l'existant.***
+***Le logiciel affiche cette notice, en sept langues, dans un texte plus court que celui-ci et de même contenu.
+Avant l'ouverture* : faire relire les deux, et renseigner l'adresse du Revendeur, son délégué et la durée des
+journaux du serveur, sans lesquels la page ne les dit pas.**
 
 > ### Vos données sur cette page
 >
@@ -173,7 +172,7 @@ cible, non l'existant.***
 > mois après la création du cadeau si le livre n'a jamais été demandé, et tout de suite si le cadeau est annulé ou
 > si vous le demandez (un incident technique peut retarder de sept jours un effacement à date fixe).
 > Le code reste utilisable après l'effacement, sauf annulation. La référence de commande est gardée tant que le code
-> est valable, puis [deux ans]. Les informations sans nom sur le cadeau et ses demandes sont gardées [durée à fixer].
+> est valable, puis [deux ans]. Les informations sans nom sur le cadeau et ses demandes sont gardées [six ans] après sa fin.
 > [Si le serveur tient des journaux : Les journaux de sécurité (adresse IP, heure), dont eBook Cadeau est seul
 > responsable, sont gardés six mois ; pour eux, écrivez à [contact de l'Exploitant].]
 >
@@ -209,21 +208,20 @@ Si le Bénéficiaire ouvre un compte chez le Revendeur, celui-ci lui remet sa pr
 - **Conservation sans terme.** Un Code sans date d'expiration fait garder la référence de commande sans
   limite fixe. Le logiciel accepte maintenant une date limite ; un avocat doit dire s'il faut un terme (par exemple
   cinq ans après l'achat, puis code servi sur demande au Revendeur).
-- **730 jours.** C'est la valeur par défaut du logiciel, non une durée étudiée. Elle court aussi à partir du jour où le
-  livre est ajouté à un compte : en mode compte, la référence disparaît donc de l'état des Cadeaux deux ans après, avant
-  la fin des cinq ans du contrat. Un Cadeau épuisé puis réémis après cette date n'aurait plus de référence.
-- **Fiche et journal sans terme.** Privés de la référence, ils restent pseudonymes tant que le Revendeur garde le numéro
-  du Cadeau. La durée est à fixer ; la limitation de conservation vaut aussi pour eux (RGPD, art. 5 § 1 e) **[M]**).
+- **730 et 2 190 jours.** Ce sont les valeurs par défaut du logiciel, non des durées étudiées. La seconde ajoute un an
+  aux cinq ans de la prescription. La référence ne disparaît plus avant la fin des cinq ans du contrat, sauf annulation.
+- **Fiche et journal.** Privés de la référence, ils restent pseudonymes tant que le Revendeur garde le numéro du Cadeau :
+  la limitation de conservation vaut aussi pour eux (RGPD, art. 5 § 1 e) **[M]**).
 - **« Cette page n'utilise pas de cookie »** : vrai du service central aujourd'hui ; à revérifier à chaque
   version. L'étagère en utilise deux, strictement nécessaires.
 - **Journaux** : six mois est la borne basse de la recommandation de la CNIL sur la journalisation **[S]**.
-  L'application n'écrit pas d'adresse IP ; la page « Vos données » du logiciel dit qu'elle n'est pas enregistrée. Si le
-  serveur placé devant tient des journaux avec cette adresse, **cette phrase devient fausse** : la corriger, ou ne pas
-  les tenir. Ils ne doivent en aucun cas contenir l'adresse des pages, donc les Codes.
+  L'application n'écrit pas d'adresse IP. Si le serveur placé devant tient un journal avec cette adresse, sa durée se
+  règle aussi dans l'application (`EBC_ACCESS_LOG_DAYS`), qui l'annonce alors sur la page « Vos données ». Il ne doit en
+  aucun cas contenir l'adresse des pages, donc les Codes.
 - **Dans le logiciel depuis la version de décembre 2026** : effacement à 24 mois ; effacement sur demande sans annuler ;
-  effacement de la Carte transmise ; effacement de la référence de commande ; tâche d'effacement chaque minute, avec ou
-  sans visite.
-- **Pas encore dans le logiciel** : notice complète et mention sur la Carte ; terme pour la fiche et le journal ;
-  correction d'un prénom ; export des prénoms et des messages. Voir la liste de [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
-- **Étagère** : elle garde en plus, un an, le prénom du bénéficiaire, et ne permet pas encore d'effacer les prénoms chez
-  l'Exploitant sans annuler le Cadeau ; voir le [document 07](07-conditions-etagere.md), article 8.
+  effacement de la Carte transmise, de la référence de commande, de la fiche et du journal ; notice complète et mention sur
+  la Carte ; tâche d'effacement chaque minute, avec ou sans visite.
+- **Pas encore dans le logiciel** : correction d'un prénom ; export des prénoms et des messages. Voir la liste de
+  [00-LISEZ-MOI.md](00-LISEZ-MOI.md).
+- **Étagère** : elle garde en plus, un an, le prénom du bénéficiaire ; voir le [document 07](07-conditions-etagere.md),
+  article 8.

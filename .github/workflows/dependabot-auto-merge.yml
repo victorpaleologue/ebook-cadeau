@@ -1,10 +1,10 @@
 # Turns on GitHub auto-merge for low-risk Dependabot pull requests. Explained in docs/ci.md.
 #
 # What merges by itself (squash), once the required check `ci-ok` is green:
-#   - patch and minor updates of any ecosystem (grouped or not);
-#   - every GitHub Actions update, majors included (the workflows themselves are the test).
-# Everything else — major updates, or anything Dependabot's metadata cannot classify — waits
-# for a human.
+#   - patch and minor updates of any ecosystem (grouped or not).
+# Everything else — major updates, GitHub Actions included, or anything Dependabot's metadata
+# cannot classify — waits for a human. An action runs with our tokens, and those used only in
+# audit.yml or claude-review.yml are exercised by no pull request.
 #
 # This workflow never merges anything itself: it only *enables auto-merge*, and it refuses to do
 # so unless `ci-ok` is a required status check on the base branch. The merge is done by GitHub
@@ -67,13 +67,6 @@ jobs:
             version-update:semver-patch | version-update:semver-minor)
               automerge=true
               reason="patch/minor update (${UPDATE_TYPE})"
-              ;;
-          esac
-          # The ecosystem is read from the branch name: dependabot/github_actions/...
-          case "$ECOSYSTEM" in
-            github_actions | github-actions)
-              automerge=true
-              reason="GitHub Actions update (${UPDATE_TYPE:-unknown})"
               ;;
           esac
           echo "automerge=${automerge}" >> "$GITHUB_OUTPUT"

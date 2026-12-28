@@ -126,7 +126,7 @@ impl AppState {
             match mark_copy(&bytes, &gift_id, locale) {
                 Ok(copy) => {
                     let sha = sha256_hex(&copy);
-                    state.store.put_blob(&sha, &copy).map_err(|error| {
+                    state.store.put_copy(&sha, &copy).map_err(|error| {
                         tracing::error!(%error, "cannot store a marked copy");
                         LinkRefusal::Internal
                     })?;

@@ -1,0 +1,11 @@
+[Unit]
+Description=eBook Cadeau, sauvegarde chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10m
+# Après une nuit d'arrêt, dès le démarrage.
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

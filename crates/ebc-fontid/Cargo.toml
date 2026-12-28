@@ -1,0 +1,40 @@
+[package]
+name = "ebc-fontid"
+description = "Image-based font identification against an index of openly licensed fonts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ebc-scene.workspace = true
+ebc-text.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The crate's own optional features, switched on for tests and examples only.
+ebc-fontid = { workspace = true, features = ["synth", "bundled-index"] }
+
+[features]
+default = []
+# `synth`: procedural test covers and image degradations (used by the tests, the `eval`
+# example and demos). Deterministic: every random choice comes from a caller-supplied seed.
+synth = []
+# `bundled_index()`: an index of the eight OFL fonts in `assets/fonts`, embedded in the binary
+# (about 70 KB). Regenerate with `cargo run -p ebc-fontid --example build-index`.
+bundled-index = []
+
+# Fonts directory + manifest -> index file; without arguments it regenerates the bundled index.
+[[example]]
+name = "build-index"
+required-features = ["bundled-index"]
+
+# The evaluation harness: prints the accuracy/timing table of docs/research/fontid-eval.md.
+[[example]]
+name = "eval"
+required-features = ["synth"]
+
+[lints]
+workspace = true

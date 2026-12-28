@@ -1,0 +1,25 @@
+# Sauvegarde chiffrée des deux services (deploy/backup.sh). Lancée par ebc-backup.timer.
+[Unit]
+Description=eBook Cadeau, sauvegarde chiffrée
+# Remplacer par votre propre alerte (courriel, supervision) : une sauvegarde qui échoue en
+# silence est la pire.
+#OnFailure=votre-alerte@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ebc-backup
+EnvironmentFile=/etc/ebc/backup.env
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/backups/ebc

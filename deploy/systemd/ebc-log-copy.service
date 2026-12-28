@@ -1,0 +1,17 @@
+# Copie du journal des opérations entre deux sauvegardes : c'est lui qui empêche un code annulé
+# de revivre après une restauration. Lancée par ebc-log-copy.timer.
+[Unit]
+Description=eBook Cadeau, copie du journal des opérations
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ebc-backup --log-only
+EnvironmentFile=/etc/ebc/backup.env
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/backups/ebc

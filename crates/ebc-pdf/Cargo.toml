@@ -1,0 +1,25 @@
+[package]
+name = "ebc-pdf"
+description = "Print-ready PDF writer (page boxes, PDF/X output intent, embedded fonts and images) for ebc-scene documents."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ebc-scene.workspace = true
+miniz_oxide = "0.8"
+pdf-writer = "0.15.0"
+subsetter = { version = "0.2.6", default-features = false }
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+jpeg-encoder = "0.7.1"
+lopdf = { version = "0.47.0", default-features = false }
+read-fonts = "0.46"

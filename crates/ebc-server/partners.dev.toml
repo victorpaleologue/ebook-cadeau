@@ -1,0 +1,35 @@
+# Development partners for `EBC_PARTNERS` — the two fictional demo stores of demo/stores and
+# the demo shelf of crates/ebc-shelf (demo — not affiliated). These secrets are public: the
+# server refuses them unless EBC_DEV_MODE=1. All members: docs/api.md §6.1.
+
+# Hands out a (watermarked) file to whoever holds the card: enabled explicitly.
+[[partners]]
+id = "septante"                               # value of X-EBC-Partner
+name = "Septante (démo)"                      # shown to recipients
+secret = "dev-secret-septante-0123456789"     # `ebc-server genkey` for a real one
+webhook_url = "http://127.0.0.1:8101/webhooks/ebc"
+redirect_hosts = ["127.0.0.1:8101"]           # hosts delivery URLs may point to
+customer_contact = "aide@septante.example"
+partner_file = true
+send_to_device = true
+max_claims = 10
+
+# Adds the book to the recipient's account: needs nothing else.
+[[partners]]
+id = "grande-enseigne"
+name = "Grande Enseigne (démo)"
+secret = "dev-secret-grande-enseigne-0123456789"
+webhook_url = "http://127.0.0.1:8102/webhooks/ebc"
+redirect_hosts = ["127.0.0.1:8102"]
+customer_contact = "service-client@grande-enseigne.example"
+
+# The shelf (crates/ebc-shelf): hosts rights holders' own files, registered exactly like a
+# store. Its download links are on its own host; no webhook.
+[[partners]]
+id = "etagere"
+name = "Étagère des autrices (démo)"
+secret = "dev-secret-etagere-0123456789"
+redirect_hosts = ["127.0.0.1:8104"]
+customer_contact = "contact@etagere.example"
+partner_file = true
+send_to_device = true

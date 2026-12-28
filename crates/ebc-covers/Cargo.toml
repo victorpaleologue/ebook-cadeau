@@ -1,0 +1,26 @@
+[package]
+name = "ebc-covers"
+description = "Cover image discovery: candidate cascade, polite scraping helpers, sniffing, placeholder detection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ebc-isbn.workspace = true
+ebc-model.workspace = true
+ebc-scene.workspace = true
+md-5 = { version = "0.11", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url = "2.5"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+jpeg-encoder = "0.7.1"

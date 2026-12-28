@@ -1,0 +1,28 @@
+[package]
+name = "ebc-preflight"
+description = "Preflight checks for print PDFs: page boxes, fonts, image resolution, colour, PDF/X markers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+flate2 = "1.1.11"
+lopdf = { version = "0.47.0", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The writer is only ever a dev-dependency: the preflight must stay independent of the crate
+# it referees. `tests/writer.rs` uses it to preflight realistic, compressed PDFs.
+ebc-pdf.workspace = true
+ebc-scene.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+lopdf = { version = "0.47.0", default-features = false, features = ["wasm_js"] }

@@ -1,0 +1,103 @@
+# Serveur frontal d'eBook Cadeau : TLS, limites, journaux sans codes ni liens (Caddy ≥ 2.6).
+# Remplacer ebk.example, etagere.example et l'adresse de contact ; retirer le second site si
+# l'étagère n'est pas installée. `caddy validate --config Caddyfile` avant de recharger.
+{
+	email contact@ebk.example
+	# Un code ou un lien de connexion figure dans l'ADRESSE des pages. Aucun journal ne doit la
+	# contenir, celui des erreurs de Caddy compris : il la noterait quand un service est arrêté.
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	servers {
+		timeouts {
+			read_header 10s
+			# Une carte de 64 Mo passe en cinq minutes à 2 Mbit/s.
+			read_body 5m
+			write 5m
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+# Journal de sécurité : heure, adresse IP, méthode, statut. Ni adresse de page, ni en-tête
+# (« Referer » et les cookies en contiendraient). La durée est celle d'EBC_ACCESS_LOG_DAYS.
+(journal) {
+	log {
+		output file /var/log/caddy/{args.0}.log {
+			roll_size 50MiB
+			roll_keep 1000
+			roll_keep_for 4320h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+# `{remote}` est « adresse:port », avec des crochets autour d'une adresse IPv6. Il REMPLACE ce
+# que le visiteur aurait envoyé sous le même nom ; l'autre en-tête est retiré.
+(vers) {
+	reverse_proxy {args.0} {
+		header_up X-Forwarded-For {remote}
+		header_up -Forwarded
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 310s
+		}
+	}
+}
+
+ebk.example {
+	import journal ebk
+	# Couvertures (20 Mo) et cartes (64 Mo) des revendeurs ; tout le reste est petit.
+	@envois {
+		method PUT
+		path /api/partner/v1/gifts/*/cover /api/partner/v1/gifts/*/card.pdf
+	}
+	handle @envois {
+		request_body {
+			max_size 68MB
+		}
+		import vers 127.0.0.1:8080
+	}
+	handle {
+		request_body {
+			max_size 128KB
+		}
+		import vers 127.0.0.1:8080
+	}
+}
+
+etagere.example {
+	import journal etagere
+	@depot {
+		method POST
+		path /livres
+	}
+	handle @depot {
+		request_body {
+			max_size 52MB
+		}
+		import vers 127.0.0.1:8104
+	}
+	handle {
+		request_body {
+			max_size 256KB
+		}
+		import vers 127.0.0.1:8104
+	}
+}
